@@ -111,6 +111,8 @@ export type StoreOrder = {
     quantity: number;
     unitPrice: number;
     previewLabel: string;
+    personalizationMode?: "full_custom";
+    previewUrl?: string;
     snapshot?: Record<string, string>;
   }[];
   subtotal: number;

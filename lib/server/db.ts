@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 18) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 21) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -43,6 +43,8 @@ function initialize(db: DatabaseSync) {
   migrateConnectedProducts(db);
   migrateProductEditor(db);
   migrateDemoOrderAccounts(db);
+  migrateDemoOrderRequestFingerprints(db);
+  migrateOrderPreviews(db);
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
   db.exec("INSERT OR IGNORE INTO store_product_images (product_id, image_id, sort_order) SELECT id, image_id, 0 FROM store_products WHERE image_id IS NOT NULL");
   db.exec(`UPDATE catalog_images SET retained = 1 WHERE retained = 0 AND id IN (
@@ -51,7 +53,33 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 18;
+  globalDb.__printineSchemaVersion = 21;
+}
+
+function migrateDemoOrderRequestFingerprints(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "request_fingerprint")) {
+    db.exec("ALTER TABLE demo_orders ADD COLUMN request_fingerprint TEXT");
+  }
+}
+
+function migrateOrderPreviews(db: DatabaseSync) {
+  const orders = db.prepare("SELECT id, items_json FROM demo_orders").all() as { id: string; items_json: string }[];
+  const findPreview = db.prepare("SELECT mime_type, bytes FROM customization_previews WHERE draft_id = ? AND revision = ?");
+  const insert = db.prepare("INSERT OR IGNORE INTO demo_order_item_previews (order_id, item_index, mime_type, bytes) VALUES (?, ?, ?, ?)");
+  for (const order of orders) {
+    let items: { designSnapshot?: { draftId?: string; revision?: number } }[];
+    try { items = JSON.parse(order.items_json) as typeof items; }
+    catch { continue; }
+    if (!Array.isArray(items)) continue;
+    items.forEach((item, index) => {
+      const snapshot = item?.designSnapshot;
+      const revision = snapshot?.revision;
+      if (!snapshot || typeof snapshot.draftId !== "string" || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
+      const preview = findPreview.get(snapshot.draftId, revision) as { mime_type: string; bytes: Uint8Array } | undefined;
+      if (preview) insert.run(order.id, index, preview.mime_type, preview.bytes);
+    });
+  }
 }
 
 function migrateDemoOrderAccounts(db: DatabaseSync) {

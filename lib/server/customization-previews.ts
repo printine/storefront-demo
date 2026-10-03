@@ -1,0 +1,89 @@
+import { timingSafeEqual } from "node:crypto";
+import { imageMime } from "./catalog-image";
+import type { CustomizationContext } from "./customization";
+import type { CustomizationOwner } from "./customization-drafts";
+import { getDb } from "./db";
+
+export const MAX_CUSTOMIZATION_PREVIEW_BYTES = 5 * 1024 * 1024;
+
+type PreviewRow = {
+  draft_id: string;
+  revision: number;
+  owner_kind: CustomizationOwner["kind"];
+  owner_id: string;
+  product_id: string;
+  variant_id: string;
+  mime_type: "image/png" | "image/webp";
+  bytes: Uint8Array;
+};
+
+const previewUrl = (draftId: string, revision: number) =>
+  `/api/store/customizations/${encodeURIComponent(draftId)}/preview?revision=${revision}`;
+
+export function previewBytesForDraftRevision(draftId: string, revision: number): { bytes: Uint8Array; mimeType: string } | null {
+  if (!Number.isSafeInteger(revision) || revision < 2) return null;
+  const row = getDb().prepare("SELECT bytes, mime_type FROM customization_previews WHERE draft_id=? AND revision=?")
+    .get(draftId, revision) as Pick<PreviewRow, "bytes" | "mime_type"> | undefined;
+  return row ? { bytes: row.bytes, mimeType: row.mime_type } : null;
+}
+
+export function previewForDraftRevision(owner: CustomizationOwner, draftId: string, revision: number): { previewUrl: string; bytes: Uint8Array; mimeType: string } | null {
+  if (!Number.isSafeInteger(revision) || revision < 2) return null;
+  const row = getDb().prepare(`SELECT bytes, mime_type FROM customization_previews
+    WHERE draft_id=? AND revision=? AND owner_kind=? AND owner_id=?`)
+    .get(draftId, revision, owner.kind, owner.id) as Pick<PreviewRow, "bytes" | "mime_type"> | undefined;
+  return row ? { previewUrl: previewUrl(draftId, revision), bytes: row.bytes, mimeType: row.mime_type } : null;
+}
+
+export class CustomizationPreviewError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+
+export function saveCustomizationPreview(owner: CustomizationOwner, draftId: string, revision: number, bytes: Uint8Array, declaredMime: string) {
+  if (!Number.isSafeInteger(revision) || revision < 2 || bytes.byteLength < 32 || bytes.byteLength > MAX_CUSTOMIZATION_PREVIEW_BYTES) {
+    throw new CustomizationPreviewError("Invalid design preview.");
+  }
+  const mimeType = imageMime(bytes);
+  if (!mimeType || !["image/png", "image/webp"].includes(mimeType) || mimeType !== declaredMime) {
+    throw new CustomizationPreviewError("Upload a PNG or WebP design preview.");
+  }
+  const db = getDb();
+  const draft = db.prepare(`SELECT id, product_id, variant_id, revision FROM customization_drafts
+    WHERE id=? AND owner_kind=? AND owner_id=?`)
+    .get(draftId, owner.kind, owner.id) as { id: string; product_id: string; variant_id: string; revision: number } | undefined;
+  if (!draft) throw new CustomizationPreviewError("Design draft not found.", 404);
+  if (draft.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
+
+  db.prepare(`INSERT OR IGNORE INTO customization_previews
+    (draft_id, revision, owner_kind, owner_id, product_id, variant_id, mime_type, bytes, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(draftId, revision, owner.kind, owner.id, draft.product_id, draft.variant_id, mimeType, bytes, Math.floor(Date.now() / 1000));
+  const existing = previewForDraftRevision(owner, draftId, revision);
+  if (!existing) throw new CustomizationPreviewError("Could not save the design preview.", 500);
+  const matches = existing.mimeType === mimeType && existing.bytes.byteLength === bytes.byteLength &&
+    timingSafeEqual(Buffer.from(existing.bytes), Buffer.from(bytes));
+  if (!matches) throw new CustomizationPreviewError("A preview is already saved for this design revision.", 409);
+  return { previewUrl: existing.previewUrl };
+}
+
+export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext) {
+  const { product, variant, manifest } = context;
+  const row = getDb().prepare(`SELECT d.id, d.revision, d.updated_at, d.design_reference_json, p.draft_id AS preview_draft_id
+    FROM customization_drafts d
+    LEFT JOIN customization_previews p ON p.draft_id=d.id AND p.revision=d.revision
+    WHERE d.owner_kind=? AND d.owner_id=? AND d.product_id=? AND d.variant_id=?
+      AND d.model_id=? AND d.model_version=? AND d.app_id=? AND d.environment=? AND d.placement_ids_json=?
+    ORDER BY d.updated_at DESC LIMIT 1`)
+    .get(owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
+      product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id))) as {
+      id: string; revision: number; updated_at: number; design_reference_json: string; preview_draft_id: string | null;
+    } | undefined;
+  if (!row || row.revision < 2) return null;
+  const savedUrl = row.preview_draft_id ? previewUrl(row.id, row.revision) : null;
+  const reference = JSON.parse(row.design_reference_json) as { sourceVariantId?: unknown; design_data?: unknown };
+  if (reference.sourceVariantId !== (variant.sourceVariantId || "")) return null;
+  const designData = reference?.design_data;
+  return { draftId: row.id, revision: row.revision, updatedAt: row.updated_at, previewUrl: savedUrl,
+    ...(!savedUrl && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length
+      ? { designData } : {}) };
+}

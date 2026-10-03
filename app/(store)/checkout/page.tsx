@@ -74,9 +74,12 @@ export default function CheckoutPage() {
   }
 
   const lines = cartLines(cart, products);
-  const unavailable = !productsLoading && lines.some((line) => !line.product || !line.variant);
+  const unavailable = !productsLoading && lines.some(({ item, product, variant }) => !product || !variant ||
+    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)));
   const subtotalCents = cartSubtotalCents(cart, products);
-  const shippingCart = cart.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity }));
+  const shippingCart = cart.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity,
+    ...(item.personalizationMode === "full_custom" ? { personalizationMode: "full_custom" as const,
+      designSessionId: item.designSessionId, designReference: item.designReference } : {}) }));
   const shippingCartKey = JSON.stringify(shippingCart);
   const requestKey = JSON.stringify([shippingCartKey, addr.country, addr.state, addr.postal, quoteRefresh]);
   const destinationAvailable = countries.some((country) => country.code === addr.country);
@@ -238,12 +241,20 @@ export default function CheckoutPage() {
         <aside className="summary">
           <h2>Your order</h2>
           {productsLoading ? <p className="muted">Loading products…</p> : null}
-          {lines.map((l) => (
-            <div className="row" key={l.item.id}>
-              <span>{l.product?.title ?? "Product unavailable"} · {l.variant?.title ?? "Remove from bag"} × {l.item.quantity}</span>
-              <b>{l.variant ? money(l.variant.priceCents * l.item.quantity / 100) : "—"}</b>
-            </div>
-          ))}
+          {lines.map((line) => {
+            const imageUrl = line.item.personalizationMode === "full_custom" ? line.item.previewUrl : line.product?.imageUrl;
+            return <div className="checkout-summary-line" key={line.item.id}>
+              <div className="checkout-summary-line__image" aria-hidden="true">
+                {imageUrl ? <img src={imageUrl} alt="" /> : <span>{line.product?.title.charAt(0) ?? "?"}</span>}
+              </div>
+              <div className="checkout-summary-line__details">
+                <strong>{line.product?.title ?? "Product unavailable"}</strong>
+                <span>{line.variant?.title ?? "Remove from bag"} · Qty {line.item.quantity}</span>
+                {line.item.personalizationMode === "full_custom" ? <small>Full Custom · Your design</small> : null}
+              </div>
+              <b>{line.variant ? money(line.variant.priceCents * line.item.quantity / 100) : "—"}</b>
+            </div>;
+          })}
           {productsError ? <p className="err" role="alert">{productsError}</p> : null}
           {unavailable ? <p className="err" role="alert">Some items are no longer available. <Link href="/cart"><u>Update your bag</u></Link>.</p> : null}
           {priceMismatch ? <p className="err" role="alert">Product prices changed. Reload checkout to review them.</p> : null}

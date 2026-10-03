@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { StoreProductGallery } from "@/components/StoreProductGallery";
+import { SavedCustomDesignGallery } from "@/components/SavedCustomDesignGallery";
 import { FullCustomDesigner } from "@/components/FullCustomDesigner";
 import { customizationBasePlate, customizationContext, customizationProductInfo } from "@/lib/server/customization";
 import { availablePublishedProducts } from "@/lib/server/products";
@@ -29,7 +29,8 @@ export default async function FullCustomPage({ params, searchParams }: {
     <Link className="full-custom-page__back" href={backHref}>← Back to product</Link>
     <div className="full-custom-page__heading"><span className="ey">Full Custom · Printine Model</span><h1>Customization setup</h1><p>{product.title}</p></div>
     <div className="full-custom-page__layout">
-      <StoreProductGallery images={images} title={product.title} />
+      <SavedCustomDesignGallery images={images} title={product.title} productId={product.id} variantId={variant.id}
+        basePlate={context ? customizationBasePlate(context) : null} />
       <section className="full-custom-page__panel" aria-labelledby="customize-selection">
         <div className="full-custom-page__step">01 / Product setup</div>
         <h2 id="customize-selection">Your selection</h2>

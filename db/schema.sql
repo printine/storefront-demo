@@ -78,6 +78,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS customization_drafts_owner_variant
   ON customization_drafts(owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment);
 CREATE INDEX IF NOT EXISTS customization_drafts_updated ON customization_drafts(updated_at);
 
+-- Browser-composited previews are kept by draft revision so an order retains
+-- the exact image the buyer approved even after later edits to the draft.
+CREATE TABLE IF NOT EXISTS customization_previews (
+  draft_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (draft_id, revision)
+);
+CREATE INDEX IF NOT EXISTS customization_previews_owner ON customization_previews(owner_kind, owner_id, draft_id, revision);
+
 CREATE TABLE IF NOT EXISTS customization_images (
   id TEXT PRIMARY KEY,
   owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
@@ -213,6 +229,7 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   order_no TEXT NOT NULL UNIQUE,
   access_token_hash TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
+  request_fingerprint TEXT,
   customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
   email TEXT NOT NULL,
   address_json TEXT NOT NULL,
@@ -226,6 +243,16 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   address_updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
+
+-- Accepted orders own their approved effect images. Catalog, variant, or draft
+-- deletion must not remove a customer's order preview.
+CREATE TABLE IF NOT EXISTS demo_order_item_previews (
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  item_index INTEGER NOT NULL CHECK (item_index >= 0),
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
+  bytes BLOB NOT NULL,
+  PRIMARY KEY (order_id, item_index)
+);
 
 CREATE TABLE IF NOT EXISTS printine_connection (
   id INTEGER PRIMARY KEY CHECK (id = 1),

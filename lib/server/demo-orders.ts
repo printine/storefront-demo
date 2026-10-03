@@ -4,16 +4,24 @@ import { parseAddress } from "./addresses";
 import type { Address, StoreOrder } from "@/lib/types";
 import { getDb } from "./db";
 import { cleanEmail, cleanText } from "./http";
+import { checkoutRequestFingerprint } from "./order-idempotency";
+import type { CustomizationOwner } from "./customization-drafts";
+import { previewBytesForDraftRevision } from "./customization-previews";
 import { parseCart, parseDestination, validateShippingQuote, type ShippingCartLine } from "./shipping";
 
 type OrderRow = {
-  id: string; order_no: string; access_token_hash: string; idempotency_key: string;
+  id: string; order_no: string; access_token_hash: string; idempotency_key: string; request_fingerprint: string | null;
   customer_id: string | null;
   email: string; address_json: string; items_json: string; subtotal_cents: number;
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
 };
 export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null };
 type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown; idempotencyKey: unknown; accessToken: unknown };
+type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
+  productId: string; variantId: string; sku: string; currency: "USD"; sourceVariantId: string;
+  draftId: string; revision: number; modelId: string; modelVersion: number; appId: string; environment: string;
+  designReference: Record<string, unknown>;
+} };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 function hydrate(row: OrderRow): DemoOrder {
@@ -21,7 +29,10 @@ function hydrate(row: OrderRow): DemoOrder {
     id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, orderNo: row.order_no, email: row.email,
     date: new Date(row.created_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     address: JSON.parse(row.address_json) as Address,
-    items: JSON.parse(row.items_json) as StoreOrder["items"],
+    items: (JSON.parse(row.items_json) as PrivateOrderItem[]).map((item, index) => {
+      const { designSnapshot, ...publicItem } = item;
+      return designSnapshot ? { ...publicItem, previewUrl: `/api/store/orders/${encodeURIComponent(row.order_no)}/items/${index}/preview` } : publicItem;
+    }),
     subtotal: row.subtotal_cents / 100, shipping: row.shipping_cents / 100,
     total: row.total_cents / 100, shippingMethod: row.shipping_method,
     status: "Order confirmed",
@@ -77,14 +88,18 @@ export function claimDemoOrderForCustomer(orderNo: string, token: string, custom
   return result.changes ? getDemoOrderForCustomer(orderNo, customerId) : null;
 }
 
-export function createDemoOrder(input: Input, customerId: string | null = null): { order: DemoOrder; accessToken: string } {
+export function createDemoOrder(input: Input, customerId: string | null = null, draftOwners: CustomizationOwner[] = []): { order: DemoOrder; accessToken: string } {
   const db = getDb();
   if (typeof input.idempotencyKey !== "string" || !/^idem_[a-f0-9-]{36}$/.test(input.idempotencyKey) ||
       typeof input.accessToken !== "string" || !/^gst_[a-f0-9-]{36}$/.test(input.accessToken))
     throw new Error("Invalid checkout request.");
+  const requestFingerprint = checkoutRequestFingerprint(input);
   const existing = db.prepare("SELECT * FROM demo_orders WHERE idempotency_key = ?").get(input.idempotencyKey) as OrderRow | undefined;
   if (existing) {
     if (existing.access_token_hash !== hash(input.accessToken)) throw new Error("This checkout request was already used.");
+    if (existing.request_fingerprint !== requestFingerprint) {
+      throw new Error("This checkout request was already used for different order details. Check your existing order before starting a new checkout.");
+    }
     return { order: hydrate(existing), accessToken: input.accessToken };
   }
   const email = cleanEmail(input.email);
@@ -105,13 +120,13 @@ export function createDemoOrder(input: Input, customerId: string | null = null):
   const quote = validateShippingQuote(input.quoteId, cart, destination, db);
   if (!quote) throw new Error("Shipping or product prices changed. Review your order again.");
   const address: Address = { id: "checkout", firstName, lastName, phone, country: countryName(destination.countryCode), address1, address2, city, state: destination.state, postal };
-  const variant = db.prepare(`SELECT p.title AS product_title, v.title AS variant_title, v.price_cents AS price_cents
+  const variant = db.prepare(`SELECT p.title AS product_title, p.source_kind, v.title AS variant_title,
+      v.sku, v.source_variant_id, v.price_cents AS price_cents
     FROM store_products p JOIN store_product_variants v ON v.product_id = p.id WHERE p.id = ? AND v.id = ?
-      AND p.source_kind = 'manual' AND p.status = 'published' AND v.status = 'active'`);
-  const items = cart.map((line: ShippingCartLine) => {
-    const row = variant.get(line.productId, line.variantId) as { product_title: string; variant_title: string; price_cents: number };
-    return { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100, previewLabel: "Manual product" };
-  });
+      AND p.source_kind IN ('manual', 'model') AND p.status = 'published' AND v.status = 'active' AND v.price_cents IS NOT NULL`);
+  const draft = db.prepare(`SELECT d.*, p.source_id, p.source_version, p.source_app_id, p.source_environment
+    FROM customization_drafts d JOIN store_products p ON p.id = d.product_id
+    WHERE d.id = ? AND d.product_id = ? AND d.variant_id = ? AND p.source_kind = 'model' AND p.customization_mode = 'full_custom'`);
   const id = `ord_${randomUUID()}`;
   const orderNo = `P${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`;
   const createdAt = Math.floor(Date.now() / 1000);
@@ -119,10 +134,42 @@ export function createDemoOrder(input: Input, customerId: string | null = null):
   try {
     // Recheck at commit time so changes to shipping rules or product prices cannot be bypassed.
     if (!parseCart(input.cart, db) || !validateShippingQuote(input.quoteId, cart, destination, db)) throw new Error("Shipping or product prices changed. Review your order again.");
-    db.prepare(`INSERT INTO demo_orders (id, order_no, access_token_hash, idempotency_key, customer_id, email, address_json, items_json,
-      subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, orderNo, hash(input.accessToken), input.idempotencyKey, customerId, email, JSON.stringify(address), JSON.stringify(items),
+    const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
+    const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
+      const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model";
+        variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
+      if (!row) throw new Error("A product in your bag is no longer available.");
+      const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100 };
+      if (row.source_kind === "manual") return { ...base, previewLabel: "Manual product" };
+      const saved = draft.get(line.designSessionId!, line.productId, line.variantId) as {
+        owner_kind: "customer" | "guest"; owner_id: string; revision: number;
+        model_id: string; model_version: number; app_id: string; environment: string;
+        source_id: string; source_version: number; source_app_id: string; source_environment: string;
+        design_reference_json: string;
+      } | undefined;
+      const revision = Number(line.designReference);
+      const preview = previewBytesForDraftRevision(line.designSessionId!, revision);
+      if (!saved || !draftOwners.some((owner) => owner.kind === saved.owner_kind && owner.id === saved.owner_id) ||
+          saved.revision !== revision || saved.model_id !== saved.source_id || saved.model_version !== saved.source_version ||
+          saved.app_id !== saved.source_app_id || saved.environment !== saved.source_environment ||
+          !preview) {
+        throw new Error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.");
+      }
+      orderPreviews.push({ index, mimeType: preview.mimeType, bytes: preview.bytes });
+      return { ...base, previewLabel: "Full Custom", personalizationMode: "full_custom",
+        designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
+          sourceVariantId: row.source_variant_id ?? "", draftId: line.designSessionId!, revision,
+          modelId: saved.model_id, modelVersion: saved.model_version,
+          appId: saved.app_id, environment: saved.environment,
+          designReference: JSON.parse(saved.design_reference_json) as Record<string, unknown> } };
+    });
+    db.prepare(`INSERT INTO demo_orders (id, order_no, access_token_hash, idempotency_key, request_fingerprint, customer_id, email, address_json, items_json,
+      subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, orderNo, hash(input.accessToken), input.idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
         quote.subtotalCents, quote.shippingCents, quote.totalCents, quote.name, createdAt);
+    const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
+      VALUES (?, ?, ?, ?)`);
+    for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
     db.exec("COMMIT");
   } catch (cause) { db.exec("ROLLBACK"); throw cause; }
   return { order: getDemoOrderForAdmin(id)!, accessToken: input.accessToken };

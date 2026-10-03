@@ -1,5 +1,7 @@
 # POD editor handoff
 
+For the near-term checkout scope and later service ownership, see [Full Custom order milestone](full-custom-order-milestone.md).
+
 **Shop integration status, 2026-10-03:** Full Custom customers can choose a priced variant, open the same `@printine/designer@0.1.6` package used by Designer Center, edit the published Model's printable areas, upload private images, save a local draft, and reopen it. This does **not** create a Gateway Design Session, submit a production render, put a POD item in the cart, or create a Printine order.
 
 ## Implemented path

@@ -12,7 +12,8 @@ export default function CartPage() {
   const { products, loading, error } = usePurchasableProducts();
   const lines = cartLines(cart, products);
   const subtotalCents = cartSubtotalCents(cart, products);
-  const unavailable = !loading && lines.some((line) => !line.product || !line.variant);
+  const unavailable = !loading && lines.some(({ item, product, variant }) => !product || !variant ||
+    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)));
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
   if (cart.length === 0) {
@@ -38,10 +39,11 @@ export default function CartPage() {
           {error ? <p className="err" role="alert">{error}</p> : null}
           {loading ? <div className="cart-page__loading" role="status">Loading your bag…</div> : lines.map(({ item, product, variant }) => (
             <article className="cart-line" key={item.id}>
-              <div className="cart-line__image">{product?.imageUrl ? <img src={product.imageUrl} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
+              <div className="cart-line__image">{(item.personalizationMode === "full_custom" ? item.previewUrl : product?.imageUrl) ? <img src={(item.personalizationMode === "full_custom" ? item.previewUrl : product?.imageUrl)!} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
               <div className="cart-line__details">
                 {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
                 <p className="cart-line__variant">{variant?.title ?? "This item is no longer available."}</p>
+                {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design <Link className="cart-line__edit" href={`/customize/${encodeURIComponent(item.productId)}?variant=${encodeURIComponent(item.variantId)}&saved=1`}>Edit design →</Link></p> : null}
                 {variant ? <p className="cart-line__unit">{money(variant.priceCents / 100)} each</p> : null}
                 <div className="cart-line__actions">
                   {variant ? <div className="cart-line__quantity" aria-label={`Quantity for ${product?.title ?? "item"}`}>

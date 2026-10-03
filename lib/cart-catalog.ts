@@ -5,6 +5,8 @@ export type PurchasableProduct = {
   slug: string;
   title: string;
   imageUrl: string | null;
+  sourceKind: "manual" | "model";
+  customizationMode: "standard" | "full_custom";
   variants: { id: string; title: string; priceCents: number }[];
 };
 

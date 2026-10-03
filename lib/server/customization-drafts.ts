@@ -27,6 +27,16 @@ export function customizationOwner(request: NextRequest, createGuest = false): C
   return { kind: "guest", id: hash(newGuestToken), newGuestToken };
 }
 
+/** A browser may still own a guest draft after the shopper signs in. */
+export function customizationOwners(request: NextRequest): CustomizationOwner[] {
+  const owners: CustomizationOwner[] = [];
+  const customer = customerFromRequest(request);
+  if (customer) owners.push({ kind: "customer", id: customer.id });
+  const token = request.cookies.get(COOKIE)?.value;
+  if (token && /^[A-Za-z0-9_-]{40,80}$/.test(token)) owners.push({ kind: "guest", id: hash(token) });
+  return owners;
+}
+
 export function setCustomizationCookie(response: NextResponse, owner: CustomizationOwner) {
   if (!owner.newGuestToken) return;
   response.cookies.set(COOKIE, owner.newGuestToken, {
