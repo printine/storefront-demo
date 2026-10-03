@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
@@ -16,6 +16,7 @@ type ImageResponse = { id: string; url: string };
 type ImageList = { items: { id: string; name: string; url: string }[]; page: number; pageSize: number; total: number };
 type PreviewResponse = { previewUrl: string };
 type RenderJob = { id: string; designData: Record<string, Record<string, unknown>> };
+type EditorContext = { modelId: string; basePlate: BasePlate; productInfo: DesignerProductInfo };
 
 async function responseData<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({})) as { error?: string };
@@ -23,17 +24,18 @@ async function responseData<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export function FullCustomDesigner({ productId, variantId, modelId, basePlate, productInfo, savedInitially = false }: {
-  productId: string; variantId: string; modelId: string; basePlate: BasePlate; productInfo: DesignerProductInfo; savedInitially?: boolean;
+export function FullCustomDesigner({ productId, variantId, triggerLabel, triggerClassName, triggerDisabled = false, autoOpen = false }: {
+  productId: string; variantId: string; triggerLabel: string; triggerClassName: string; triggerDisabled?: boolean; autoOpen?: boolean;
 }) {
+  const [editorContext, setEditorContext] = useState<EditorContext | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [hasSavedDraft, setHasSavedDraft] = useState(savedInitially);
   const [navigateAfterSave, setNavigateAfterSave] = useState(false);
   const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
   const renderResult = useRef<{ resolve: (blob: Blob) => void; reject: (error: Error) => void; timer: number } | null>(null);
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     if (!navigateAfterSave || open) return;
@@ -42,17 +44,8 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
     window.location.assign(new URL("/cart", window.location.origin).toString());
   }, [navigateAfterSave, open]);
 
-  useEffect(() => {
-    const onPreview = (event: Event) => {
-      const detail = (event as CustomEvent<{ hasSavedDraft?: boolean }>).detail;
-      if (typeof detail?.hasSavedDraft === "boolean") setHasSavedDraft(detail.hasSavedDraft);
-    };
-    window.addEventListener("printine-customization-preview", onPreview);
-    return () => window.removeEventListener("printine-customization-preview", onPreview);
-  }, []);
-
   const renderPreview = (designData: Record<string, Record<string, unknown>>) => new Promise<Blob>((resolve, reject) => {
-    if (!basePlate.renders[0]) return reject(new Error("A product preview is not available for this design."));
+    if (!editorContext?.basePlate.renders[0]) return reject(new Error("A product preview is not available for this design."));
     const timer = window.setTimeout(() => {
       renderResult.current = null;
       setRenderJob(null);
@@ -94,9 +87,17 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
     },
   }), []);
 
-  const start = async () => {
+  const start = useCallback(async () => {
     setBusy(true); setMessage("");
     try {
+      let context = editorContext;
+      if (!context) {
+        const contextResponse = await fetch(`/api/store/customization-context?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}`, {
+          credentials: "same-origin", cache: "no-store",
+        });
+        context = await responseData<EditorContext>(contextResponse);
+        setEditorContext(context);
+      }
       const response = await fetch("/api/store/customizations", {
         method: "POST", headers: { "Content-Type": "application/json", "x-printine-request": "1" },
         body: JSON.stringify({ productId, variantId }), credentials: "same-origin",
@@ -105,7 +106,13 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
       setOpen(true);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Could not open the editor."); }
     finally { setBusy(false); }
-  };
+  }, [editorContext, productId, variantId]);
+
+  useEffect(() => {
+    if (!autoOpen || autoStarted.current) return;
+    autoStarted.current = true;
+    void start();
+  }, [autoOpen, start]);
 
   const save = async (input: DesignerSaveInput) => {
     if (!draft || input.variant_id !== variantId) throw new Error("The selected specification changed. Reopen the editor.");
@@ -120,7 +127,6 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
       });
       const savedDraft = await responseData<Draft>(response);
       setDraft(savedDraft);
-      setHasSavedDraft(true);
       const previewResponse = await fetch(`/api/store/customizations/${encodeURIComponent(savedDraft.id)}/preview?revision=${savedDraft.revision}`, {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": previewBlob.type || "image/webp", "x-printine-request": "1" }, body: previewBlob,
       });
@@ -138,21 +144,20 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
   const designReference = draft?.designReference;
   const initialDesignData = designReference?.design_data && typeof designReference.design_data === "object" && !Array.isArray(designReference.design_data)
     ? designReference.design_data as Record<string, Record<string, unknown>> : {};
-  const imageUrl = productInfo.imageUrl ? new URL(productInfo.imageUrl, typeof window === "undefined" ? "http://localhost" : window.location.origin).toString() : null;
+  const imageUrl = editorContext?.productInfo.imageUrl ? new URL(editorContext.productInfo.imageUrl, typeof window === "undefined" ? "http://localhost" : window.location.origin).toString() : null;
 
   return <>
-    <button className="full-custom-page__editor-button" type="button" onClick={start} disabled={busy}>{busy ? "Opening editor…" : hasSavedDraft ? "Continue editing" : "Open design editor"}</button>
-    {hasSavedDraft ? <p className="full-custom-page__saved" role="status">Your design draft is saved. You can reopen it and continue editing.</p> : null}
+    <button className={triggerClassName} type="button" onClick={start} disabled={busy || triggerDisabled}>{busy ? "Opening editor…" : triggerLabel}</button>
     {message && !open ? <p className="full-custom-page__error" role="alert">{message}</p> : null}
-    {open && draft ? <div className="full-custom-page__editor" role="dialog" aria-label="Customize product">
+    {open && draft && editorContext ? <div className="full-custom-page__editor" role="dialog" aria-label="Customize product">
       <PrintineDesigner
         key={draft.id}
         productId={variantId}
-        basePlateId={modelId}
-        basePlate={basePlate}
+        basePlateId={editorContext.modelId}
+        basePlate={editorContext.basePlate}
         initialDesignData={initialDesignData}
         initialBackgroundCustomized={designReference?.background_customized as never}
-        productInfo={{ ...productInfo, imageUrl }}
+        productInfo={{ ...editorContext.productInfo, imageUrl }}
         adapters={adapters}
         locale="en-US"
         onSave={save}
@@ -160,8 +165,8 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
         onError={(error) => setMessage(error.message)}
       />
     </div> : null}
-    {renderJob && basePlate.renders[0] ? <div className="full-custom-page__render-capture" aria-hidden="true">
-      <PrintineSemiRenderer key={renderJob.id} render={semiRendererView(basePlate.renders[0])} designData={renderJob.designData}
+    {renderJob && editorContext?.basePlate.renders[0] ? <div className="full-custom-page__render-capture" aria-hidden="true">
+      <PrintineSemiRenderer key={renderJob.id} render={semiRendererView(editorContext.basePlate.renders[0])} designData={renderJob.designData}
         onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
     </div> : null}
     {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}

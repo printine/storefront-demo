@@ -43,7 +43,7 @@ export default function CartPage() {
               <div className="cart-line__details">
                 {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
                 <p className="cart-line__variant">{variant?.title ?? "This item is no longer available."}</p>
-                {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design <Link className="cart-line__edit" href={`/customize/${encodeURIComponent(item.productId)}?variant=${encodeURIComponent(item.variantId)}&saved=1`}>Edit design →</Link></p> : null}
+                {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design {product ? <Link className="cart-line__edit" href={`/products/printine/${encodeURIComponent(product.slug)}?variant=${encodeURIComponent(item.variantId)}&edit=1`}>Edit design →</Link> : null}</p> : null}
                 {variant ? <p className="cart-line__unit">{money(variant.priceCents / 100)} each</p> : null}
                 <div className="cart-line__actions">
                   {variant ? <div className="cart-line__quantity" aria-label={`Quantity for ${product?.title ?? "item"}`}>

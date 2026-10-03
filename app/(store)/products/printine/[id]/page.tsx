@@ -12,6 +12,7 @@ import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description
 import { listCategories, listCollections } from "@/lib/server/catalog";
 import { ManualProductPurchase } from "@/components/ManualProductPurchase";
 import { PrintineCustomizationPicker } from "@/components/PrintineCustomizationPicker";
+import { FullCustomProductGallery, FullCustomProductState } from "@/components/FullCustomProductState";
 
 type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
@@ -29,7 +30,7 @@ const measure = (value: number | null | undefined, unit: string) => value === nu
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ preview?: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ preview?: string; variant?: string; edit?: string }> };
 
 const productForView = cache(async (key: string, preview: boolean) => {
   if (preview) {
@@ -52,10 +53,16 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
 export default async function PrintineProductPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const preview = (await searchParams).preview === "1";
+  const query = await searchParams;
+  const preview = query.preview === "1";
   const product = await productForView(id, preview);
   if (!product) notFound();
-  if (!preview && id === product.id) redirect(`/products/printine/${product.slug}`);
+  if (!preview && id === product.id) {
+    const selectedQuery = new URLSearchParams();
+    if (query.variant) selectedQuery.set("variant", query.variant);
+    if (query.edit === "1") selectedQuery.set("edit", "1");
+    redirect(`/products/printine/${product.slug}${selectedQuery.size ? `?${selectedQuery}` : ""}`);
+  }
   const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
   let source: ProductSource = {};
   if (product.sourceKind !== "manual") {
@@ -77,15 +84,14 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const activeVariants = product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null);
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
-  return <main className="w printine-store-detail">
-    {preview ? <div className="printine-store-detail__preview-note" role="status"><span><b>Preview</b> · {product.status === "draft" ? "Draft" : "Published"} · Showing saved product data. Only signed-in admins can see this preview.</span><Link href={`/admin/products/${product.id}`}>Back to editor</Link></div> : null}
-    <Link href="/shop">← Back to shop</Link>
-    <div className="printine-store-detail__grid">
-      <StoreProductGallery images={product.imageUrls.length ? product.imageUrls : product.sourceKind !== "manual" && !product.sourceImageHidden ? [preview ? `/api/admin/printine/images/${product.sourceKind}/${encodeURIComponent(product.sourceId!)}` : `/api/store/printine-images/${product.id}`] : []} title={product.title} />
+  const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
+  const images = product.imageUrls.length ? product.imageUrls : product.sourceKind !== "manual" && !product.sourceImageHidden ? [preview ? `/api/admin/printine/images/${product.sourceKind}/${encodeURIComponent(product.sourceId!)}` : `/api/store/printine-images/${product.id}`] : [];
+  const grid = <div className="printine-store-detail__grid">
+      {fullCustom ? <FullCustomProductGallery images={images} title={product.title} /> : <StoreProductGallery images={images} title={product.title} />}
       <div className="printine-store-detail__summary">
         <div className="ey">{product.sourceKind === "manual" ? "Store product" : `Printine · ${product.sourceKind === "model" ? "Model Catalog" : "Designer Collection"}`}</div>
         <h1 className="title">{product.title}</h1>
-        {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : product.customizationMode === "full_custom" && !preview ? <PrintineCustomizationPicker productId={product.id} options={product.options} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))} /> : <>
+        {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : <>
           <p className="printine-store-detail__price">{startingPrice === null ? "Price pending" : `${activeVariants.length > 1 ? "From " : ""}$${(startingPrice / 100).toFixed(2)}`}</p>
           <div className="integration-callout">{preview ? "This is an admin preview. Open the published product to purchase it." : "Customization and checkout for Printine products will be connected in the next phase."}</div>
         </>}
@@ -115,7 +121,13 @@ export default async function PrintineProductPage({ params, searchParams }: Page
           </details>
         </div>
       </div>
-    </div>
+    </div>;
+  return <main className="w printine-store-detail">
+    {preview ? <div className="printine-store-detail__preview-note" role="status"><span><b>Preview</b> · {product.status === "draft" ? "Draft" : "Published"} · Showing saved product data. Only signed-in admins can see this preview.</span><Link href={`/admin/products/${product.id}`}>Back to editor</Link></div> : null}
+    <Link href="/shop">← Back to shop</Link>
+    {fullCustom ? <FullCustomProductState productId={product.id} options={product.options}
+      variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))}
+      initialVariantId={query.variant} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : grid}
     {hasMeasurements ? <section className="printine-store-detail__more"><div><h2>Size &amp; package details</h2><p>Package measurements for each variant.</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>Variant</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{sizeRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
   </main>;
 }

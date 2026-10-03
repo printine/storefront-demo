@@ -1,0 +1,62 @@
+"use client";
+
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import type { ProductOption, StoreVariant } from "@/lib/server/products";
+import { SavedCustomDesignGallery, type SavedPreview } from "./SavedCustomDesignGallery";
+
+export type PricedCustomVariant = Pick<StoreVariant, "id" | "title" | "optionValues"> & { priceCents: number };
+
+type ProductState = {
+  productId: string;
+  options: ProductOption[];
+  variants: PricedCustomVariant[];
+  selected: PricedCustomVariant;
+  saved: SavedPreview | null;
+  loadingPreview: boolean;
+  autoEdit: boolean;
+  choose: (name: string, value: string) => void;
+  previewLoaded: (preview: SavedPreview | null) => void;
+};
+
+const Context = createContext<ProductState | null>(null);
+
+export function useFullCustomProduct() {
+  const context = useContext(Context);
+  if (!context) throw new Error("Full Custom product controls require product state.");
+  return context;
+}
+
+export function FullCustomProductState({ productId, options, variants, initialVariantId, autoEdit, children }: {
+  productId: string; options: ProductOption[]; variants: PricedCustomVariant[];
+  initialVariantId?: string; autoEdit?: boolean; children: ReactNode;
+}) {
+  const [variantId, setVariantId] = useState(initialVariantId && variants.some((item) => item.id === initialVariantId) ? initialVariantId : variants[0]?.id ?? "");
+  const [saved, setSaved] = useState<SavedPreview | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(true);
+  const [shouldAutoEdit, setShouldAutoEdit] = useState(Boolean(autoEdit));
+  const selected = variants.find((item) => item.id === variantId) ?? variants[0];
+
+  const previewLoaded = useCallback((preview: SavedPreview | null) => {
+    setSaved(preview);
+    setLoadingPreview(false);
+  }, []);
+
+  if (!selected) return <p className="muted">This product is not available yet.</p>;
+
+  const choose = (name: string, value: string) => {
+    const matching = variants.find((variant) => variant.optionValues[name] === value && options.every((option) => option.name === name || variant.optionValues[option.name] === selected.optionValues[option.name]))
+      ?? variants.find((variant) => variant.optionValues[name] === value);
+    if (!matching || matching.id === selected.id) return;
+    setVariantId(matching.id);
+    setSaved(null);
+    setLoadingPreview(true);
+    setShouldAutoEdit(false);
+  };
+
+  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, choose, previewLoaded }}>{children}</Context.Provider>;
+}
+
+export function FullCustomProductGallery({ images, title }: { images: string[]; title: string }) {
+  const { productId, selected, previewLoaded } = useFullCustomProduct();
+  return <SavedCustomDesignGallery key={selected.id} images={images} title={title} productId={productId} variantId={selected.id} basePlate={null} onPreviewChange={previewLoaded} />;
+}

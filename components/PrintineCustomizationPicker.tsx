@@ -1,21 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import type { ProductOption, StoreVariant } from "@/lib/server/products";
+import { addToCart, getSnapshot, updateQty } from "@/lib/store";
+import { FullCustomDesigner } from "./FullCustomDesigner";
+import { useFullCustomProduct } from "./FullCustomProductState";
 
-type PricedVariant = Pick<StoreVariant, "id" | "title" | "optionValues"> & { priceCents: number };
+export function PrintineCustomizationPicker() {
+  const { productId, options, variants, selected, saved, loadingPreview, autoEdit, choose } = useFullCustomProduct();
+  const [addedVariantId, setAddedVariantId] = useState("");
 
-export function PrintineCustomizationPicker({ productId, options, variants }: { productId: string; options: ProductOption[]; variants: PricedVariant[] }) {
-  const [variantId, setVariantId] = useState(variants[0]?.id ?? "");
-  const selected = variants.find((variant) => variant.id === variantId) ?? variants[0];
-
-  if (!selected) return <p className="muted">This product is not available yet.</p>;
-
-  function choose(name: string, value: string) {
-    const matching = variants.find((variant) => variant.optionValues[name] === value && options.every((option) => option.name === name || variant.optionValues[option.name] === selected.optionValues[option.name]))
-      ?? variants.find((variant) => variant.optionValues[name] === value);
-    if (matching) setVariantId(matching.id);
+  function addSavedDesign() {
+    if (!saved?.draftId || !saved.previewUrl) return;
+    const existing = getSnapshot().cart.find((item) => item.productId === productId && item.variantId === selected.id && item.designSessionId === saved.draftId);
+    addToCart({ productId, variantId: selected.id, quantity: 1, personalizationMode: "full_custom",
+      designSessionId: saved.draftId, designReference: String(saved.revision), previewUrl: saved.previewUrl });
+    if (existing) updateQty(existing.id, existing.quantity + 1);
+    setAddedVariantId(selected.id);
   }
 
   return <div className="printine-customize">
@@ -28,6 +28,15 @@ export function PrintineCustomizationPicker({ productId, options, variants }: { 
         <div className="printine-customize__values">{values.map((entry) => <button key={entry.value} type="button" className={selected.optionValues[option.name] === entry.value ? "is-selected" : ""} aria-pressed={selected.optionValues[option.name] === entry.value} onClick={() => choose(option.name, entry.value)}>{entry.colorHex ? <i aria-hidden="true" style={{ backgroundColor: entry.colorHex }} /> : null}{entry.value}</button>)}</div>
       </div>;
     }) : <div className="printine-customize__option"><div className="printine-customize__label"><strong>Specification</strong></div><div className="printine-customize__values"><span className="is-selected">{selected.title}</span></div></div>}
-    <Link className="printine-customize__button" href={`/customize/${encodeURIComponent(productId)}?variant=${encodeURIComponent(selected.id)}`}>Customize <span aria-hidden="true">→</span></Link>
+    {saved?.draftId && saved.previewUrl ? <p className="printine-customize__design-status">Your saved design is ready for this specification.</p> : null}
+    <div className="printine-customize__actions">
+      {saved?.draftId ? <button type="button" className="printine-customize__button" onClick={addSavedDesign} disabled={!saved.previewUrl}>Add to bag</button> : null}
+      <FullCustomDesigner key={selected.id} productId={productId} variantId={selected.id}
+        triggerLabel={saved?.draftId ? "Edit design" : loadingPreview ? "Checking your design…" : "Customize →"}
+        triggerClassName={saved?.draftId ? "printine-customize__edit" : "printine-customize__button"}
+        triggerDisabled={loadingPreview && !autoEdit} autoOpen={autoEdit} />
+    </div>
+    {saved?.draftId && !saved.previewUrl ? <p className="printine-customize__notice" role="status">Preparing your saved design preview before it can be added to your bag.</p> : null}
+    {saved?.draftId && addedVariantId === selected.id ? <p className="printine-customize__added" role="status">Added to your bag.</p> : null}
   </div>;
 }
