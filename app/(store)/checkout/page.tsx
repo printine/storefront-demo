@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { PRODUCTS, money } from "@/lib/catalog";
-import { placeOrder, useStore } from "@/lib/store";
+import { money } from "@/lib/catalog";
+import { clearCart, useStore } from "@/lib/store";
+import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
+import { usePurchasableProducts } from "@/lib/use-purchasable-products";
 import { listAddresses } from "@/lib/customer-addresses";
-import { countryName, normalizeCountryCode } from "@/lib/countries";
-import { getShippingQuotes, listShippingDestinations, validateShippingSelection, type CheckoutShippingOption } from "@/lib/shipping-client";
+import { normalizeCountryCode } from "@/lib/countries";
+import { getShippingQuotes, listShippingDestinations, type CheckoutShippingOption } from "@/lib/shipping-client";
 import type { Address } from "@/lib/types";
 
 export default function CheckoutPage() {
   const router = useRouter();
   const { cart, auth, authReady } = useStore();
+  const { products, loading: productsLoading, error: productsError } = usePurchasableProducts();
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [countries, setCountries] = useState<{ code: string; name: string }[]>([]);
@@ -27,6 +30,7 @@ export default function CheckoutPage() {
   const [quotedSubtotalCents, setQuotedSubtotalCents] = useState<number | null>(null);
   const [placing, setPlacing] = useState(false);
   const [idem, setIdem] = useState("");
+  const [guestToken, setGuestToken] = useState("");
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
@@ -69,28 +73,25 @@ export default function CheckoutPage() {
     setSelectedAddressId("");
   }
 
-  const lines = cart.map((item) => {
-    const product = PRODUCTS.find((p) => p.id === item.productId);
-    const variant = product?.variants.find((v) => v.id === item.variantId);
-    return { item, product, variant };
-  });
-  const subtotal = lines.reduce((n, l) => n + (l.variant?.price ?? 0) * l.item.quantity, 0);
+  const lines = cartLines(cart, products);
+  const unavailable = !productsLoading && lines.some((line) => !line.product || !line.variant);
+  const subtotalCents = cartSubtotalCents(cart, products);
   const shippingCart = cart.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity }));
   const shippingCartKey = JSON.stringify(shippingCart);
-  const destination = { countryCode: addr.country, state: addr.state, postal: addr.postal };
   const requestKey = JSON.stringify([shippingCartKey, addr.country, addr.state, addr.postal, quoteRefresh]);
   const destinationAvailable = countries.some((country) => country.code === addr.country);
   const currentOptions = quotedRequestKey === requestKey ? shippingOptions : [];
-  const shippingLoading = Boolean(addr.country && destinationAvailable && cart.length && quotedRequestKey !== requestKey);
+  const shippingLoading = Boolean(addr.country && destinationAvailable && cart.length && !productsLoading && !unavailable && quotedRequestKey !== requestKey);
   const selectedOption = currentOptions.find((option) => option.quoteId === selectedQuoteId);
-  const displayedSubtotal = quotedRequestKey === requestKey && quotedSubtotalCents !== null ? quotedSubtotalCents / 100 : subtotal;
+  const displayedSubtotal = quotedRequestKey === requestKey && quotedSubtotalCents !== null ? quotedSubtotalCents / 100 : subtotalCents / 100;
+  const priceMismatch = quotedRequestKey === requestKey && quotedSubtotalCents !== null && quotedSubtotalCents !== subtotalCents;
   const shipping = selectedOption ? selectedOption.priceCents / 100 : null;
   const total = shipping === null ? null : displayedSubtotal + shipping;
 
   useEffect(() => { latestRequestKey.current = requestKey; }, [requestKey]);
 
   useEffect(() => {
-    if (!addr.country || destinationsLoading || !shippingCartKey || !cart.length) return;
+    if (!addr.country || destinationsLoading || productsLoading || unavailable || !shippingCartKey || !cart.length) return;
     if (!countries.some((country) => country.code === addr.country)) {
       return;
     }
@@ -100,7 +101,7 @@ export default function CheckoutPage() {
         .then((result) => {
           if (controller.signal.aborted) return;
           setShippingOptions(result.options); setQuotedSubtotalCents(result.subtotalCents);
-          setSelectedQuoteId(result.options[0]?.quoteId ?? "");
+          setSelectedQuoteId("");
           setShippingError(result.options.length ? "" : "No delivery method is available for this address and cart.");
           setQuotedRequestKey(requestKey);
         })
@@ -111,49 +112,26 @@ export default function CheckoutPage() {
         } });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [addr.country, addr.state, addr.postal, countries, destinationsLoading, shippingCartKey, cart.length, requestKey]);
+  }, [addr.country, addr.state, addr.postal, countries, destinationsLoading, productsLoading, unavailable, shippingCartKey, cart.length, requestKey]);
 
   async function pay() {
-    if (!cart.length || !selectedOption || placing) return;
+    if (!cart.length || !selectedOption || placing || productsLoading || unavailable || priceMismatch) return;
     if (!email.trim() || !email.includes("@") || !addr.firstName.trim() || !addr.lastName.trim() || !addr.address1.trim() || !addr.city.trim() || !addr.postal.trim() || !addr.country.trim()) {
       setCheckoutError("Enter a valid email and complete the required shipping address fields.");
       return;
     }
     setCheckoutError(""); setPlacing(true);
     try {
-      const checked = await validateShippingSelection(selectedOption.quoteId, shippingCart, destination);
       if (latestRequestKey.current !== requestKey) throw new Error("Your cart or address changed. Review the updated delivery options.");
       const key = idem || `idem_${crypto.randomUUID()}`;
       setIdem(key);
-      const orderNo = `P${100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)}`;
-      const accessToken = `gst_${crypto.randomUUID()}`;
-      placeOrder({
-      orderNo,
-      accessToken,
-      email,
-      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      items: lines.map((l) => ({
-        title: l.product?.title ?? "Item",
-        variant: l.variant?.title ?? "",
-        quantity: l.item.quantity,
-        unitPrice: l.variant?.price ?? 0,
-        previewLabel: l.item.previewUrl || "Preview",
-        snapshot: l.item.snapshot,
-      })),
-      subtotal: checked.subtotalCents / 100,
-      shipping: checked.shippingCents / 100,
-      total: checked.totalCents / 100,
-      shippingMethod: checked.name,
-      address: { ...addr, country: countryName(addr.country), phone: phone || addr.phone },
-      status: "Order confirmed",
-      timeline: [
-        { title: "Demo order created", detail: "Checkout completed without a payment." },
-        { title: "Production queued", detail: "This is a simulated Printine fulfillment event." },
-        { title: "Production", detail: "A live store would update this status as work progresses." },
-        { title: "Shipping", detail: "A live store would add tracking after shipment." },
-      ],
-      });
-      router.push(`/orders/${orderNo}?access_token=${accessToken}`);
+      const accessToken = guestToken || `gst_${crypto.randomUUID()}`;
+      setGuestToken(accessToken);
+      const response = await fetch("/api/store/orders", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ cart: shippingCart, quoteId: selectedOption.quoteId, email, address: { ...addr, phone: phone || addr.phone }, idempotencyKey: key, accessToken }) });
+      const result = await response.json() as { order?: { orderNo: string }; accessToken?: string; error?: string };
+      if (!response.ok || !result.order || !result.accessToken) throw new Error(result.error || "Order could not be saved.");
+      clearCart();
+      router.push(`/orders/${result.order.orderNo}?access_token=${result.accessToken}`);
     } catch (cause) {
       setCheckoutError(cause instanceof Error ? cause.message : "Shipping changed. Review the available options.");
       setQuoteRefresh((current) => current + 1);
@@ -187,7 +165,7 @@ export default function CheckoutPage() {
             <label htmlFor="phone">Phone</label>
             <input id="phone" className="input" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </div>
-          <h3>Shipping address</h3>
+          <h3 className="checkout-address-heading"><span className="checkout-delivery__step">1</span>Shipping address</h3>
           {auth && savedAddresses.length > 0 ? <div className="checkout-saved-addresses">
             <label htmlFor="saved-address"><b>Use a saved address</b></label>
             <select id="saved-address" className="input" value={selectedAddressId} onChange={(event) => {
@@ -242,41 +220,41 @@ export default function CheckoutPage() {
               </select>
             </div>
           </div>
-          <h3>Shipping</h3>
-          {destinationsError ? <p className="err" role="alert">{destinationsError}</p> : null}
-          {!addr.country ? <p className="muted">Choose a delivery country to see available methods.</p> : null}
-          {shippingLoading ? <p className="muted">Calculating delivery options…</p> : null}
-          {!destinationsLoading && addr.country && !destinationAvailable ? <p className="err" role="alert">This country is not currently available for delivery.</p> : null}
-          {!shippingLoading && quotedRequestKey === requestKey && shippingError ? <p className="err" role="alert">{shippingError}</p> : null}
-          {!shippingLoading && currentOptions.map((option) => <label className="checkout-shipping-option" key={option.quoteId}>
-            <input type="radio" name="ship" checked={selectedQuoteId === option.quoteId} onChange={() => setSelectedQuoteId(option.quoteId)} />
-            <span><strong>{option.name}</strong><small>{option.minDays}–{option.maxDays} business days in transit after production</small></span>
-            <b>{option.priceCents === 0 ? "Free" : money(option.priceCents / 100)}</b>
-          </label>)}
-          <h3>Payment</h3>
-          <div style={{ border: "1px solid #ccc", padding: 14 }}>
-            <div className="field">
-              <label htmlFor="card">Card number (demo)</label>
-              <input id="card" className="input" defaultValue="4242 4242 4242 4242" />
-            </div>
-            <p className="muted">Demo checkout does not charge your card. The server verifies the delivery quote before creating a browser-local demo order.</p>
-          </div>
+          <section className="checkout-delivery" aria-labelledby="checkout-delivery-title">
+            <div className="checkout-delivery__heading"><span className="checkout-delivery__step">2</span><div><h3 id="checkout-delivery-title">Delivery method</h3><p>Shipping is calculated from your destination and the items in your bag.</p></div></div>
+            {destinationsError ? <div className="checkout-delivery__message checkout-delivery__message--error" role="alert">{destinationsError}</div> : null}
+            {!addr.country && !destinationsError ? <div className="checkout-delivery__message"><span className="checkout-delivery__message-icon" aria-hidden="true">↗</span><div><strong>Enter your delivery country</strong><p>Choose a country above to see available shipping methods and the full order total.</p></div></div> : null}
+            {shippingLoading ? <div className="checkout-delivery__message" role="status"><span className="checkout-delivery__spinner" aria-hidden="true" /><div><strong>Finding delivery options</strong><p>We’re checking the latest shipping price for this address.</p></div></div> : null}
+            {!destinationsLoading && addr.country && !destinationAvailable ? <div className="checkout-delivery__message checkout-delivery__message--error" role="alert">This country is not currently available for delivery.</div> : null}
+            {!shippingLoading && quotedRequestKey === requestKey && shippingError ? <div className="checkout-delivery__message checkout-delivery__message--error" role="alert"><span>{shippingError}</span><button type="button" onClick={() => setQuoteRefresh((current) => current + 1)}>Try again</button></div> : null}
+            {!shippingLoading && currentOptions.length > 0 ? <><p className="checkout-delivery__choice-title">Choose a shipping option</p><div className="checkout-delivery__options">{currentOptions.map((option) => <label className="checkout-shipping-option" key={option.quoteId}>
+              <input type="radio" name="ship" checked={selectedQuoteId === option.quoteId} onChange={() => setSelectedQuoteId(option.quoteId)} />
+              <span><strong>{option.name}</strong><small>{option.minDays}–{option.maxDays} business days in transit after production</small></span>
+              <b>{option.priceCents === 0 ? "Free" : money(option.priceCents / 100)}</b>
+            </label>)}</div><p className="checkout-delivery__footnote">Transit time begins after the product is made. Production time is not included.</p></> : null}
+          </section>
+          <div className="checkout-demo-note"><strong>Demo checkout</strong><p>No payment details are needed. Placing this order saves a test order in the shop admin; no charge or fulfillment request is made.</p></div>
         </div>
         <aside className="summary">
           <h2>Your order</h2>
+          {productsLoading ? <p className="muted">Loading products…</p> : null}
           {lines.map((l) => (
             <div className="row" key={l.item.id}>
-              <span>{l.product?.title} × {l.item.quantity}</span>
-              <b>{money((l.variant?.price ?? 0) * l.item.quantity)}</b>
+              <span>{l.product?.title ?? "Product unavailable"} · {l.variant?.title ?? "Remove from bag"} × {l.item.quantity}</span>
+              <b>{l.variant ? money(l.variant.priceCents * l.item.quantity / 100) : "—"}</b>
             </div>
           ))}
-          <div className="row"><span>Shipping{selectedOption ? ` · ${selectedOption.name}` : ""}</span><b>{shipping === null ? "At checkout" : money(shipping)}</b></div>
+          {productsError ? <p className="err" role="alert">{productsError}</p> : null}
+          {unavailable ? <p className="err" role="alert">Some items are no longer available. <Link href="/cart"><u>Update your bag</u></Link>.</p> : null}
+          {priceMismatch ? <p className="err" role="alert">Product prices changed. Reload checkout to review them.</p> : null}
+          <div className="row"><span>Shipping{selectedOption ? ` · ${selectedOption.name}` : ""}</span><b>{shipping === null ? "Choose a method" : money(shipping)}</b></div>
           <hr />
           <div className="row"><b>Total</b><b>{total === null ? "—" : money(total)}</b></div>
           {checkoutError ? <p className="err" role="alert">{checkoutError}</p> : null}
-          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} disabled={!selectedOption || shippingLoading || placing}>
-            {placing ? "Checking delivery…" : "Pay & place order"}
+          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} disabled={!selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
+            {placing ? "Saving order…" : "Place demo order"}
           </button>
+          {!selectedOption && !shippingLoading && !placing ? <p className="checkout-summary-hint">Select a delivery method to continue.</p> : null}
         </aside>
       </div>
     </div>

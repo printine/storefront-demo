@@ -174,6 +174,26 @@ CREATE TABLE IF NOT EXISTS shipping_quotes (
 );
 CREATE INDEX IF NOT EXISTS shipping_quotes_expiry ON shipping_quotes(expires_at);
 
+-- Demo checkout orders are snapshots. No card data or payment credentials are stored.
+CREATE TABLE IF NOT EXISTS demo_orders (
+  id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL UNIQUE,
+  access_token_hash TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+  email TEXT NOT NULL,
+  address_json TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+  shipping_cents INTEGER NOT NULL CHECK (shipping_cents >= 0),
+  total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+  shipping_method TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'order_confirmed',
+  created_at INTEGER NOT NULL,
+  address_updated_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS printine_connection (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   encrypted_key TEXT NOT NULL,

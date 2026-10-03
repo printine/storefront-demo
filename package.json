@@ -10,7 +10,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "smoke:printine": "pnpm build && node scripts/smoke-printine.mjs",
-    "admin:init": "node scripts/init-admin.mjs"
+    "admin:init": "node scripts/init-admin.mjs",
+    "seed:manual": "node scripts/seed-manual-products.mjs"
   },
   "engines": {
     "node": ">=24.15.0"

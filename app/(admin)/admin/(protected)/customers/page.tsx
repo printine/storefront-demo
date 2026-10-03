@@ -31,7 +31,7 @@ export default function CustomersPage() {
   }
 
   return <section>
-    <div className="head"><div><div className="eyebrow">SALES <span>·</span> PEOPLE</div><h1>Customers</h1><div className="muted">Real storefront accounts. Order history is still demo data and is not included here.</div></div><button className="btn" onClick={exportCustomers} disabled={!filtered.length}>Export CSV <span aria-hidden="true">↗</span></button></div>
+    <div className="head"><div><div className="eyebrow">SALES <span>·</span> PEOPLE</div><h1>Customers</h1><div className="muted">Storefront accounts. Open a customer to see their linked test orders.</div></div><button className="btn" onClick={exportCustomers} disabled={!filtered.length}>Export CSV <span aria-hidden="true">↗</span></button></div>
     {error ? <p role="alert" style={{ color: "#b42318" }}>{error}</p> : null}
     <div className="panel"><div className="toolbar"><input className="input search" type="search" placeholder="Search customers" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <table><thead><tr><th>Customer</th><th>Email</th><th>Phone</th><th>Status</th><th>Registered</th></tr></thead><tbody>

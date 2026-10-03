@@ -18,17 +18,17 @@ const blankForm: Form = { id: null, name: "", slug: "", imageId: null, imageUrl:
 const slugify = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const IMAGE_LIMIT = 3 * 1024 * 1024;
 
-function SortableTaxonomyRow({ item, isCategory, byId, canEdit, reordering, onEdit, onDelete }: {
+function SortableTaxonomyRow({ item, isCategory, byId, canEdit, reordering, onDelete }: {
   item: Item; isCategory: boolean; byId: Map<string, string>; canEdit: boolean; reordering: boolean;
-  onEdit: (item: Item) => void; onDelete: (item: Item) => void;
+  onDelete: (item: Item) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: !canEdit || reordering });
   return <tr ref={setNodeRef} className={isDragging ? "taxonomy-row-dragging" : undefined} style={{ transform: CSS.Transform.toString(transform), transition }}>
     {canEdit ? <td className="taxonomy-sort-cell"><button type="button" className="taxonomy-drag-handle" title="Drag to reorder; use Space and arrow keys with a keyboard" aria-label={`Reorder ${item.name}`} disabled={reordering} {...attributes} {...listeners}>⠿</button></td> : null}
-    <td><div className="taxonomy-name">{item.imageUrl ? <Image src={item.imageUrl} alt="" width={42} height={42} unoptimized /> : <span className="taxonomy-image-placeholder">{item.name.slice(0, 1).toUpperCase()}</span>}{isCategory ? <b>{item.name}</b> : <Link href={`/admin/collections/${item.id}`}><b>{item.name}</b></Link>}</div></td>
+    <td><div className="taxonomy-name">{item.imageUrl ? <Image src={item.imageUrl} alt="" width={42} height={42} unoptimized /> : <span className="taxonomy-image-placeholder">{item.name.slice(0, 1).toUpperCase()}</span>}<Link href={`/admin/${isCategory ? "categories" : "collections"}/${item.id}`}><b>{item.name}</b></Link></div></td>
     <td>{isCategory ? ("parentId" in item ? byId.get(item.parentId ?? "") ?? "—" : "—") : ("description" in item ? item.description || "—" : "—")}</td>
     <td>{item.productCount}</td><td><Tag tone={item.status === "active" ? "green" : "neutral"}>{item.status}</Tag></td><td><code>{item.slug}</code></td>
-    {canEdit ? <td className="taxonomy-actions">{isCategory ? <button className="btn" onClick={() => onEdit(item)}>Edit</button> : <Link className="btn" href={`/admin/collections/${item.id}`}>Open</Link>}<button className="btn" onClick={() => onDelete(item)}>Delete</button></td> : null}
+    {canEdit ? <td className="taxonomy-actions"><Link className="btn" href={`/admin/${isCategory ? "categories" : "collections"}/${item.id}`}>Open</Link><button className="btn" onClick={() => onDelete(item)}>Delete</button></td> : null}
   </tr>;
 }
 
@@ -179,7 +179,7 @@ export function TaxonomyManager({ kind }: { kind: Kind }) {
     <div className="panel"><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}><table><thead><tr>{canEdit ? <th className="taxonomy-sort-cell" aria-label="Order" /> : null}<th>Name</th>{isCategory ? <th>Parent</th> : <th>Description</th>}<th>Products</th><th>Status</th><th>Slug</th>{canEdit ? <th>Action</th> : null}</tr></thead><SortableContext items={rows.map((item) => item.id)} strategy={verticalListSortingStrategy}><tbody>
       {loading ? <tr><td colSpan={canEdit ? 7 : 5} className="empty-table">Loading {kind}…</td></tr> : null}
       {!loading && rows.length === 0 ? <tr><td colSpan={canEdit ? 7 : 5} className="empty-table">No {kind} yet. Add one to organize the storefront.</td></tr> : null}
-      {rows.map((item) => <SortableTaxonomyRow key={item.id} item={item} isCategory={isCategory} byId={byId} canEdit={canEdit} reordering={reordering} onEdit={openForm} onDelete={(selected) => { setDeleting(selected); setConfirmName(""); setError(""); setMessage(""); }} />)}
+      {rows.map((item) => <SortableTaxonomyRow key={item.id} item={item} isCategory={isCategory} byId={byId} canEdit={canEdit} reordering={reordering} onDelete={(selected) => { setDeleting(selected); setConfirmName(""); setError(""); setMessage(""); }} />)}
     </tbody></SortableContext></table></DndContext></div>
 
     {form ? <div className="modal show" role="dialog" aria-modal="true" aria-label={`${form.id ? "Edit" : "Add"} ${label.toLowerCase()}`}><form className="modalbox taxonomy-form" onSubmit={submit}>

@@ -2,69 +2,123 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { money } from "@/lib/catalog";
-import { findGuestOrder, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import type { StoreOrder } from "@/lib/types";
+import { ArrowRight, Check, Mail, MapPin, PackageCheck } from "lucide-react";
+
+function OrderState({ title, message }: { title: string; message?: string }) {
+  return <main className="order-confirmation"><div className="w order-confirmation__state">
+    <span className="order-confirmation__eyebrow">Order details</span>
+    <h1>{title}</h1>
+    {message ? <p>{message}</p> : null}
+    {message ? <Link className="order-confirmation__button order-confirmation__button--primary" href="/track-order">Find an order <ArrowRight size={17} /></Link> : null}
+  </div></main>;
+}
 
 function OrderView() {
   const { orderNo } = useParams<{ orderNo: string }>();
   const params = useSearchParams();
   const token = params.get("access_token") ?? "";
-  const { orders, auth } = useStore();
-  const guest = token ? findGuestOrder(orderNo, token) : null;
-  const owned = auth ? orders.find((o) => o.orderNo === orderNo && o.email === auth.email) : null;
-  const order = guest ?? owned;
+  const { auth } = useStore();
+  const [saved, setSaved] = useState<StoreOrder | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [claiming, setClaiming] = useState(false);
+  const [claimed, setClaimed] = useState(false);
+  const [claimError, setClaimError] = useState("");
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/store/orders/${encodeURIComponent(orderNo)}${token ? `?access_token=${encodeURIComponent(token)}` : ""}`, { credentials: "same-origin", cache: "no-store" })
+      .then((response) => response.ok ? response.json() as Promise<{ order: StoreOrder }> : null)
+      .then((result) => { if (active && result) setSaved(result.order); })
+      .catch(() => null)
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [orderNo, token]);
+  const order = saved;
 
-  if (!order) {
-    return (
-      <div className="success">
-        <h1>Order not found</h1>
-        <p className="muted">Guest tracking needs a valid access token. Order numbers alone are not enough.</p>
-        <Link className="btn" href="/track-order">Try another order</Link>
-      </div>
-    );
+  async function saveToAccount() {
+    setClaiming(true); setClaimError("");
+    try {
+      const response = await fetch("/api/store/account/orders", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ orderNo, accessToken: token }) });
+      const result = await response.json() as { order?: StoreOrder; error?: string };
+      if (!response.ok || !result.order) throw new Error(result.error || "Could not save order.");
+      setClaimed(true);
+    } catch (cause) { setClaimError(cause instanceof Error ? cause.message : "Could not save order."); }
+    finally { setClaiming(false); }
   }
 
+  if (loading && !order) return <OrderState title="Loading your order…" />;
+
+  if (!order) {
+    return <OrderState title="We couldn't find that order" message="Check the order number and access link, then try again." />;
+  }
+
+  const itemCount = order.items.reduce((total, item) => total + item.quantity, 0);
+  const firstName = order.address.firstName.trim() || "there";
+
   return (
-    <div className="success">
-      <div style={{ fontSize: 45 }}>✓</div>
-      <div className="ey">{order.status}</div>
-      <h1>Thanks, {order.address.firstName}.</h1>
-      <p className="muted">
-        Demo order #{order.orderNo} is currently {order.status.toLowerCase()}. No payment was taken or email sent.
-      </p>
-      <p>
-        {order.items.map((i) => (
-          <span key={i.title}>
-            {i.title} · {i.variant} · {i.previewLabel} · {money(i.unitPrice * i.quantity)}
-            <br />
-          </span>
-        ))}
-        {order.shippingMethod ? <><br />{order.shippingMethod} shipping · {money(order.shipping)}</> : null}
-        <br />Total {money(order.total)}
-      </p>
-      <p className="muted">
-        {order.address.address1}, {order.address.city}, {order.address.state} {order.address.postal}, {order.address.country}
-      </p>
-      {order.tracking ? <p>Sample tracking: {order.tracking}</p> : null}
-      <Link className="btn" href="/track-order">Track another order</Link>{" "}
-      <Link className="btn" href="/">Continue shopping</Link>
-      <div style={{ marginTop: 45 }}>
-        <h2 style={{ textAlign: "left" }}>Order progress</h2>
-        {order.timeline.map((e) => (
-          <div className="event" key={e.title}>
-            <b>{e.title === "Submitted to Printine" ? "Production queued (demo)" : e.title}</b>
-            <div className="muted">{e.detail.includes("Payment received") ? "Demo checkout completed; no payment was taken." : e.detail}</div>
+    <main className="order-confirmation">
+      <div className="w order-confirmation__container">
+        <Link className="order-confirmation__back" href="/shop">← Back to shop</Link>
+        <section className="order-confirmation__hero" aria-labelledby="order-confirmation-title">
+          <div className="order-confirmation__hero-copy">
+            <span className="order-confirmation__mark" aria-hidden="true"><Check size={28} strokeWidth={2.4} /></span>
+            <span className="order-confirmation__eyebrow">{order.status}</span>
+            <h1 id="order-confirmation-title">Thank you, {firstName}.</h1>
+            <p>Your order is saved. You can return to this page to check its details at any time.</p>
+            <div className="order-confirmation__actions">
+              <Link className="order-confirmation__button order-confirmation__button--primary" href="/shop">Continue shopping <ArrowRight size={17} /></Link>
+              <Link className="order-confirmation__button order-confirmation__button--secondary" href="/track-order">Find another order</Link>
+              {token && auth && auth.email.toLowerCase() === order.email.toLowerCase() && !claimed ? <button className="order-confirmation__button order-confirmation__button--secondary" type="button" onClick={saveToAccount} disabled={claiming}>{claiming ? "Saving…" : "Save to my account"}</button> : null}
+              {claimed ? <Link className="order-confirmation__button order-confirmation__button--secondary" href="/account">Saved · View my account</Link> : null}
+            </div>
+            {claimError ? <p role="alert">{claimError}</p> : null}
           </div>
-        ))}
+          <div className="order-confirmation__reference">
+            <span>Order number</span>
+            <strong>#{order.orderNo}</strong>
+            <small>Placed {order.date}</small>
+            <div className="order-confirmation__reference-rule" />
+            <p>This is a demo checkout. No payment was taken or email sent.</p>
+          </div>
+        </section>
+
+        <div className="order-confirmation__grid">
+          <div className="order-confirmation__main">
+            <section className="order-confirmation__card" aria-labelledby="order-summary-title">
+              <div className="order-confirmation__card-head"><div><span className="order-confirmation__card-kicker">Your purchase</span><h2 id="order-summary-title">Order summary</h2></div><span className="order-confirmation__count">{itemCount} item{itemCount === 1 ? "" : "s"}</span></div>
+              <div className="order-confirmation__items">{order.items.map((item, index) => <div className="order-confirmation__item" key={`${item.title}-${item.variant}-${index}`}>
+                <div className="order-confirmation__item-art" aria-hidden="true">{Array.from(item.title)[0] ?? "✳"}</div>
+                <div className="order-confirmation__item-info"><strong>{item.title}</strong><span>{item.variant || "Default"} · Qty {item.quantity}</span></div>
+                <strong className="order-confirmation__item-price">{money(item.unitPrice * item.quantity)}</strong>
+              </div>)}</div>
+              <div className="order-confirmation__totals"><div><span>Subtotal</span><strong>{money(order.subtotal)}</strong></div><div><span>Shipping{order.shippingMethod ? ` · ${order.shippingMethod}` : ""}</span><strong>{money(order.shipping)}</strong></div><div className="order-confirmation__total"><span>Total</span><strong>{money(order.total)}</strong></div></div>
+            </section>
+            <section className="order-confirmation__card" aria-labelledby="order-progress-title">
+              <div className="order-confirmation__card-head"><div><span className="order-confirmation__card-kicker">Updates</span><h2 id="order-progress-title">Order progress</h2></div><PackageCheck size={22} strokeWidth={1.7} aria-hidden="true" /></div>
+              <ol className="order-confirmation__timeline">{order.timeline.map((event, index) => <li key={`${event.title}-${index}`}><span className="order-confirmation__timeline-dot" aria-hidden="true">{index === 0 ? <Check size={13} strokeWidth={2.5} /> : null}</span><div><strong>{event.title === "Submitted to Printine" ? "Production queued (demo)" : event.title}</strong><p>{event.detail.includes("Payment received") ? "Demo checkout completed; no payment was taken." : event.detail}</p></div></li>)}</ol>
+            </section>
+          </div>
+          <aside className="order-confirmation__side">
+            <section className="order-confirmation__card" aria-labelledby="delivery-title">
+              <div className="order-confirmation__card-head"><div><span className="order-confirmation__card-kicker">Shipping</span><h2 id="delivery-title">Delivery details</h2></div><MapPin size={22} strokeWidth={1.7} aria-hidden="true" /></div>
+              <div className="order-confirmation__detail"><span>Ship to</span><strong>{order.address.firstName} {order.address.lastName}</strong><p>{order.address.address1}{order.address.address2 ? <><br />{order.address.address2}</> : null}<br />{order.address.city}{order.address.state ? `, ${order.address.state}` : ""} {order.address.postal}<br />{order.address.country}</p></div>
+              <div className="order-confirmation__detail"><span>Contact</span><p className="order-confirmation__contact"><Mail size={15} aria-hidden="true" /><span>{order.email}</span></p>{order.address.phone ? <p>{order.address.phone}</p> : null}</div>
+              {order.tracking ? <div className="order-confirmation__detail"><span>Tracking</span><p>{order.tracking}</p></div> : null}
+            </section>
+            <div className="order-confirmation__help"><span>Need to look up this order later?</span><p>Keep this page link so you can return to your order details.</p></div>
+          </aside>
+        </div>
       </div>
-    </div>
+    </main>
   );
 }
 
 export default function OrderPage() {
   return (
-    <Suspense fallback={<div className="success">Loading order…</div>}>
+    <Suspense fallback={<OrderState title="Loading your order…" />}>
       <OrderView />
     </Suspense>
   );

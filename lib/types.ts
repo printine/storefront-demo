@@ -102,7 +102,6 @@ export type ConsumerStatus =
 
 export type StoreOrder = {
   orderNo: string;
-  accessToken: string;
   email: string;
   shippingMethod?: string;
   date: string;

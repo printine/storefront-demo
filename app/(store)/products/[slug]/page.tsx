@@ -2,19 +2,16 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { DesignerOverlay } from "@/components/DesignerOverlay";
 import { defaultsFromFields, EasyCustomizeForm } from "@/components/EasyCustomizeForm";
 import { money, productBySlug } from "@/lib/catalog";
-import { addToCart, newDesignSession } from "@/lib/store";
 import type { PersonalizationMode } from "@/lib/types";
 
 export default function ProductPage() {
   const { slug } = useParams<{ slug: string }>();
-  const router = useRouter();
   const product = productBySlug(slug);
   const [thumb, setThumb] = useState(0);
-  const [qty, setQty] = useState(1);
   const [options, setOptions] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<PersonalizationMode | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -37,8 +34,6 @@ export default function ProductPage() {
       </div>
     );
   }
-
-  const current = product;
 
   const selected = {
     ...Object.fromEntries(product.options.map((o) => [o.name, o.values[0].value])),
@@ -65,26 +60,6 @@ export default function ProductPage() {
     }
     setError("");
     return true;
-  }
-
-  function add() {
-    if (activeMode === "easy_customize" && !validateEasy()) return;
-    if (activeMode === "full_custom" && !fieldValues.fullText) {
-      setDesigner(true);
-      setError("Save a Full Custom design before adding to bag.");
-      return;
-    }
-    addToCart({
-      productId: current.id,
-      variantId: variant.id,
-      quantity: qty,
-      designSessionId: activeMode === "ready_to_buy" ? undefined : newDesignSession(),
-      designReference: activeMode === "ready_to_buy" ? undefined : `dref_${current.id}`,
-      previewUrl: fieldValues.customText || fieldValues.name || fieldValues.fullText || current.title,
-      personalizationMode: activeMode === "ready_to_buy" ? undefined : activeMode,
-      snapshot: activeMode === "ready_to_buy" ? undefined : fieldValues,
-    });
-    router.push("/cart");
   }
 
   const previewText = fieldValues.customText || fieldValues.name || fieldValues.fullText || "YOUR IDEA";
@@ -181,15 +156,6 @@ export default function ProductPage() {
                 )}
               </div>
             ))}
-            <div className="selectrow">
-              <span>Quantity</span>
-              <select aria-label="Quantity" value={qty} onChange={(e) => setQty(Number(e.target.value))}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </div>
-
             {supportsEasy || supportsFull ? (
               <div className="personalize-head">
                 <div>
@@ -227,10 +193,9 @@ export default function ProductPage() {
               <button className="btn" type="button" onClick={() => { validateEasy(); setPreviewing(true); }}>
                 Preview
               </button>
-              <button className="btn dark" type="button" onClick={add}>
-                Add to bag · {money(variant.price * qty)}
-              </button>
+              <Link className="btn dark" href="/shop">Browse current products</Link>
             </div>
+            <p className="muted">This is an archived product interaction example. Checkout uses products saved in the store admin.</p>
             <div className="trust">
               <div>✓ Free personalization</div>
               <div>↻ Preview before ordering</div>

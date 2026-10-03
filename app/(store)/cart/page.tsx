@@ -1,72 +1,71 @@
 "use client";
 
 import Link from "next/link";
-import { PRODUCTS, money } from "@/lib/catalog";
+import { ArrowLeft, ArrowRight, ShoppingBag, Trash2 } from "lucide-react";
+import { money } from "@/lib/catalog";
+import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
+import { usePurchasableProducts } from "@/lib/use-purchasable-products";
 import { removeItem, updateQty, useStore } from "@/lib/store";
 
 export default function CartPage() {
-  const { cart } = useStore();
-  const lines = cart.map((item) => {
-    const product = PRODUCTS.find((p) => p.id === item.productId);
-    const variant = product?.variants.find((v) => v.id === item.variantId);
-    return { item, product, variant };
-  });
-  const subtotal = lines.reduce((n, l) => n + (l.variant?.price ?? 0) * l.item.quantity, 0);
+  const { cart, authReady } = useStore();
+  const { products, loading, error } = usePurchasableProducts();
+  const lines = cartLines(cart, products);
+  const subtotalCents = cartSubtotalCents(cart, products);
+  const unavailable = !loading && lines.some((line) => !line.product || !line.variant);
+  const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
+
+  if (cart.length === 0) {
+    return <div className="w cart-empty-page">
+      {!authReady ? <p className="muted">Loading your bag…</p> : <section className="cart-empty-state">
+        <span className="cart-empty-state__icon" aria-hidden="true"><ShoppingBag size={34} strokeWidth={1.5} /></span>
+        <span className="ey">YOUR BAG</span>
+        <h1>Nothing in your bag yet.</h1>
+        <p>Explore the collection and save something you love for checkout.</p>
+        <Link className="btn dark cart-empty-state__button" href="/shop">Explore products <ArrowRight size={17} aria-hidden="true" /></Link>
+      </section>}
+    </div>;
+  }
 
   return (
-    <div className="w">
-      <div className="layout">
-        <div>
-          <h1 className="title" style={{ fontSize: 38 }}>Your bag</h1>
-          {lines.length === 0 ? (
-            <p className="muted">
-              Your bag is empty. <Link href="/shop"><u>Start creating</u></Link>
-            </p>
-          ) : (
-            lines.map(({ item, product, variant }) => (
-              <div className="item" key={item.id}>
-                <div className="thumb">{item.previewUrl || "Preview"}</div>
-                <div>
-                  <b>{product?.title}</b>
-                  <p className="muted">
-                    {variant?.title}
-                    {item.personalizationMode ? (
-                      <>
-                        <br />
-                        Custom design: {item.snapshot?.customText || item.snapshot?.fullText || item.snapshot?.name || "Saved"}
-                      </>
-                    ) : null}
-                  </p>
-                  {item.personalizationMode ? (
-                    <Link href={`/products/${product?.slug}`}>
-                      <u>Edit design</u>
-                    </Link>
-                  ) : null}
-                  <div>
-                    <button className="link" type="button" onClick={() => updateQty(item.id, item.quantity - 1)}>−</button>
-                    {" "}
-                    {item.quantity}
-                    {" "}
-                    <button className="link" type="button" onClick={() => updateQty(item.id, item.quantity + 1)}>+</button>
-                    {" · "}
-                    <button className="link" type="button" onClick={() => removeItem(item.id)}>Remove</button>
-                  </div>
+    <div className="w cart-page">
+      <div className="cart-page__heading">
+        <div><span className="ey">YOUR SELECTION</span><h1>Your bag <span>({itemCount})</span></h1><p>Review your items before checkout.</p></div>
+        <Link href="/shop" className="cart-page__continue"><ArrowLeft size={16} aria-hidden="true" /> Continue shopping</Link>
+      </div>
+      <div className="cart-page__layout">
+        <section className="cart-page__items" aria-label="Items in your bag">
+          {error ? <p className="err" role="alert">{error}</p> : null}
+          {loading ? <div className="cart-page__loading" role="status">Loading your bag…</div> : lines.map(({ item, product, variant }) => (
+            <article className="cart-line" key={item.id}>
+              <div className="cart-line__image">{product?.imageUrl ? <img src={product.imageUrl} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
+              <div className="cart-line__details">
+                {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
+                <p className="cart-line__variant">{variant?.title ?? "This item is no longer available."}</p>
+                {variant ? <p className="cart-line__unit">{money(variant.priceCents / 100)} each</p> : null}
+                <div className="cart-line__actions">
+                  {variant ? <div className="cart-line__quantity" aria-label={`Quantity for ${product?.title ?? "item"}`}>
+                    <button type="button" aria-label={`Decrease quantity of ${product?.title ?? "item"}`} disabled={item.quantity <= 1} onClick={() => updateQty(item.id, item.quantity - 1)}>−</button>
+                    <span aria-live="polite">{item.quantity}</span>
+                    <button type="button" aria-label={`Increase quantity of ${product?.title ?? "item"}`} disabled={item.quantity >= 99} onClick={() => updateQty(item.id, item.quantity + 1)}>+</button>
+                  </div> : null}
+                  <button className="cart-line__remove" type="button" onClick={() => removeItem(item.id)}><Trash2 size={15} aria-hidden="true" /> Remove</button>
                 </div>
-                <strong>{money((variant?.price ?? 0) * item.quantity)}</strong>
               </div>
-            ))
-          )}
-        </div>
-        <aside className="summary">
-          <h2>Order summary</h2>
-          <div className="row"><span>Subtotal</span><b>{money(subtotal)}</b></div>
-          <div className="row"><span>Shipping</span><span>At checkout</span></div>
-          <hr />
-          <div className="row"><b>Total</b><b>{money(subtotal)}</b></div>
-          <Link className="btn dark" style={{ width: "100%", display: "block" }} href="/checkout">
-            Checkout
-          </Link>
-          <p className="muted">No account required. Guest checkout is available.</p>
+              <strong className="cart-line__total">{variant ? money(variant.priceCents * item.quantity / 100) : "—"}</strong>
+            </article>
+          ))}
+          <Link href="/shop" className="cart-page__browse">Explore more products <ArrowRight size={16} aria-hidden="true" /></Link>
+        </section>
+        <aside className="cart-summary" aria-label="Order summary">
+          <div className="cart-summary__head"><ShoppingBag size={19} strokeWidth={1.7} aria-hidden="true" /><h2>Order summary</h2></div>
+          <div className="cart-summary__row"><span>Items ({itemCount})</span><strong>{money(subtotalCents / 100)}</strong></div>
+          <div className="cart-summary__row"><span>Shipping</span><span>Calculated at checkout</span></div>
+          <div className="cart-summary__total" aria-live="polite"><span>Subtotal</span><strong>{money(subtotalCents / 100)}</strong></div>
+          <p className="cart-summary__note">Shipping and the final total are shown at checkout.</p>
+          {cart.length && !loading && !error && !unavailable ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
+          {unavailable ? <p className="err">Remove unavailable items to continue.</p> : null}
+          <p className="cart-summary__foot">Demo checkout · No payment will be collected</p>
         </aside>
       </div>
     </div>

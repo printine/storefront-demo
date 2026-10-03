@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { PRODUCTS } from "@/lib/catalog";
 import { COUNTRIES, normalizeCountryCode } from "@/lib/countries";
 import { getDb } from "@/lib/server/db";
 import { withTransaction } from "@/lib/server/catalog";
@@ -19,7 +18,6 @@ type ZoneRow = { id: string; name: string; active: number };
 type CountryRow = { zone_id: string; country_code: string };
 type OptionRow = { id: string; zone_id: string; name: string; service_code: string; active: number; price_cents: number; free_over_cents: number | null; min_days: number; max_days: number };
 type QuoteRow = { config_version: number; cart_hash: string; destination_hash: string; option_id: string; subtotal_cents: number; shipping_cents: number; expires_at: number };
-const productById = new Map(PRODUCTS.map((product) => [product.id, product]));
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const QUOTE_LIFETIME_SECONDS = 15 * 60;
 
@@ -114,16 +112,22 @@ export function availableCountries(db = getDb()) {
   return COUNTRIES.filter((country) => active.has(country.code));
 }
 
-export function parseCart(value: unknown): ShippingCartLine[] | null {
+export function parseCart(value: unknown, db = getDb()): ShippingCartLine[] | null {
   if (!Array.isArray(value) || value.length < 1 || value.length > 50) return null;
   const lines: ShippingCartLine[] = [];
+  const seen = new Set<string>();
+  const purchasable = db.prepare(`SELECT 1 FROM store_products p JOIN store_product_variants v ON v.product_id = p.id
+    WHERE p.id = ? AND v.id = ? AND p.source_kind = 'manual' AND p.status = 'published'
+      AND v.status = 'active' AND v.price_cents IS NOT NULL`);
   for (const raw of value) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const line = raw as Record<string, unknown>;
-    const product = typeof line.productId === "string" ? productById.get(line.productId) : null;
-    if (!product || typeof line.variantId !== "string" || !product.variants.some((variant) => variant.id === line.variantId) ||
+    if (typeof line.productId !== "string" || typeof line.variantId !== "string" ||
+        !idPattern.test(line.productId) || !idPattern.test(line.variantId) ||
+        seen.has(line.variantId) || !purchasable.get(line.productId, line.variantId) ||
         !Number.isInteger(line.quantity) || Number(line.quantity) < 1 || Number(line.quantity) > 99) return null;
-    lines.push({ productId: product.id, variantId: line.variantId, quantity: line.quantity as number });
+    seen.add(line.variantId);
+    lines.push({ productId: line.productId, variantId: line.variantId, quantity: line.quantity as number });
   }
   return lines;
 }
@@ -137,11 +141,12 @@ export function parseDestination(value: unknown): ShippingDestination | null {
   return { countryCode, state: destination.state.trim(), postal: destination.postal.trim() };
 }
 
-function subtotalCents(cart: ShippingCartLine[]) {
+function subtotalCents(cart: ShippingCartLine[], db = getDb()) {
+  const price = db.prepare("SELECT price_cents FROM store_product_variants WHERE product_id = ? AND id = ?");
   return cart.reduce((sum, line) => {
-    const product = productById.get(line.productId)!;
-    const variant = product.variants.find((item) => item.id === line.variantId)!;
-    return sum + Math.round(variant.price * 100) * line.quantity;
+    const variant = price.get(line.productId, line.variantId) as { price_cents: number } | undefined;
+    if (!variant || variant.price_cents === null) throw new Error("Cart product is unavailable.");
+    return sum + variant.price_cents * line.quantity;
   }, 0);
 }
 
@@ -166,7 +171,7 @@ function eligibleOptions(config: ShippingConfig, destination: ShippingDestinatio
 
 export function createShippingQuotes(cart: ShippingCartLine[], destination: ShippingDestination, db = getDb()) {
   const config = readShippingConfig(db);
-  const subtotal = subtotalCents(cart);
+  const subtotal = subtotalCents(cart, db);
   const eligible = eligibleOptions(config, destination, subtotal);
   const now = Math.floor(Date.now() / 1000);
   db.prepare("DELETE FROM shipping_quotes WHERE expires_at < ?").run(now);
@@ -186,7 +191,7 @@ export function validateShippingQuote(quoteId: string, cart: ShippingCartLine[],
       quote.destination_hash !== destinationHash(destination)) return null;
   const config = readShippingConfig(db);
   if (config.version !== quote.config_version) return null;
-  const subtotal = subtotalCents(cart);
+  const subtotal = subtotalCents(cart, db);
   const match = eligibleOptions(config, destination, subtotal).find(({ option }) => option.id === quote.option_id);
   if (!match || subtotal !== quote.subtotal_cents || match.priceCents !== quote.shipping_cents) return null;
   return { optionId: match.option.id, name: match.option.name, subtotalCents: subtotal, shippingCents: match.priceCents,

@@ -1,35 +1,10 @@
 
 export type ProductStatus = "draft" | "active";
 
-export type PaymentStatus =
-  | "pending"
-  | "paid"
-  | "partially_refunded"
-  | "refunded"
-  | "failed";
-
-export type PrintineSubmissionStatus =
-  | "not_submitted"
-  | "submitting"
-  | "submitted"
-  | "failed";
-
-export type FulfillmentStatus =
-  | "unfulfilled"
-  | "in_production"
-  | "produced"
-  | "shipped"
-  | "delivered"
-  | "exception"
-  | "cancelled";
-
-export type DeliveryStatus = "pending" | "in_transit" | "delivered" | "exception";
-
 export type ProductOption = {
   name: string;
   values: { value: string; colorHex?: string }[];
 };
-
 export type ProductVariant = {
   title: string;
   sku: string;
@@ -72,44 +47,4 @@ export type PrintineModel = {
   description: string;
   colorNames: string[];
   sizeNames: string[];
-};
-
-export type Order = {
-  id: string;
-  orderNo: string;
-  date: string;
-  customerName: string;
-  customerEmail: string;
-  customerOrders: number;
-  total: number;
-  subtotal: number;
-  shipping: number;
-  payment: PaymentStatus;
-  printine: PrintineSubmissionStatus;
-  fulfillment: FulfillmentStatus;
-  delivery: DeliveryStatus | null;
-  printineOrderId?: string;
-  tracking?: string;
-  error?: string;
-  guest: boolean;
-  item: {
-    title: string;
-    variant: string;
-    sku: string;
-    unitPrice: number;
-    qty: number;
-    isPod: boolean;
-    artworkName: string;
-  };
-  address: {
-    firstName: string;
-    lastName: string;
-    phone: string;
-    country: string;
-    address1: string;
-    city: string;
-    state: string;
-    postal: string;
-  };
-  timeline: { time: string; title: string; detail?: string }[];
 };

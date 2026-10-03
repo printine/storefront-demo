@@ -36,7 +36,7 @@ export function StoreShell({ children, categories }: { children: React.ReactNode
           </nav>
           <Link href="/track-order" className="header-track">Track order</Link>
           <Link href="/account" className="acct header-account">Account</Link>
-          <Link href="/cart" className="header-cart">Bag <span>{count}</span></Link>
+          <Link href="/cart" className="header-cart">Bag <span data-cart-count aria-live="polite">{count}</span></Link>
         </div>
       </header>
       {menu ? (

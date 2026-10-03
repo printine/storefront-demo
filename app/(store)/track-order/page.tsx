@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { InfoPage } from "@/components/InfoPage";
-import { findGuestOrder } from "@/lib/store";
 
 export default function TrackOrderPage() {
   const router = useRouter();
@@ -12,11 +11,12 @@ export default function TrackOrderPage() {
   const [accessToken, setAccessToken] = useState("");
   const [error, setError] = useState("");
 
-  function findOrder(event: FormEvent<HTMLFormElement>) {
+  async function findOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const number = orderNo.trim().toUpperCase();
     const token = accessToken.trim();
-    if (!findGuestOrder(number, token)) {
+    const saved = await fetch(`/api/store/orders/${encodeURIComponent(number)}?access_token=${encodeURIComponent(token)}`, { cache: "no-store" }).then((response) => response.ok).catch(() => false);
+    if (!saved) {
       setError("We couldn't find that demo order. Check the order number and access token.");
       return;
     }
@@ -32,7 +32,6 @@ export default function TrackOrderPage() {
         {error && <p className="err" role="alert">{error}</p>}
         <button className="btn dark" type="submit">Find my order ↗</button>
       </form>
-      <div className="info-callout"><span>✳</span><div><strong>Try a demo order</strong><p>Use order <b>P100129</b> and access token <b>gst_demo_p100129</b> to preview an order in production.</p><button className="info-inline-button" type="button" onClick={() => { setOrderNo("P100129"); setAccessToken("gst_demo_p100129"); setError(""); }}>Fill demo details →</button></div></div>
       <h2>Already signed in?</h2>
       <p>You can also find orders in your <Link href="/account">account area</Link>. Guest orders need the access token from their confirmation link; an order number alone does not open the order details.</p>
     </InfoPage>

@@ -33,13 +33,14 @@ For the implemented Developer Center API key and product catalog flow, plus late
 | Categories, collections, images, visibility, and product assignments | SQLite on the server |
 | Shipping zones, country coverage, delivery methods, and short-lived quotes | SQLite on the server |
 | Printine App connection (encrypted key), unified products, variants, SKU and merchant prices | SQLite on the server |
-| Original showcase products, orders, checkout and cart | Demo data or browser local storage |
+| Manual product checkout and test orders | SQLite on the server; cart remains browser local |
+| Original showcase product pages | Static fixtures |
 
-The order and fulfillment screens still show sample data. Customer records are real local accounts, but customer order totals and order history are **not** connected. The Printine Gateway catalog can be connected in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work, and manual creation paths; imported products display basic storefront information with merchant prices. There is no live Printine order submission, payment, transactional email, or Cloudflare D1 integration yet. Storefront information and policy pages are sample copy and need store-specific review before launch.
+Manual product demo orders are saved in SQLite and shown in Account → Orders and Admin → Orders. Checkouts made while signed in are linked to the customer account. Earlier guest orders can be linked with their order number and guest access token; matching email alone does not grant access. The Printine Gateway catalog can be connected in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work, and manual creation paths. There is no live Printine order submission, payment, transactional email, or Cloudflare D1 integration yet. Storefront information and policy pages are sample copy and need store-specific review before launch.
 
 Account holders can manage shipping addresses under **Account → Addresses**. They can add, edit, delete and choose a default address; checkout loads it automatically. Addresses previously stored only in browser local storage are not automatically assigned to an account, because that browser data was not tied to an authenticated customer.
 
-Owners and admins can publish shipping rules under **Admin → Settings → Shipping and delivery**. Checkout offers only enabled countries, calculates prices on the server, and revalidates the selected quote before creating a demo order. Orders and payment remain browser-local demo flows; quote validation alone does not make them production transactions.
+Owners and admins can publish shipping rules under **Admin → Settings → Shipping and delivery**. Checkout offers only enabled countries, calculates prices on the server, and revalidates the selected quote before saving a demo order. No payment is taken; quote validation alone does not make this a production transaction.
 
 Signed-in customers can also update their profile and change their password under **Account → Account settings**. A password change checks the current password and signs out all sessions for that customer.
 
@@ -52,6 +53,7 @@ pnpm start      # Node production server, localhost:3020
 pnpm lint
 pnpm typecheck
 pnpm admin:init # create the first owner
+pnpm seed:manual # add three idempotent Manual product examples to local SQLite
 pnpm smoke:printine # build and run an isolated fake-Gateway integration check
 ```
 

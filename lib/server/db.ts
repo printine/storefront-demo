@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 13) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 16) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -38,6 +38,7 @@ function initialize(db: DatabaseSync) {
   seedShipping(db);
   migrateConnectedProducts(db);
   migrateProductEditor(db);
+  migrateDemoOrderAccounts(db);
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
   db.exec("INSERT OR IGNORE INTO store_product_images (product_id, image_id, sort_order) SELECT id, image_id, 0 FROM store_products WHERE image_id IS NOT NULL");
   db.exec(`UPDATE catalog_images SET retained = 1 WHERE retained = 0 AND id IN (
@@ -46,7 +47,18 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 13;
+  globalDb.__printineSchemaVersion = 16;
+}
+
+function migrateDemoOrderAccounts(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "customer_id")) {
+    db.exec("ALTER TABLE demo_orders ADD COLUMN customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL");
+  }
+  if (!columns.some((column) => column.name === "address_updated_at")) {
+    db.exec("ALTER TABLE demo_orders ADD COLUMN address_updated_at INTEGER");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS demo_orders_customer_created ON demo_orders(customer_id, created_at DESC)");
 }
 
 function migrateProductEditor(db: DatabaseSync) {

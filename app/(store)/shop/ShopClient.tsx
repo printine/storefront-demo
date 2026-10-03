@@ -4,25 +4,23 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ProductCard } from "@/components/ProductCard";
-import { PRODUCTS } from "@/lib/catalog";
-import type { PersonalizationMode } from "@/lib/types";
+import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import type { Category, Collection } from "@/lib/server/catalog";
-import type { StoreProduct } from "@/lib/server/products";
+import { filterStorefrontProducts, type StorefrontProduct } from "@/lib/storefront-products";
 
-const TYPES: { label: string; value: PersonalizationMode | "all" }[] = [
+const TYPES: { label: string; value: StorefrontProduct["customizationMode"] | "all" }[] = [
   { label: "All types", value: "all" },
   { label: "Easy Customize", value: "easy_customize" },
   { label: "Full Custom", value: "full_custom" },
   { label: "Ready to buy", value: "ready_to_buy" },
+  { label: "Regular product", value: "standard" },
 ];
 
 const SORTS = [
   { label: "Featured", value: "featured" },
   { label: "Price: low to high", value: "price-asc" },
   { label: "Price: high to low", value: "price-desc" },
-  { label: "Popularity: low to high", value: "popular-asc" },
-  { label: "Popularity: high to low", value: "popular-desc" },
+  { label: "Newest", value: "newest" },
 ] as const;
 
 const PRICE_PRESETS = [
@@ -39,7 +37,7 @@ function validPrice(value: string | null) {
   return Number.isFinite(price) && price >= 0 ? price : null;
 }
 
-export function ShopClient({ categories, collections, connectedProducts }: { categories: Category[]; collections: Collection[]; connectedProducts: StoreProduct[] }) {
+export function ShopClient({ categories, collections, products }: { categories: Category[]; collections: Collection[]; products: StorefrontProduct[] }) {
   const router = useRouter();
   const params = useSearchParams();
   const category = params.get("category") ?? "All";
@@ -84,47 +82,8 @@ export function ShopClient({ categories, collections, connectedProducts }: { cat
     router.push(shopHref({ min, max }), { scroll: false });
   }
 
-  const list = useMemo(() => {
-    const selectedCategory = categories.find((item) => item.slug === category || item.name === category);
-    const selectedCollection = collections.find((item) => item.slug === collection || item.name === collection);
-    const categoryIds = new Set<string>();
-    if (selectedCategory) {
-      const pending = [selectedCategory.id];
-      while (pending.length) {
-        const id = pending.pop()!;
-        for (const item of categories.filter((candidate) => candidate.id === id)) item.productIds.forEach((productId) => categoryIds.add(productId));
-        pending.push(...categories.filter((item) => item.parentId === id).map((item) => item.id));
-      }
-    }
-    const filtered = PRODUCTS.filter((product) => {
-      const matchesCategory = category === "All" || (selectedCategory ? categoryIds.has(product.id) : false);
-      const matchesCollection = !collection || (selectedCollection ? selectedCollection.productIds.includes(product.id) : false);
-      return matchesCategory &&
-        matchesCollection &&
-        (type === "all" || product.personalizationModes.includes(type)) &&
-        (minPrice === null || product.fromPrice >= minPrice) &&
-        (maxPrice === null || product.fromPrice <= maxPrice);
-    });
+  const list = useMemo(() => filterStorefrontProducts(products, categories, collections, { category, collection, type, minPrice, maxPrice, sort }), [category, collection, categories, collections, products, type, minPrice, maxPrice, sort]);
 
-    if (sort === "price-asc") filtered.sort((a, b) => a.fromPrice - b.fromPrice);
-    if (sort === "price-desc") filtered.sort((a, b) => b.fromPrice - a.fromPrice);
-    if (sort === "popular-asc") filtered.sort((a, b) => a.reviews - b.reviews);
-    if (sort === "popular-desc") filtered.sort((a, b) => b.reviews - a.reviews);
-    return filtered;
-  }, [category, collection, categories, collections, type, minPrice, maxPrice, sort]);
-
-  const connectedList = connectedProducts.filter((product) => {
-    const selectedCategory = categories.find((item) => item.slug === category || item.name === category);
-    const selectedCollection = collections.find((item) => item.slug === collection || item.name === collection);
-    const price = Math.min(...product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null).map((variant) => variant.priceCents!)) / 100;
-    return (category === "All" || Boolean(selectedCategory?.productIds.includes(product.id))) &&
-      (!collection || Boolean(selectedCollection?.productIds.includes(product.id))) &&
-      (type === "all" || product.customizationMode === type) &&
-      (minPrice === null || price >= minPrice) && (maxPrice === null || price <= maxPrice);
-  }).sort((a, b) => {
-    const price = (item: StoreProduct) => Math.min(...item.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null).map((variant) => variant.priceCents!));
-    return sort === "price-asc" ? price(a) - price(b) : sort === "price-desc" ? price(b) - price(a) : 0;
-  });
   const filters = [{ name: "All", slug: "All", imageUrl: null }, ...categories.map(({ name, slug, imageUrl }) => ({ name, slug, imageUrl }))];
   const hasRefinements = type !== "all" || minPrice !== null || maxPrice !== null || sort !== "featured";
 
@@ -172,17 +131,16 @@ export function ShopClient({ categories, collections, connectedProducts }: { cat
           </div>}
         </div>
       </div>
-      <div className="shop-results"><span>{list.length + connectedList.length} {list.length + connectedList.length === 1 ? "product" : "products"}{sort.startsWith("popular") && <small>Popularity is based on review count.</small>}</span>{hasRefinements ? <Link href={shopHref({ type: null, min: null, max: null, sort: null })}>Clear filters ↗</Link> : <span>Made for your imagination ✳</span>}</div>
-      {list.length === 0 && connectedList.length === 0 ? (
-        <div className="shop-empty"><h2>No products found.</h2><p>Try a different price range, type, or category.</p><Link href={shopHref({ type: null, min: null, max: null, sort: null })}>Clear filters ↗</Link></div>
+      <div className="shop-results"><span>{list.length} {list.length === 1 ? "product" : "products"}</span>{hasRefinements ? <Link href={shopHref({ type: null, min: null, max: null, sort: null })}>Clear filters ↗</Link> : <span>Made for your imagination ✳</span>}</div>
+      {list.length === 0 ? (
+        <div className="shop-empty"><h2>{products.length ? "No products found." : "New products are on the way."}</h2><p>{products.length ? "Try a different price range, type, category, or collection." : "Check back soon to see what you can make yours."}</p>{products.length ? <Link href="/shop">View all products ↗</Link> : null}</div>
       ) : (
         <div className="grid">
           {list.map((p) => (
-            <ProductCard key={p.id} product={p} />
+            <StorefrontProductCard key={p.id} product={p} />
           ))}
         </div>
       )}
-      {connectedList.length > 0 ? <section className="printine-store-section"><div className="printine-store-section__head"><div className="ey">Store products</div><h2>More to explore</h2><p>Products published from the store admin.</p></div><div className="grid">{connectedList.map((product) => <Link className="p printine-store-card" key={product.id} href={`/products/printine/${product.slug}`}><div className="pi"><span className="product-badge">{product.customizationMode === "standard" ? "Store original" : product.customizationMode.replaceAll("_", " ")}</span>{product.imageUrl || (product.sourceKind !== "manual" && !product.sourceImageHidden) ? <img src={product.imageUrl || `/api/store/printine-images/${product.id}`} alt="" /> : <span className="printine-store-placeholder" aria-hidden="true">{product.title.charAt(0)}</span>}<span className="product-arrow" aria-hidden="true">↗</span></div><div className="product-card__meta">{product.sourceKind === "manual" ? "Canvas & Co." : "Printine"} <span>{product.variants.filter((variant) => variant.status === "active").length} SKU{product.variants.filter((variant) => variant.status === "active").length === 1 ? "" : "s"}</span></div><h3>{product.title}</h3><div className="product-card__price">From ${(Math.min(...product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null).map((variant) => variant.priceCents!)) / 100).toFixed(2)}</div></Link>)}</div></section> : null}
       <div style={{ height: 60 }} />
     </div>
   );

@@ -1,6 +1,6 @@
 # Local data and authentication
 
-This document describes the **implemented** admin and customer account system. Categories and collections are also persisted; see [catalog-management.md](catalog-management.md). Product definitions and variant prices are now persisted in SQLite; see [product-data-model.md](product-data-model.md). The original fixture-based checkout, orders, and Printine fulfillment remain demo features.
+This document describes the **implemented** admin and customer account system. Categories and collections are also persisted; see [catalog-management.md](catalog-management.md). Product definitions, variant prices, and Manual product test checkout orders are persisted in SQLite; see [product-data-model.md](product-data-model.md). Payment and Printine fulfillment are not yet connected.
 
 ## Requirements and first run
 
@@ -38,6 +38,10 @@ Customers who are signed in can update their profile and change their password u
 
 Signed-in customers can manage shipping addresses under `/account` → **Addresses**. Addresses belong to the authenticated customer in `customer_addresses`. The first address becomes the default; a customer can mark another as default, and deleting the default promotes another saved address. The account can store up to 20 addresses. New and edited addresses store an ISO two-letter country code. Older country names remain readable and are normalized when selected at checkout or edited; unrecognized names require the customer to reselect a country. Checkout loads the default address and allows selecting another saved address; editing fields during checkout affects only that demo order. The address book does not use browser local storage. Older browser-only addresses are deliberately not auto-imported because they were not linked to a verified account.
 
+Orders placed while signed in record the customer's stable account ID. Account order history and admin order management read the same `demo_orders` rows. A guest order remains accessible through its confirmation link and can be saved to an account only with its number, guest access token, and matching checkout email. A shared email alone never reveals another order. Payment and fulfillment statuses remain test-only: no charge is collected and no order is sent to Printine.
+
+Signed-in admins can correct an order's shipping address from its detail page. The correction updates only that order, records `address_updated_at`, and appears in the customer's order detail. It does not update the saved address book or reprice the order's shipping charge.
+
 ## Password recovery
 
 An owner can reset another admin user's password in **Admin → Users**. To recover the only owner account, run on the server:
@@ -60,6 +64,7 @@ Implemented routes (JSON):
 | `GET/PATCH /api/admin/profile`, `POST /api/admin/profile/password` | Current admin user |
 | `GET/POST /api/admin/users`, `PATCH /api/admin/users/:id`, `POST /api/admin/users/:id/password` | Owner |
 | `GET /api/admin/customers`, `GET /api/admin/customers/:id` | Signed-in admin |
+| `PATCH /api/admin/orders/:id` | Signed-in admin; order shipping address correction |
 | `PATCH /api/admin/customers/:id` | Owner or admin |
 | `GET/POST /api/admin/categories`, `PATCH/DELETE /api/admin/categories/:id` | Signed-in admin reads; owner or admin mutates |
 | `GET/POST /api/admin/collections`, `PATCH/DELETE /api/admin/collections/:id` | Signed-in admin reads; owner or admin mutates |
@@ -71,6 +76,8 @@ Implemented routes (JSON):
 | `POST /api/store/account/password` | Signed-in customer; current and new password required |
 | `GET/POST /api/store/account/addresses` | Signed-in customer address list/create |
 | `PATCH/DELETE /api/store/account/addresses/:id` | Signed-in customer, owns the address |
+| `GET/POST /api/store/account/orders` | Signed-in customer order list and token-verified guest order linking |
+| `GET /api/store/orders/:orderNo` | Linked customer session or matching guest access token |
 | `GET/PUT /api/admin/shipping` | Signed-in admin reads; owner or admin publishes configuration |
 | `GET /api/store/shipping/destinations` | Public, enabled countries only |
 | `POST /api/store/shipping/quotes`, `POST /api/store/shipping/validate` | Public demo checkout; server-calculated quote and revalidation |

@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { adminRequest, type SessionUser } from "@/lib/admin/auth-client";
 import { Tag } from "@/components/admin/ui";
+import { money } from "@/lib/catalog";
+import type { DemoOrder } from "@/lib/server/demo-orders";
 
 type Customer = { id: string; firstName: string; lastName: string; email: string; phone: string; location: string; status: "active" | "disabled"; createdAt: number; lastLoginAt: number | null };
 
@@ -11,6 +14,7 @@ export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [customer, setCustomer] = useState<Customer | null>(null);
+  const [orders, setOrders] = useState<DemoOrder[]>([]);
   const [actor, setActor] = useState<SessionUser | null>(null);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", location: "", status: "active" as Customer["status"] });
   const [error, setError] = useState("");
@@ -18,8 +22,8 @@ export default function CustomerDetailPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    Promise.all([adminRequest<{ customer: Customer }>(`/customers/${id}`), adminRequest<{ user: SessionUser }>("/me")])
-      .then(([result, me]) => { setCustomer(result.customer); setForm(result.customer); setActor(me.user); })
+    Promise.all([adminRequest<{ customer: Customer; orders: DemoOrder[] }>(`/customers/${id}`), adminRequest<{ user: SessionUser }>("/me")])
+      .then(([result, me]) => { setCustomer(result.customer); setForm(result.customer); setOrders(result.orders); setActor(me.user); })
       .catch((e) => setError(e instanceof Error ? e.message : "Unable to load customer."));
   }, [id]);
 
@@ -45,7 +49,7 @@ export default function CustomerDetailPage() {
       <div className="field"><label htmlFor="customer-location">Location</label><input id="customer-location" className="input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} disabled={!canEdit} /></div>
       <div className="field"><label htmlFor="customer-status">Status</label><select id="customer-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Customer["status"] })} disabled={!canEdit}><option value="active">Active</option><option value="disabled">Disabled</option></select></div>
       {canEdit ? <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save customer"}</button> : null}
-    </form><div className="box"><h3>Orders</h3><p className="muted">Order records are still sample data and are not linked to customer accounts yet.</p></div></div>
+    </form><div className="box"><h3>Orders ({orders.length})</h3>{orders.length ? <div className="table-scroll"><table><thead><tr><th>Order</th><th>Date</th><th>Total</th><th>Status</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><Link className="table-link" href={`/admin/orders/${order.id}`}>#{order.orderNo}</Link></td><td>{order.date}</td><td>{money(order.total)}</td><td><Tag>Unfulfilled</Tag></td></tr>)}</tbody></table></div> : <p className="muted">No orders linked to this account yet.</p>}</div></div>
     <aside className="stack"><div className="box"><h3>Account</h3><Tag tone={customer.status === "active" ? "green" : "neutral"}>{customer.status}</Tag><p className="muted">Registered {new Date(customer.createdAt * 1000).toLocaleString()}</p><p className="muted">Last login: {customer.lastLoginAt ? new Date(customer.lastLoginAt * 1000).toLocaleString() : "Never"}</p><p className="muted">ID: {customer.id}</p></div></aside></div> : null}
   </section>;
 }

@@ -11,13 +11,13 @@ import type { CustomerProfile, StoreOrder } from "@/lib/types";
 type Tab = "overview" | "orders" | "addresses" | "profile";
 const sections: { id: Tab; label: string; description: string }[] = [
   { id: "overview", label: "Overview", description: "Your account at a glance" },
-  { id: "orders", label: "Orders", description: "Demo orders on this browser" },
+  { id: "orders", label: "Orders", description: "Saved checkout history" },
   { id: "addresses", label: "Addresses", description: "Shipping details for checkout" },
   { id: "profile", label: "Account settings", description: "Profile and password" },
 ];
 
 export default function AccountPage() {
-  const { auth, authReady, orders } = useStore();
+  const { auth, authReady } = useStore();
   const [tab, setTab] = useState<Tab>("overview");
   const [mode, setMode] = useState<"signin" | "register">("signin");
   const [email, setEmail] = useState("");
@@ -28,6 +28,22 @@ export default function AccountPage() {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const [addressCount, setAddressCount] = useState<number | null>(null);
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+
+  useEffect(() => {
+    if (!auth) return;
+    let active = true;
+    fetch("/api/store/account/orders", { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Your orders could not be loaded.");
+        return response.json() as Promise<{ orders: StoreOrder[] }>;
+      })
+      .then((result) => { if (active) { setOrders(result.orders); setOrdersError(""); setOrdersLoading(false); } })
+      .catch(() => { if (active) { setOrdersError("Your orders could not be loaded. Reload the page to try again."); setOrdersLoading(false); } });
+    return () => { active = false; };
+  }, [auth]);
 
   useEffect(() => {
     if (!auth || tab !== "overview") return;
@@ -51,7 +67,7 @@ export default function AccountPage() {
 
   async function logout() {
     setPending(true); setError("");
-    try { await signOut(); setTab("overview"); }
+    try { await signOut(); setOrders([]); setOrdersLoading(true); setOrdersError(""); setTab("overview"); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to sign out."); }
     finally { setPending(false); }
   }
@@ -85,7 +101,6 @@ export default function AccountPage() {
     </div>
   </div>;
 
-  const mine = orders.filter((order) => order.email === auth.email);
   return <div className="w account-page">
     <header className="account-header">
       <div><div className="ey">MY ACCOUNT</div><h1>Welcome back, {auth.firstName}.</h1><p>{auth.email}</p></div>
@@ -99,8 +114,8 @@ export default function AccountPage() {
       </aside>
       <div className="account-content">
         {error ? <p className="err" role="alert">{error}</p> : null}
-        {tab === "overview" ? <AccountOverview profile={auth} orders={mine} addressCount={addressCount} onNavigate={setTab} /> : null}
-        {tab === "orders" ? <OrdersPanel orders={mine} /> : null}
+        {tab === "overview" ? <AccountOverview profile={auth} orders={orders} ordersLoading={ordersLoading} ordersError={ordersError} addressCount={addressCount} onNavigate={setTab} /> : null}
+        {tab === "orders" ? <OrdersPanel orders={orders} loading={ordersLoading} error={ordersError} onClaimed={(order) => { setOrders((current) => [order, ...current.filter((entry) => entry.orderNo !== order.orderNo)]); setOrdersError(""); }} /> : null}
         {tab === "addresses" ? <AddressBook profile={auth} /> : null}
         {tab === "profile" ? <AccountSettings key={auth.email} profile={auth} onPasswordChanged={() => { setNotice("Password updated. Sign in again with your new password."); setMode("signin"); setTab("overview"); setEmail(auth.email); setPassword(""); }} /> : null}
       </div>
@@ -108,11 +123,11 @@ export default function AccountPage() {
   </div>;
 }
 
-function AccountOverview({ profile, orders, addressCount, onNavigate }: { profile: CustomerProfile; orders: StoreOrder[]; addressCount: number | null; onNavigate: (tab: Tab) => void }) {
+function AccountOverview({ profile, orders, ordersLoading, ordersError, addressCount, onNavigate }: { profile: CustomerProfile; orders: StoreOrder[]; ordersLoading: boolean; ordersError: string; addressCount: number | null; onNavigate: (tab: Tab) => void }) {
   return <section className="account-overview">
     <div className="account-section-heading"><div className="ey">AT A GLANCE</div><h2>Your space, all in one place.</h2><p>Keep your details ready and find what you need quickly.</p></div>
     <div className="account-overview-grid">
-      <button type="button" onClick={() => onNavigate("orders")} className="account-feature-card"><span>01 / ORDERS</span><strong>{orders.length} demo {orders.length === 1 ? "order" : "orders"}</strong><small>Orders from checkout on this browser</small><b aria-hidden="true">↗</b></button>
+      <button type="button" onClick={() => onNavigate("orders")} className="account-feature-card"><span>01 / ORDERS</span><strong>{ordersError ? "Orders unavailable" : ordersLoading ? "Loading orders…" : `${orders.length} saved ${orders.length === 1 ? "order" : "orders"}`}</strong><small>Your checkout history</small><b aria-hidden="true">↗</b></button>
       <button type="button" onClick={() => onNavigate("addresses")} className="account-feature-card"><span>02 / ADDRESSES</span><strong>{addressCount === null ? "Saved addresses" : `${addressCount} saved ${addressCount === 1 ? "address" : "addresses"}`}</strong><small>Manage your shipping details</small><b aria-hidden="true">↗</b></button>
       <button type="button" onClick={() => onNavigate("profile")} className="account-feature-card"><span>03 / ACCOUNT</span><strong>Profile &amp; security</strong><small>Update your details or password</small><b aria-hidden="true">↗</b></button>
     </div>
@@ -120,10 +135,30 @@ function AccountOverview({ profile, orders, addressCount, onNavigate }: { profil
   </section>;
 }
 
-function OrdersPanel({ orders }: { orders: StoreOrder[] }) {
+function OrdersPanel({ orders, loading, error, onClaimed }: { orders: StoreOrder[]; loading: boolean; error: string; onClaimed: (order: StoreOrder) => void }) {
+  const [orderNo, setOrderNo] = useState("");
+  const [accessToken, setAccessToken] = useState("");
+  const [claimError, setClaimError] = useState("");
+  const [claiming, setClaiming] = useState(false);
+  async function claim(event: React.FormEvent) {
+    event.preventDefault(); setClaiming(true); setClaimError("");
+    try {
+      const response = await fetch("/api/store/account/orders", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ orderNo, accessToken }) });
+      const result = await response.json() as { order?: StoreOrder; error?: string };
+      if (!response.ok || !result.order) throw new Error(result.error || "Could not save this order.");
+      onClaimed(result.order); setOrderNo(""); setAccessToken("");
+    } catch (cause) { setClaimError(cause instanceof Error ? cause.message : "Could not save this order."); }
+    finally { setClaiming(false); }
+  }
   return <section>
-    <div className="account-section-heading"><div className="ey">YOUR ORDERS</div><h2>Order history</h2><p>Orders placed in this demo browser appear here. They are not yet synced with your account.</p></div>
-    {orders.length ? <div className="account-order-list">{orders.map((order) => <article className="account-order" key={order.orderNo}><div><span className="ey">{order.date}</span><h3>Order #{order.orderNo}</h3><p>{order.items.map((item) => `${item.title} × ${item.quantity}`).join(", ")}</p></div><div className="account-order-side"><span className="status">{order.status}</span><strong>{money(order.total)}</strong><Link href={`/orders/${order.orderNo}?access_token=${order.accessToken}`}>View order ↗</Link></div></article>)}</div> : <div className="account-empty"><span aria-hidden="true">✳</span><h3>No demo orders yet</h3><p>Find something you love and try the sample checkout.</p><Link className="btn dark" href="/shop">Explore the collection</Link></div>}
+    <div className="account-section-heading"><div className="ey">YOUR ORDERS</div><h2>Order history</h2><p>Orders placed while signed in are saved to your account. This checkout is a demo; no payment is taken.</p></div>
+    {error ? <p className="err" role="alert">{error}</p> : null}
+    {loading ? <p>Loading orders…</p> : orders.length ? <div className="account-order-list">{orders.map((order) => <article className="account-order" key={order.orderNo}><div><span className="ey">{order.date}</span><h3>Order #{order.orderNo}</h3><p>{order.items.map((item) => `${item.title} × ${item.quantity}`).join(", ")}</p></div><div className="account-order-side"><span className="status">{order.status}</span><strong>{money(order.total)}</strong><Link href={`/orders/${order.orderNo}`}>View order ↗</Link></div></article>)}</div> : !error ? <div className="account-empty"><span aria-hidden="true">✳</span><h3>No saved orders yet</h3><p>Find something you love and try the sample checkout.</p><Link className="btn dark" href="/shop">Explore the collection</Link></div> : null}
+    <form className="account-settings-card" onSubmit={claim} style={{ marginTop: 24 }}>
+      <h3>Save a guest order</h3><p className="muted">Have an earlier guest checkout? Use its order number and access token from the confirmation link to add it to this account.</p>
+      <div className="two"><div className="field"><label htmlFor="claim-order-number">Order number</label><input id="claim-order-number" className="input" value={orderNo} onChange={(event) => setOrderNo(event.target.value)} required /></div><div className="field"><label htmlFor="claim-order-token">Access token</label><input id="claim-order-token" className="input" value={accessToken} onChange={(event) => setAccessToken(event.target.value)} required /></div></div>
+      {claimError ? <p className="err" role="alert">{claimError}</p> : null}<button className="btn dark" type="submit" disabled={claiming}>{claiming ? "Saving…" : "Save to account"}</button>
+    </form>
   </section>;
 }
 

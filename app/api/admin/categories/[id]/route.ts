@@ -8,6 +8,13 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
+export async function GET(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
+  if (!adminFromRequest(request)) return error("Sign in required.", 401);
+  const { id } = await context.params;
+  const category = listCategories().find((item) => item.id === id);
+  return category ? json({ category }) : error("Category not found.", 404);
+}
+
 export async function PATCH(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);

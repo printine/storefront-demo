@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicCustomer, type CustomerRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
+import { listDemoOrdersForCustomer } from "@/lib/server/demo-orders";
 import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest, context: RouteContext<"/api/admi
   if (!actor) return error("Sign in required.", 401);
   const { id } = await context.params;
   const row = getDb().prepare("SELECT id, first_name, last_name, email, phone, location, status, created_at, last_login_at FROM customers WHERE id = ?").get(id) as CustomerRecord | undefined;
-  return row ? json({ customer: publicCustomer(row) }) : error("Customer not found.", 404);
+  return row ? json({ customer: publicCustomer(row), orders: listDemoOrdersForCustomer(id) }) : error("Customer not found.", 404);
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext<"/api/admin/customers/[id]">) {

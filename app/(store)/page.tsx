@@ -1,20 +1,21 @@
 import Link from "next/link";
 import Image from "next/image";
 import { ProductArtwork } from "@/components/ProductArtwork";
-import { ProductCard } from "@/components/ProductCard";
-import { PRODUCTS } from "@/lib/catalog";
-import { listCategories } from "@/lib/server/catalog";
+import { StorefrontProductCard } from "@/components/StorefrontProductCard";
+import { listCategories, listCollections } from "@/lib/server/catalog";
+import { availablePublishedProducts } from "@/lib/server/products";
+import { storefrontProduct } from "@/lib/storefront-products";
 
-const categories = [
-  { label: "T-Shirts", note: "Wear your story", kind: "shirt", color: "peach" },
-  { label: "Hoodies", note: "A little extra comfort", kind: "hoodie", color: "sage" },
-  { label: "Mugs", note: "Make mornings yours", kind: "mug", color: "butter" },
-  { label: "Bags", note: "Take it everywhere", kind: "bag", color: "lavender" },
-] as const;
+const tileColors = ["peach", "sage", "butter", "lavender"] as const;
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
   const activeCategories = listCategories().filter((item) => item.status === "active");
-  const activeNames = new Set(activeCategories.map((item) => item.name));
+  const products = (await availablePublishedProducts()).map(storefrontProduct).filter((item) => item !== null);
+  const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
+  const homeCategories = activeCategories.filter((item) => !item.parentId).slice(0, 4);
+  const giftCategory = activeCategories.find((item) => item.slug === "gifts");
   return (
     <>
       <section className="home-hero">
@@ -25,7 +26,7 @@ export default function HomePage() {
             <p>Your favorite moments deserve more than a camera roll. Put them on something you&apos;ll reach for every day.</p>
             <div className="hero-actions">
               <Link className="btn dark hero-primary" href="/shop">Explore the shop <span aria-hidden="true">↗</span></Link>
-              {activeNames.has("Gifts") ? <Link className="hero-secondary" href="/shop?category=gifts">Find a gift <span aria-hidden="true">→</span></Link> : null}
+              {giftCategory ? <Link className="hero-secondary" href={`/shop?category=${encodeURIComponent(giftCategory.slug)}`}>Find a gift <span aria-hidden="true">→</span></Link> : null}
             </div>
             <div className="hero-proof"><span className="hero-proof__stars">★★★★★</span> Thoughtfully made, just for you</div>
           </div>
@@ -45,24 +46,26 @@ export default function HomePage() {
         </div>
       </div>
 
-      <section className="sec home-section" aria-labelledby="category-title">
+      {homeCategories.length ? <section className="sec home-section" aria-labelledby="category-title">
         <div className="w">
           <div className="section-heading"><div><div className="ey">Find your canvas</div><h2 id="category-title">What will you make <em>yours?</em></h2></div><Link href="/shop" className="text-link">Shop all products <span aria-hidden="true">↗</span></Link></div>
           <div className="cats">
-            {categories.filter((category) => activeNames.has(category.label)).map((category) => (
-              <Link className={`cat cat--${category.color}`} href={`/shop?category=${encodeURIComponent(category.label)}`} key={category.label}>
-                <div className="cat__art">{activeCategories.find((item) => item.name === category.label)?.imageUrl ? <Image className="cat__uploaded-image" src={activeCategories.find((item) => item.name === category.label)!.imageUrl!} alt="" fill unoptimized /> : <ProductArtwork kind={category.kind} />}</div>
-                <div className="cat__bottom"><div><small>{category.note}</small><strong>{category.label}</strong></div><span aria-hidden="true">↗</span></div>
+            {homeCategories.map((category, index) => (
+              <Link className={`cat cat--${tileColors[index % tileColors.length]}`} href={`/shop?category=${encodeURIComponent(category.slug)}`} key={category.id}>
+                <div className="cat__art">{category.imageUrl ? <Image className="cat__uploaded-image" src={category.imageUrl} alt="" fill unoptimized /> : <span className="cat__initial" aria-hidden="true">{category.name.charAt(0)}</span>}</div>
+                <div className="cat__bottom"><div><small>Explore category</small><strong>{category.name}</strong></div><span aria-hidden="true">↗</span></div>
               </Link>
             ))}
           </div>
         </div>
-      </section>
+      </section> : null}
+
+      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}
 
       <section className="sec home-section home-section--products" aria-labelledby="popular-title">
         <div className="w">
-          <div className="section-heading"><div><div className="ey">The good stuff</div><h2 id="popular-title">Made to be <em>personal.</em></h2></div><Link href="/shop" className="text-link">View the collection <span aria-hidden="true">↗</span></Link></div>
-          <div className="grid home-products">{PRODUCTS.slice(0, 4).map((product) => <ProductCard key={product.id} product={product} />)}</div>
+          <div className="section-heading"><div><div className="ey">The good stuff</div><h2 id="popular-title">Fresh from the <em>shop.</em></h2></div><Link href="/shop" className="text-link">Shop all products <span aria-hidden="true">↗</span></Link></div>
+          {products.length ? <div className="grid home-products">{products.slice(0, 4).map((product) => <StorefrontProductCard key={product.id} product={product} />)}</div> : <div className="shop-empty"><h3>New products are on the way.</h3><p>Check back soon to see what you can make yours.</p></div>}
         </div>
       </section>
 
