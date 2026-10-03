@@ -11,10 +11,10 @@ export const metadata: Metadata = { title: "Customize your product", robots: { i
 
 export default async function FullCustomPage({ params, searchParams }: {
   params: Promise<{ productId: string }>;
-  searchParams: Promise<{ variant?: string }>;
+  searchParams: Promise<{ variant?: string; saved?: string }>;
 }) {
   const { productId } = await params;
-  const { variant: variantId } = await searchParams;
+  const { variant: variantId, saved } = await searchParams;
   const product = (await availablePublishedProducts()).find((item) => item.id === productId);
   if (!product || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) notFound();
   const variant = product.variants.find((item) => item.id === variantId && item.status === "active" && item.priceCents !== null);
@@ -39,7 +39,7 @@ export default async function FullCustomPage({ params, searchParams }: {
         {context ? <>
           <div className="full-custom-page__areas"><h3>Printable areas</h3><ul>{placements.map((area) => <li key={area.id}><span>{area.name || area.code}</span>{Number.isFinite(area.widthMm) && Number.isFinite(area.heightMm) && area.widthMm > 0 && area.heightMm > 0 ? <small>{area.widthMm.toFixed(1)} × {area.heightMm.toFixed(1)} mm</small> : null}</li>)}</ul></div>
           <p className="full-custom-page__note">Create your design for this specification. Your draft is saved in this shop when you select Save in the editor.</p>
-          <FullCustomDesigner productId={product.id} variantId={variant.id} modelId={context.manifest.id} basePlate={customizationBasePlate(context)} productInfo={customizationProductInfo(context)} />
+          <FullCustomDesigner productId={product.id} variantId={variant.id} modelId={context.manifest.id} basePlate={customizationBasePlate(context)} productInfo={customizationProductInfo(context)} savedInitially={saved === "1"} />
         </> : <p className="full-custom-page__note" role="status">This Model version or specification is temporarily unavailable for customization. Please return to the product page and try again later.</p>}
         <Link className="full-custom-page__return" href={backHref}>Back to product</Link>
       </section>

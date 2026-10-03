@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
 import "@printine/designer/styles.css";
 
@@ -17,14 +18,23 @@ async function responseData<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export function FullCustomDesigner({ productId, variantId, modelId, basePlate, productInfo }: {
-  productId: string; variantId: string; modelId: string; basePlate: BasePlate; productInfo: DesignerProductInfo;
+export function FullCustomDesigner({ productId, variantId, modelId, basePlate, productInfo, savedInitially = false }: {
+  productId: string; variantId: string; modelId: string; basePlate: BasePlate; productInfo: DesignerProductInfo; savedInitially?: boolean;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [message, setMessage] = useState("");
+  const [navigateAfterSave, setNavigateAfterSave] = useState(false);
+
+  useEffect(() => {
+    if (!navigateAfterSave || open) return;
+    // The editor removes its beforeunload guard when it unmounts. Only then
+    // navigate to clear the preview's separate document.body React root.
+    const destination = new URL(window.location.href);
+    destination.searchParams.set("saved", "1");
+    window.location.replace(destination.toString());
+  }, [navigateAfterSave, open]);
 
   const adapters = useMemo<DesignerAdapters>(() => ({
     uploadImage: async ({ file }) => {
@@ -33,7 +43,10 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
       const response = await fetch("/api/store/customization-images", {
         method: "POST", headers: { "x-printine-request": "1" }, body: form, credentials: "same-origin",
       });
-      const image = await responseData<ImageResponse>(response);
+      const image = await responseData<ImageResponse>(response).catch((cause) => {
+        setMessage(cause instanceof Error ? cause.message : "Could not upload the image.");
+        throw cause;
+      });
       return { id: image.id, url: new URL(image.url, window.location.origin).toString() };
     },
     assets: {
@@ -68,9 +81,9 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
         body: JSON.stringify({ baseRevision: draft.revision, variantId, designData: input.design_data,
           backgroundCustomized: input.background_customized, isPartiallyCustomized: input.is_partially_customized }),
       });
-      setDraft(await responseData<Draft>(response));
-      setSaved(true);
+      await responseData<Draft>(response);
       setOpen(false);
+      setNavigateAfterSave(true);
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Could not save the design.");
       throw cause;
@@ -83,8 +96,8 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
   const imageUrl = productInfo.imageUrl ? new URL(productInfo.imageUrl, typeof window === "undefined" ? "http://localhost" : window.location.origin).toString() : null;
 
   return <>
-    <button className="full-custom-page__editor-button" type="button" onClick={start} disabled={busy}>{busy ? "Opening editor…" : saved ? "Continue editing" : "Open design editor"}</button>
-    {saved ? <p className="full-custom-page__saved" role="status">Your design draft is saved. You can reopen it and continue editing.</p> : null}
+    <button className="full-custom-page__editor-button" type="button" onClick={start} disabled={busy}>{busy ? "Opening editor…" : savedInitially ? "Continue editing" : "Open design editor"}</button>
+    {savedInitially ? <p className="full-custom-page__saved" role="status">Your design draft is saved. You can reopen it and continue editing.</p> : null}
     {message && !open ? <p className="full-custom-page__error" role="alert">{message}</p> : null}
     {open && draft ? <div className="full-custom-page__editor" role="dialog" aria-label="Customize product">
       <PrintineDesigner
@@ -101,7 +114,7 @@ export function FullCustomDesigner({ productId, variantId, modelId, basePlate, p
         onClose={() => setOpen(false)}
         onError={(error) => setMessage(error.message)}
       />
-      {message ? <p className="full-custom-page__editor-error" role="alert">{message}</p> : null}
     </div> : null}
+    {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}
   </>;
 }
