@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 16) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 18) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -28,6 +28,10 @@ export function getDb(): DatabaseSync {
 
 function initialize(db: DatabaseSync) {
   db.exec(readFileSync(join(process.cwd(), "db/schema.sql"), "utf8"));
+  // The first local draft schema indexed the Model version but omitted its ID.
+  db.exec(`DROP INDEX IF EXISTS customization_drafts_owner_variant;
+    CREATE UNIQUE INDEX customization_drafts_owner_variant ON customization_drafts
+    (owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment);`);
   for (const table of ["catalog_categories", "catalog_collections"] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!columns.some((column) => column.name === "image_id")) {
@@ -47,7 +51,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 16;
+  globalDb.__printineSchemaVersion = 18;
 }
 
 function migrateDemoOrderAccounts(db: DatabaseSync) {

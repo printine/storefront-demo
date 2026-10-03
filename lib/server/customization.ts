@@ -1,0 +1,102 @@
+import type { BasePlate, DesignerProductInfo } from "@printine/designer";
+import { connectionStatus, printineRequest } from "./printine";
+import { availablePublishedProducts, type StoreProduct, type StoreVariant } from "./products";
+
+type ManifestLayer = {
+  id: string; role: string; name: string; placementId: string | null; assetId: string | null;
+  frame: { x: number; y: number; width: number; height: number };
+  blendMode?: string; opacity?: number; zIndex?: number; warp?: Record<string, unknown> | null;
+};
+type Manifest = {
+  id: string; version: number;
+  variants: { id: string }[];
+  placements: { id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null }[];
+  views: { id: string; name: string; sourceAssetId: string | null; layers: ManifestLayer[] }[];
+  assetFiles?: Record<string, { fileName: string }>;
+};
+
+export type CustomizationContext = {
+  product: StoreProduct;
+  variant: StoreVariant & { priceCents: number };
+  manifest: Manifest;
+};
+
+export async function customizationContext(productId: string, variantId: string): Promise<CustomizationContext | null> {
+  const product = (await availablePublishedProducts()).find((item) => item.id === productId);
+  if (!product || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) return null;
+  const variant = product.variants.find((item) => item.id === variantId && item.status === "active" && item.priceCents !== null);
+  if (!variant || variant.priceCents === null) return null;
+  const connection = connectionStatus();
+  if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) return null;
+  let manifest: Manifest;
+  try {
+    manifest = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId)}/manifest?version=${product.sourceVersion}`)).json() as Manifest;
+  } catch { return null; }
+  if (manifest.id !== product.sourceId || manifest.version !== product.sourceVersion || !Array.isArray(manifest.variants) || !Array.isArray(manifest.placements) || !Array.isArray(manifest.views) || !manifest.placements.length) return null;
+  if (manifest.placements.some((item) => !item || typeof item.id !== "string" || !Number.isFinite(item.widthMm) || !Number.isFinite(item.heightMm) || item.widthMm <= 0 || item.heightMm <= 0)) return null;
+  if (manifest.views.some((view) => !view || !Array.isArray(view.layers) || view.layers.some((layer) => !layer || typeof layer.role !== "string" || !layer.frame || ![layer.frame.x, layer.frame.y, layer.frame.width, layer.frame.height].every(Number.isFinite)))) return null;
+  if (variant.sourceVariantId ? !manifest.variants.some((item) => item.id === variant.sourceVariantId) : manifest.variants.length > 0) return null;
+  return { product, variant: { ...variant, priceCents: variant.priceCents }, manifest };
+}
+
+function modelAssetUrl(context: CustomizationContext, assetId: string | null): string {
+  if (!assetId) return "";
+  const filename = context.manifest.assetFiles?.[assetId]?.fileName;
+  if (!filename) return "";
+  return `/api/store/customization-model-assets/${encodeURIComponent(context.product.id)}/${encodeURIComponent(assetId)}/${encodeURIComponent(filename)}?variant=${encodeURIComponent(context.variant.id)}`;
+}
+
+function workspaceOverlay(width: number, height: number) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect id="bg" width="${width}" height="${height}" fill="transparent"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+export function customizationBasePlate(context: CustomizationContext): BasePlate {
+  const areas: BasePlate["areas"] = context.manifest.placements.map((placement, index) => {
+    const scale = 1600 / Math.max(placement.widthMm, placement.heightMm);
+    const width = Math.max(1, Math.round(placement.widthMm * scale));
+    const height = Math.max(1, Math.round(placement.heightMm * scale));
+    return {
+      id: placement.id, name: placement.id, display_name: placement.name || placement.code,
+      image: modelAssetUrl(context, placement.maskAssetId) || workspaceOverlay(width, height),
+      width, height, is_default: index === 0 ? 1 : 0,
+    };
+  });
+  const renders: BasePlate["renders"] = context.manifest.views.flatMap((view, viewIndex) => {
+    const layers = [...view.layers].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+    const background = layers.find((layer) => layer.role === "background" && modelAssetUrl(context, layer.assetId));
+    if (!background) return [];
+    const renderAreas: BasePlate["renders"][number]["render_areas"] = [];
+    layers.forEach((layer, layerIndex) => {
+      const image = modelAssetUrl(context, layer.assetId);
+      if (!image || layer.role === "thumbnail") return;
+      const frame = layer.frame || { x: 0, y: 0, width: 0, height: 0 };
+      const common = { id: viewIndex * 1000 + layerIndex, name: layer.name || layer.role, image,
+        width: frame.width, height: frame.height, x: frame.x, y: frame.y, texture: "" };
+      const area = areas.find((item) => item.id === layer.placementId);
+      if (layer.role === "printable" && area) {
+        renderAreas.push({ ...common, design: 1, area, texture_transform: {
+          ...(layer.warp || {}), blendMode: layer.warp?.blendMode || layer.blendMode || "multiply",
+          opacity: layer.warp?.opacity ?? layer.opacity ?? 1,
+        } });
+      } else {
+        renderAreas.push({ ...common, design: 0, export: { blend: layer.blendMode || "normal", opacity: layer.opacity ?? 1 } });
+      }
+    });
+    const image = modelAssetUrl(context, view.sourceAssetId) || modelAssetUrl(context, background.assetId);
+    return [{ id: viewIndex + 1, image, preview_image: image, render_areas: renderAreas }];
+  });
+  return { id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
+    custom_shape: 0, areas, renders, render_list: renders.map((item) => ({ id: item.id })), td_renders: [] };
+}
+
+export function customizationProductInfo(context: CustomizationContext): DesignerProductInfo {
+  const imageUrl = context.product.imageUrls[0] || (!context.product.sourceImageHidden ? `/api/store/printine-images/${context.product.id}` : null);
+  return { title: context.product.title, imageUrl, price: context.variant.priceCents / 100,
+    currency: context.product.currency, variantTitle: context.variant.title };
+}
+
+export function manifestAsset(context: CustomizationContext, assetId: string, filename: string) {
+  const file = context.manifest.assetFiles?.[assetId];
+  return file?.fileName === filename;
+}

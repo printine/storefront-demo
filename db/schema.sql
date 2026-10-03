@@ -56,6 +56,39 @@ CREATE TABLE IF NOT EXISTS customer_login_attempts (
   locked_until INTEGER NOT NULL DEFAULT 0
 );
 
+-- Customer-owned and anonymous browser-owned Full Custom drafts stay in this
+-- shop until an artwork storage and Printine handoff contract is available.
+CREATE TABLE IF NOT EXISTS customization_drafts (
+  id TEXT PRIMARY KEY,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  product_id TEXT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+  variant_id TEXT NOT NULL REFERENCES store_product_variants(id) ON DELETE CASCADE,
+  model_id TEXT NOT NULL,
+  model_version INTEGER NOT NULL,
+  app_id TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  placement_ids_json TEXT NOT NULL,
+  design_reference_json TEXT NOT NULL DEFAULT '{}',
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS customization_drafts_owner_variant
+  ON customization_drafts(owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment);
+CREATE INDEX IF NOT EXISTS customization_drafts_updated ON customization_drafts(updated_at);
+
+CREATE TABLE IF NOT EXISTS customization_images (
+  id TEXT PRIMARY KEY,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  file_name TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customization_images_owner ON customization_images(owner_kind, owner_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS customer_addresses (
   id TEXT PRIMARY KEY,
   customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,

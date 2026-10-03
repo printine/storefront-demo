@@ -40,6 +40,8 @@ Signed-in customers can manage shipping addresses under `/account` → **Address
 
 Orders placed while signed in record the customer's stable account ID. Account order history and admin order management read the same `demo_orders` rows. A guest order remains accessible through its confirmation link and can be saved to an account only with its number, guest access token, and matching checkout email. A shared email alone never reveals another order. Payment and fulfillment statuses remain test-only: no charge is collected and no order is sent to Printine.
 
+Full Custom design drafts and uploaded images are stored locally in `customization_drafts` and `customization_images`. A signed-in customer's records are keyed by their account ID. A guest gets a separate random `HttpOnly` cookie, and only its SHA-256 hash is stored. A guest draft is therefore available only in that browser for up to 30 days; signing in does not currently merge an earlier guest draft into the account. Images are limited to JPEG/PNG/WebP, 3 MB each, 100 files and 50 MB per owner. Image reads require the same owner cookie or account session. Guest images older than 31 days are pruned on upload. These private local URLs are not production artwork URLs for Printine.
+
 Signed-in admins can correct an order's shipping address from its detail page. The correction updates only that order, records `address_updated_at`, and appears in the customer's order detail. It does not update the saved address book or reprice the order's shipping charge.
 
 ## Password recovery
@@ -81,6 +83,9 @@ Implemented routes (JSON):
 | `GET/PUT /api/admin/shipping` | Signed-in admin reads; owner or admin publishes configuration |
 | `GET /api/store/shipping/destinations` | Public, enabled countries only |
 | `POST /api/store/shipping/quotes`, `POST /api/store/shipping/validate` | Public demo checkout; server-calculated quote and revalidation |
+| `POST /api/store/customizations`, `PUT /api/store/customizations/:id` | Customer or guest cookie; create/resume and save own Full Custom draft |
+| `GET/POST /api/store/customization-images`, `GET /api/store/customization-images/:id` | Customer or guest cookie; private image library |
+| `GET /api/store/customization-model-assets/:productId/:assetId/:filename` | Published Full Custom Model and active variant only; server-proxied published asset |
 
 `GET /api/admin/customers` returns the newest 200 rows; optional `q` searches name, email and phone. The UI currently filters the loaded rows. Add server pagination before using a large customer dataset. API errors return `{ "error": "..." }` with an HTTP error status. Mutation requests send JSON and the custom header.
 
