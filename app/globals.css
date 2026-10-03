@@ -707,6 +707,7 @@ button.filter-option:hover { background: #f5f2ec; }.filter-option--custom { curs
 .full-custom-page__saved { color: #27633d; }
 .full-custom-page__error { color: #ad332d; }
 .full-custom-page__editor { position: fixed; inset: 0; z-index: 1000; }
+.printine-designer-portal { position: relative; z-index: 1001; }
 .full-custom-page__editor-error { position: fixed; z-index: 9999; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); margin: 0; padding: 12px 18px; border: 1px solid #c83d35; border-radius: 9px; background: #fff9f7; color: #a42e29; box-shadow: 0 12px 36px #0002; font-size: 13px; line-height: 1.5; }
 @media (max-width: 760px) { .full-custom-page__layout { grid-template-columns: 1fr; } }
 
