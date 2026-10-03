@@ -1,0 +1,37 @@
+import type { NextRequest } from "next/server";
+import { adminFromRequest } from "@/lib/server/auth";
+import { bodyObject, error, json, validMutation } from "@/lib/server/http";
+import { connectionStatus, disconnect, PrintineApiError, validateAndSaveConnection, verifySavedConnection } from "@/lib/server/printine";
+
+export const runtime = "nodejs";
+
+function responseError(cause: unknown) {
+  return error(cause instanceof Error ? cause.message : "Printine connection failed.", cause instanceof PrintineApiError ? cause.status : 502);
+}
+
+export function GET(request: NextRequest) {
+  if (!adminFromRequest(request)) return error("Sign in required.", 401);
+  return json(connectionStatus());
+}
+
+export async function POST(request: NextRequest) {
+  if (!validMutation(request)) return error("Invalid request.", 403);
+  const actor = adminFromRequest(request);
+  if (!actor) return error("Sign in required.", 401);
+  if (actor.role === "staff") return error("Owner or admin access required.", 403);
+  const body = await bodyObject(request);
+  try {
+    if (body?.action === "verify") return json(await verifySavedConnection());
+    if (body?.action === "connect" && typeof body.apiKey === "string") return json(await validateAndSaveConnection(body.apiKey));
+    return error("Invalid connection action.");
+  } catch (cause) { return responseError(cause); }
+}
+
+export function DELETE(request: NextRequest) {
+  if (!validMutation(request)) return error("Invalid request.", 403);
+  const actor = adminFromRequest(request);
+  if (!actor) return error("Sign in required.", 401);
+  if (actor.role === "staff") return error("Owner or admin access required.", 403);
+  disconnect();
+  return json(connectionStatus());
+}

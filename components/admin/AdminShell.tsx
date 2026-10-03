@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { ReactNode, useEffect, useMemo, useState } from "react";
+import { clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
+
+const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
+
+const NAV = [
+  { href: "/admin/dashboard", label: "Dashboard", group: null, icon: HomeIcon },
+  { href: "/admin/products", label: "Products", group: "Catalog", icon: BoxIcon },
+  { href: "/admin/categories", label: "Categories", group: "Catalog", icon: LayersIcon },
+  { href: "/admin/collections", label: "Collections", group: "Catalog", icon: DiamondIcon },
+  { href: "/admin/orders", label: "Orders", group: "Sales", icon: ListIcon },
+  { href: "/admin/customers", label: "Customers", group: "Sales", icon: UserIcon },
+  { href: "/admin/users", label: "Users", group: "System", icon: UsersIcon },
+  { href: "/admin/settings", label: "Settings", group: "System", icon: GearIcon },
+];
+
+export function AdminShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [session, setSession] = useState<SessionUser | null>(null);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    getSession().then((user) => {
+      if (!active) return;
+      if (!user) {
+        router.replace("/admin/login");
+        return;
+      }
+      setSession(user);
+      setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1");
+      setReady(true);
+    }).catch((error) => {
+      if (active) setAuthError(error instanceof Error ? error.message : "Unable to load your session.");
+    });
+    return () => { active = false; };
+  }, [router]);
+
+  const crumb = useMemo(() => {
+    const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
+    return item?.label ?? "Admin";
+  }, [pathname]);
+
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+  }
+
+  if (authError) {
+    return <div className="login"><div className="loginbox"><h2>Unable to load admin</h2><p className="muted">{authError}</p><button className="btn" onClick={() => window.location.reload()}>Try again</button></div></div>;
+  }
+
+  if (!ready) {
+    return <div className="login" />;
+  }
+
+  return (
+    <div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
+      {mobileOpen ? <button className="backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
+      <aside className="side" id="admin-sidebar">
+        <div className="side-brand">
+          <Link href="/admin/dashboard" className="brand-link" aria-label="Canvas and Co. admin home" onClick={() => setMobileOpen(false)}>
+            <span className="brand-mark">C</span>
+            <span className="brand-wordmark">Canvas <span className="brand-amp">&amp;</span> Co.<span className="brand-caption">STORE ADMIN</span></span>
+          </Link>
+          <button className="side-mobile-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}>×</button>
+        </div>
+        <nav aria-label="Admin navigation">
+          {NAV.filter((item) => item.href !== "/admin/users" || session?.role === "owner").map((item, index, items) => (
+            <div key={item.href}>
+              {item.group && items[index - 1]?.group !== item.group ? (
+                <b className="nav-label">{item.group}</b>
+              ) : null}
+              <Link
+                href={item.href}
+                onClick={() => setMobileOpen(false)}
+                className={`nav-btn ${pathname === item.href || pathname.startsWith(`${item.href}/`) ? "active" : ""}`}
+                title={collapsed ? item.label : undefined}
+              >
+                <item.icon />
+                <span className="nav-text">{item.label}</span>
+              </Link>
+            </div>
+          ))}
+        </nav>
+        <div className="side-bottom">
+          <div className="demo-note"><span className="demo-note-dot" /><span><strong>Demo workspace</strong><small>Local accounts · Sample commerce</small></span></div>
+          <button className="side-signout" onClick={async () => { try { await clearSession(); router.replace("/admin/login"); } catch (error) { setAuthError(error instanceof Error ? error.message : "Unable to sign out."); } }}><SignOutIcon /><span className="nav-text">Sign out</span></button>
+        </div>
+      </aside>
+      <button
+        className="sidebar-toggle"
+        type="button"
+        onClick={toggleCollapsed}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-controls="admin-sidebar"
+        aria-expanded={!collapsed}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7" /></svg>
+      </button>
+      <main>
+        <header className="top">
+          <div className="top-location">
+            <button className="btn mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>☰</button>
+            <span className="top-parent">Store admin</span><span className="top-separator">/</span><strong>{crumb}</strong>
+          </div>
+          <div className="top-actions">
+            <span className="environment-pill"><span /> Demo mode</span>
+            <Link href="/" className="top-store-link">View storefront <span aria-hidden="true">↗</span></Link>
+            <Link href="/admin/profile" className="avatar" aria-label="Profile">
+              {session?.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "AC"}
+            </Link>
+          </div>
+        </header>
+        <div className="content">{children}</div>
+      </main>
+    </div>
+  );
+}
+
+function SignOutIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 7l5 5-5 5M19 12H8" /></svg>;
+}
+
+function HomeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 10.5 12 4l8 6.5V20H4z" />
+    </svg>
+  );
+}
+function BoxIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 8h16v12H4zM4 8l8-4 8 4M12 4v16" />
+    </svg>
+  );
+}
+function LayersIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="m4 8 8-4 8 4-8 4-8-4Zm0 6 8 4 8-4" />
+    </svg>
+  );
+}
+function DiamondIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M12 3 21 12 12 21 3 12z" />
+    </svg>
+  );
+}
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </svg>
+  );
+}
+function UserIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19" />
+    </svg>
+  );
+}
+function UsersIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3 19c1.2-2.6 3.3-4 6-4s4.8 1.4 6 4" />
+      <circle cx="17" cy="9" r="2.4" />
+      <path d="M21 19c-.8-2-2.3-3.2-4.2-3.6" />
+    </svg>
+  );
+}
+function GearIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.7.9 1.2 1.6 1.4H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+    </svg>
+  );
+}

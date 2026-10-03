@@ -1,0 +1,58 @@
+# Printine Shop Storefront
+
+Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. It is an open-source reference with a working Developer Center App key connection and persistent product catalog; POD editing and production orders remain future work.
+
+## Run locally
+
+Requirements: **Node.js 24.15+** and pnpm 10.
+
+```bash
+pnpm install
+pnpm admin:init
+pnpm dev
+```
+
+`admin:init` creates the first owner account in `data/printine.sqlite` and prints a random temporary password once. Sign in at [http://localhost:3020/admin/login](http://localhost:3020/admin/login), then change the password in **Profile**. The default owner email is `owner@canvas.local`. Do not commit the generated database or temporary password.
+
+The storefront is at [http://localhost:3020](http://localhost:3020). Register at `/account` to create a real customer record; the customer will appear in **Admin → Customers**. Admin users can be created by an owner in **Admin → Users**.
+
+For password recovery, database location, roles, API routes, and deployment limits, read [docs/local-data-and-auth.md](docs/local-data-and-auth.md).
+For categories, collections, product assignments, and their current demo boundary, read [docs/catalog-management.md](docs/catalog-management.md).
+For delivery zones, available countries, shipping prices, and checkout quotes, read [docs/shipping-and-delivery-design.md](docs/shipping-and-delivery-design.md).
+For the unified product table, three creation paths, SKU/price rules, migration, and admin API, read [docs/product-data-model.md](docs/product-data-model.md).
+For the implemented Developer Center API key and product catalog flow, plus later integration boundaries, read [docs/printine-developer-center-integration.md](docs/printine-developer-center-integration.md).
+
+## What is persisted
+
+| Feature | Current storage |
+| --- | --- |
+| Admin users, password hashes, login sessions | SQLite on the server |
+| Storefront customers, password hashes, login sessions | Same SQLite database |
+| Customer shipping addresses and default address | Same SQLite database, scoped to each account |
+| Admin Profile changes and password changes | SQLite on the server |
+| Categories, collections, images, visibility, and product assignments | SQLite on the server |
+| Shipping zones, country coverage, delivery methods, and short-lived quotes | SQLite on the server |
+| Printine App connection (encrypted key), unified products, variants, SKU and merchant prices | SQLite on the server |
+| Original showcase products, orders, checkout and cart | Demo data or browser local storage |
+
+The order and fulfillment screens still show sample data. Customer records are real local accounts, but customer order totals and order history are **not** connected. The Printine Gateway catalog can be connected in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work, and manual creation paths; imported products display basic storefront information with merchant prices. There is no live Printine order submission, payment, transactional email, or Cloudflare D1 integration yet. Storefront information and policy pages are sample copy and need store-specific review before launch.
+
+Account holders can manage shipping addresses under **Account → Addresses**. They can add, edit, delete and choose a default address; checkout loads it automatically. Addresses previously stored only in browser local storage are not automatically assigned to an account, because that browser data was not tied to an authenticated customer.
+
+Owners and admins can publish shipping rules under **Admin → Settings → Shipping and delivery**. Checkout offers only enabled countries, calculates prices on the server, and revalidates the selected quote before creating a demo order. Orders and payment remain browser-local demo flows; quote validation alone does not make them production transactions.
+
+Signed-in customers can also update their profile and change their password under **Account → Account settings**. A password change checks the current password and signs out all sessions for that customer.
+
+## Scripts
+
+```bash
+pnpm dev        # localhost:3020
+pnpm build
+pnpm start      # Node production server, localhost:3020
+pnpm lint
+pnpm typecheck
+pnpm admin:init # create the first owner
+pnpm smoke:printine # build and run an isolated fake-Gateway integration check
+```
+
+See [docs/storefront-api.md](docs/storefront-api.md) for the proposed future commerce API. The demo guest order lookup accepts `P100129` / `gst_demo_p100129`.

@@ -1,0 +1,131 @@
+export type PersonalizationMode = "ready_to_buy" | "easy_customize" | "full_custom";
+
+export type FieldType =
+  | "image"
+  | "text"
+  | "textarea"
+  | "color"
+  | "select"
+  | "radio"
+  | "date"
+  | "number";
+
+export type TemplateField = {
+  id: string;
+  key: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  default?: string;
+  maxLength?: number;
+  helpText?: string;
+  values?: { label: string; value: string; hex?: string }[];
+};
+
+export type EasyTemplate = {
+  id: string;
+  name: string;
+  fields: TemplateField[];
+};
+
+export type ProductOption = {
+  name: string;
+  values: { value: string; colorHex?: string }[];
+};
+
+export type ProductVariant = {
+  id: string;
+  title: string;
+  sku: string;
+  price: number;
+  compareAt?: number;
+  optionValues: Record<string, string>;
+};
+
+export type StoreProduct = {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle?: string;
+  description: string;
+  details: string;
+  production: string;
+  returns: string;
+  category: string;
+  collection: string;
+  tags: string[];
+  fromPrice: number;
+  compareAt?: number;
+  rating: number;
+  reviews: number;
+  personalizationModes: PersonalizationMode[];
+  defaultMode: PersonalizationMode;
+  template?: EasyTemplate;
+  options: ProductOption[];
+  variants: ProductVariant[];
+  cardKind: "shirt" | "hoodie" | "mug" | "bag" | "phone";
+  badge?: string;
+};
+
+export type CartItem = {
+  id: string;
+  productId: string;
+  variantId: string;
+  quantity: number;
+  designSessionId?: string;
+  designReference?: string;
+  previewUrl?: string;
+  personalizationMode?: Exclude<PersonalizationMode, "ready_to_buy">;
+  snapshot?: Record<string, string>;
+};
+
+export type Address = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  country: string;
+  address1: string;
+  address2?: string;
+  city: string;
+  state: string;
+  postal: string;
+  isDefault?: boolean;
+};
+
+export type ConsumerStatus =
+  | "Order confirmed"
+  | "In production"
+  | "Produced"
+  | "Shipped"
+  | "Delivered";
+
+export type StoreOrder = {
+  orderNo: string;
+  accessToken: string;
+  email: string;
+  shippingMethod?: string;
+  date: string;
+  items: {
+    title: string;
+    variant: string;
+    quantity: number;
+    unitPrice: number;
+    previewLabel: string;
+    snapshot?: Record<string, string>;
+  }[];
+  subtotal: number;
+  shipping: number;
+  total: number;
+  address: Address;
+  status: ConsumerStatus;
+  tracking?: string;
+  timeline: { title: string; detail: string }[];
+};
+
+export type CustomerProfile = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+};

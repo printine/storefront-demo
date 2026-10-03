@@ -1,0 +1,264 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'staff')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_login_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_user ON admin_sessions(user_id);
+CREATE INDEX IF NOT EXISTS admin_sessions_expiry ON admin_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+  email TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id TEXT PRIMARY KEY,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  phone TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  password_hash TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_login_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS customer_sessions (
+  token_hash TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customer_sessions_customer ON customer_sessions(customer_id);
+CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS customer_login_attempts (
+  email TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL,
+  address1 TEXT NOT NULL,
+  address2 TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT '',
+  postal TEXT NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customer_addresses_customer ON customer_addresses(customer_id);
+CREATE UNIQUE INDEX IF NOT EXISTS customer_addresses_one_default
+  ON customer_addresses(customer_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS catalog_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog_images (
+  id TEXT PRIMARY KEY,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  file_name TEXT,
+  retained INTEGER NOT NULL DEFAULT 0 CHECK (retained IN (0, 1)),
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  image_id TEXT REFERENCES catalog_images(id) ON DELETE SET NULL,
+  parent_id TEXT REFERENCES catalog_categories(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS catalog_categories_parent ON catalog_categories(parent_id);
+
+CREATE TABLE IF NOT EXISTS catalog_collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  image_id TEXT REFERENCES catalog_images(id) ON DELETE SET NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog_category_products (
+  category_id TEXT NOT NULL REFERENCES catalog_categories(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  PRIMARY KEY (category_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS catalog_category_products_product ON catalog_category_products(product_id);
+
+CREATE TABLE IF NOT EXISTS catalog_collection_products (
+  collection_id TEXT NOT NULL REFERENCES catalog_collections(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  PRIMARY KEY (collection_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS catalog_collection_products_product ON catalog_collection_products(product_id);
+
+CREATE TABLE IF NOT EXISTS shipping_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  version INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shipping_zones (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL CHECK (active IN (0, 1)),
+  sort_order INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shipping_zone_countries (
+  zone_id TEXT NOT NULL REFERENCES shipping_zones(id) ON DELETE CASCADE,
+  country_code TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (zone_id, country_code)
+);
+
+CREATE TABLE IF NOT EXISTS shipping_options (
+  id TEXT PRIMARY KEY,
+  zone_id TEXT NOT NULL REFERENCES shipping_zones(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  service_code TEXT NOT NULL,
+  active INTEGER NOT NULL CHECK (active IN (0, 1)),
+  price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+  free_over_cents INTEGER CHECK (free_over_cents IS NULL OR free_over_cents >= 0),
+  min_days INTEGER NOT NULL CHECK (min_days >= 1),
+  max_days INTEGER NOT NULL CHECK (max_days >= min_days),
+  sort_order INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shipping_options_zone ON shipping_options(zone_id);
+
+CREATE TABLE IF NOT EXISTS shipping_quotes (
+  id TEXT PRIMARY KEY,
+  config_version INTEGER NOT NULL,
+  cart_hash TEXT NOT NULL,
+  destination_hash TEXT NOT NULL,
+  option_id TEXT NOT NULL,
+  subtotal_cents INTEGER NOT NULL,
+  shipping_cents INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shipping_quotes_expiry ON shipping_quotes(expires_at);
+
+CREATE TABLE IF NOT EXISTS printine_connection (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  encrypted_key TEXT NOT NULL,
+  key_suffix TEXT NOT NULL,
+  app_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  scopes_json TEXT NOT NULL,
+  verified_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS printine_products (
+  id TEXT PRIMARY KEY,
+  source_type TEXT NOT NULL CHECK (source_type IN ('model', 'design_product')),
+  source_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  source_version INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS printine_products_status ON printine_products(status, updated_at);
+
+-- One catalog for every merchant product. The source kind is immutable after creation.
+CREATE TABLE IF NOT EXISTS store_products (
+  id TEXT PRIMARY KEY,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('model', 'design_product', 'manual')),
+  customization_mode TEXT NOT NULL CHECK (
+    (source_kind = 'model' AND customization_mode = 'full_custom') OR
+    (source_kind = 'design_product' AND customization_mode IN ('easy_customize', 'ready_to_buy')) OR
+    (source_kind = 'manual' AND customization_mode = 'standard')
+  ),
+  source_id TEXT,
+  source_version INTEGER,
+  source_model_id TEXT,
+  source_app_id TEXT,
+  source_environment TEXT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  description_html TEXT,
+  image_id TEXT REFERENCES catalog_images(id) ON DELETE SET NULL,
+  source_image_hidden INTEGER NOT NULL DEFAULT 0 CHECK (source_image_hidden IN (0, 1)),
+  seo_title TEXT NOT NULL DEFAULT '',
+  seo_description TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  options_json TEXT NOT NULL DEFAULT '[]',
+  model_presentation_json TEXT,
+  product_attributes_json TEXT,
+  slug TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency = 'USD'),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK ((source_kind = 'manual' AND source_id IS NULL AND source_version IS NULL) OR
+         (source_kind <> 'manual' AND source_id IS NOT NULL AND source_version IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS store_products_source ON store_products(source_kind, source_app_id, source_environment, source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS store_products_status ON store_products(status, updated_at);
+CREATE TRIGGER IF NOT EXISTS store_products_source_kind_immutable
+  BEFORE UPDATE OF source_kind ON store_products
+  WHEN OLD.source_kind <> NEW.source_kind
+  BEGIN SELECT RAISE(ABORT, 'Product source kind cannot change'); END;
+
+CREATE TABLE IF NOT EXISTS store_product_images (
+  product_id TEXT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+  image_id TEXT NOT NULL REFERENCES catalog_images(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL,
+  PRIMARY KEY (product_id, image_id),
+  UNIQUE (product_id, sort_order)
+);
+CREATE INDEX IF NOT EXISTS store_product_images_image ON store_product_images(image_id);
+
+CREATE TABLE IF NOT EXISTS store_product_variants (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+  source_variant_id TEXT,
+  title TEXT NOT NULL,
+  option_values_json TEXT NOT NULL DEFAULT '{}',
+  sku TEXT NOT NULL UNIQUE,
+  price_cents INTEGER CHECK (price_cents IS NULL OR price_cents >= 0),
+  compare_at_cents INTEGER CHECK (compare_at_cents IS NULL OR compare_at_cents >= 0),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'draft')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(product_id, source_variant_id)
+);
+CREATE INDEX IF NOT EXISTS store_product_variants_product ON store_product_variants(product_id, sort_order);
