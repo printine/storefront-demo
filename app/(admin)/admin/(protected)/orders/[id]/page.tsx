@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { getDemoOrderForAdmin } from "@/lib/server/demo-orders";
+import OrderItems from "./OrderItems";
 import ShippingAddressEditor from "./ShippingAddressEditor";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       <div><span>Fulfillment</span><strong>Not submitted</strong><small>No Printine request</small></div>
     </div>
     <div className="editor"><div className="stack">
-      <div className="box"><h3>Order items</h3>{order.items.map((item, index) => <div className="order-item" key={`${item.title}-${index}`}><div className="order-thumbnail" aria-hidden="true">{item.previewUrl ? <img src={`/api/admin/orders/${encodeURIComponent(order.id)}/items/${index}/preview`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : "✳"}</div><div><b>{item.title}</b><div className="muted">{item.variant}{item.personalizationMode === "full_custom" ? " · Full Custom" : ""}</div><p>{money(Math.round(item.unitPrice * 100))} × {item.quantity}</p></div><b>{money(Math.round(item.unitPrice * item.quantity * 100))}</b></div>)}</div>
+      <OrderItems orderId={order.id} items={order.items} />
       <div className="box"><h3>Totals</h3><div className="order-summary"><div><span>Subtotal</span><strong>{money(Math.round(order.subtotal * 100))}</strong></div><div><span>{order.shippingMethod} shipping</span><strong>{money(Math.round(order.shipping * 100))}</strong></div><div className="order-total"><span>Total · not charged</span><strong>{money(Math.round(order.total * 100))}</strong></div></div></div>
     <div className="box"><h3>Order activity</h3><div className="order-page__activity"><span className="order-page__activity-dot" /><div><strong>Demo checkout saved</strong><time dateTime={created.toISOString()}>{placedDate} · {placedTime}</time><p>The order was recorded for this store. No payment or fulfillment request was sent.</p></div></div></div>
     </div><aside className="stack"><div className="box"><h3>Customer</h3><b>{order.address.firstName} {order.address.lastName}</b><p>{order.email}<br />{order.customerId ? "Linked to customer account" : "Guest checkout"}</p></div><ShippingAddressEditor orderId={order.id} initialAddress={order.address} addressUpdatedAt={order.addressUpdatedAt} /></aside></div>
