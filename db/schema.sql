@@ -266,9 +266,42 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   created_at INTEGER NOT NULL,
   address_updated_at INTEGER,
   admin_note TEXT NOT NULL DEFAULT '',
-  admin_note_updated_at INTEGER
+  admin_note_updated_at INTEGER,
+  fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled' CHECK (fulfillment_status IN ('unfulfilled', 'in_progress', 'on_hold', 'fulfilled')),
+  fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress'))
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
+
+-- Manual shop fulfillment is distinct from Printine production submission.
+CREATE TABLE IF NOT EXISTS demo_order_fulfillment_holds (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  released_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS demo_order_fulfillment_holds_active ON demo_order_fulfillment_holds(order_id, released_at);
+
+CREATE TABLE IF NOT EXISTS demo_order_tracking (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  tracking_number TEXT NOT NULL,
+  carrier TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS demo_order_tracking_order ON demo_order_tracking(order_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS demo_order_fulfillment_events (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  actor_name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('in_progress', 'hold_added', 'hold_released', 'fulfilled')),
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS demo_order_fulfillment_events_order ON demo_order_fulfillment_events(order_id, created_at DESC, id DESC);
 
 -- Staff comments stay in the admin order timeline and are never part of the customer order response.
 CREATE TABLE IF NOT EXISTS demo_order_comments (

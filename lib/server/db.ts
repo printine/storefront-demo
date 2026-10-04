@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 23) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 24) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -45,6 +45,7 @@ function initialize(db: DatabaseSync) {
   migrateProductEditor(db);
   migrateDemoOrderAccounts(db);
   migrateDemoOrderAdminNote(db);
+  migrateDemoOrderFulfillment(db);
   migrateDemoOrderRequestFingerprints(db);
   migrateOrderPreviews(db);
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
@@ -55,7 +56,13 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 23;
+  globalDb.__printineSchemaVersion = 24;
+}
+
+function migrateDemoOrderFulfillment(db: DatabaseSync) {
+  const columns = new Set((db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[]).map((column) => column.name));
+  if (!columns.has("fulfillment_status")) db.exec("ALTER TABLE demo_orders ADD COLUMN fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled'");
+  if (!columns.has("fulfillment_resume_status")) db.exec("ALTER TABLE demo_orders ADD COLUMN fulfillment_resume_status TEXT");
 }
 
 function migrateDemoOrderAdminNote(db: DatabaseSync) {

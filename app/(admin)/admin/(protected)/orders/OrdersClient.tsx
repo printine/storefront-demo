@@ -11,6 +11,7 @@ type SortOrder = "newest" | "oldest";
 const PAGE_SIZE = 20;
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled" } as const;
 
 function placedAt(timestamp: number) {
   const date = new Date(timestamp * 1000);
@@ -25,6 +26,7 @@ export function OrdersClient({ orders, now }: { orders: DemoOrder[]; now: number
   const todayStart = Math.floor(now / 86400) * 86400;
   const todayCount = orders.filter((order) => order.createdAt >= todayStart).length;
   const orderValue = orders.reduce((total, order) => total + order.total, 0);
+  const needsFulfillment = orders.filter((order) => order.fulfillmentStatus !== "fulfilled").length;
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
     return orders.filter((order) => {
@@ -47,7 +49,7 @@ export function OrdersClient({ orders, now }: { orders: DemoOrder[]; now: number
       ["Order", "Placed at (UTC)", "Order type", "Customer", "Email", "Items", "Subtotal", "Shipping", "Total", "Payment", "Fulfillment"].map(quote).join(","),
       ...rows.map((order) => [order.orderNo, placedAt(order.createdAt).iso, "Store demo", order.address.firstName + " " + order.address.lastName, order.email,
         order.items.reduce((total, item) => total + item.quantity, 0), order.subtotal, order.shipping, order.total,
-        "Not charged", "Not submitted"].map(quote).join(",")),
+        "Not charged", fulfillmentLabels[order.fulfillmentStatus]].map(quote).join(",")),
     ].join("\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -68,7 +70,7 @@ export function OrdersClient({ orders, now }: { orders: DemoOrder[]; now: number
       <div className="orders-page__metric"><span>Total orders</span><ClipboardList size={18} aria-hidden="true" /><strong>{orders.length}</strong><small>Saved checkouts</small></div>
       <div className="orders-page__metric"><span>Placed today</span><CalendarDays size={18} aria-hidden="true" /><strong>{todayCount}</strong><small>Today in UTC</small></div>
       <div className="orders-page__metric"><span>Demo order value</span><Wallet size={18} aria-hidden="true" /><strong>{money(orderValue)}</strong><small>No payments collected</small></div>
-      <div className="orders-page__metric"><span>Not submitted</span><PackageX size={18} aria-hidden="true" /><strong>{orders.length}</strong><small>No fulfillment requests</small></div>
+      <div className="orders-page__metric"><span>Needs fulfillment</span><PackageX size={18} aria-hidden="true" /><strong>{needsFulfillment}</strong><small>Includes orders on hold</small></div>
     </div>
     <div className="panel orders-page__panel">
       <div className="orders-page__panel-heading"><div><h2>Order list</h2><p>{rows.length} {rows.length === 1 ? "order" : "orders"} shown</p></div></div>
@@ -86,7 +88,7 @@ export function OrdersClient({ orders, now }: { orders: DemoOrder[]; now: number
           <td><strong>{count} {count === 1 ? "item" : "items"}</strong><div className="orders-page__subline">{order.items[0]?.title ?? "—"}{order.items.length > 1 ? " +" + (order.items.length - 1) + " more" : ""}</div></td>
           <td><strong className="orders-page__amount">{money(order.total)}</strong></td>
           <td><span className="orders-page__status orders-page__status--neutral">Not charged</span></td>
-          <td><span className="orders-page__status orders-page__status--pending">Not submitted</span></td>
+          <td><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span></td>
           <td><Link className="orders-page__view" href={"/admin/orders/" + order.id} aria-label={"View order " + order.orderNo}><ArrowRight size={16} aria-hidden="true" /></Link></td>
         </tr>; })}
         {!rows.length ? <tr><td colSpan={8} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); }}>Clear filters</button> : null}</td></tr> : null}

@@ -15,8 +15,9 @@ type OrderRow = {
   customer_id: string | null;
   email: string; address_json: string; items_json: string; subtotal_cents: number;
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
+  fulfillment_status: "unfulfilled" | "in_progress" | "on_hold" | "fulfilled";
 };
-export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null };
+export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null; fulfillmentStatus: OrderRow["fulfillment_status"] };
 export type DemoOrderAdminNote = { text: string; updatedAt: number | null };
 export type DemoOrderComment = { id: string; authorName: string; body: string; createdAt: number };
 type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown; idempotencyKey: unknown; accessToken: unknown };
@@ -32,7 +33,7 @@ const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((l
 
 function hydrate(row: OrderRow): DemoOrder {
   return {
-    id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, orderNo: row.order_no, email: row.email,
+    id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, fulfillmentStatus: row.fulfillment_status, orderNo: row.order_no, email: row.email,
     date: new Date(row.created_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     address: JSON.parse(row.address_json) as Address,
     items: (JSON.parse(row.items_json) as PrivateOrderItem[]).map((item, index) => {

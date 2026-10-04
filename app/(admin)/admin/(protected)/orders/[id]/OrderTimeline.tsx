@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import type { DemoOrderComment } from "@/lib/server/demo-orders";
+import type { FulfillmentEvent } from "@/lib/server/order-fulfillment";
 
-type Props = { orderId: string; actorName: string; createdAt: number; addressUpdatedAt: number | null; initialComments: DemoOrderComment[] };
+type Props = { orderId: string; actorName: string; createdAt: number; addressUpdatedAt: number | null; initialComments: DemoOrderComment[]; fulfillmentEvents: FulfillmentEvent[] };
 
 function timestamp(seconds: number) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }).format(new Date(seconds * 1000));
@@ -13,7 +14,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || "").join("") || "S";
 }
 
-export default function OrderTimeline({ orderId, actorName, createdAt, addressUpdatedAt, initialComments }: Props) {
+export default function OrderTimeline({ orderId, actorName, createdAt, addressUpdatedAt, initialComments, fulfillmentEvents }: Props) {
   const [comments, setComments] = useState(initialComments);
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
@@ -38,9 +39,10 @@ export default function OrderTimeline({ orderId, actorName, createdAt, addressUp
 
   const events = [
     ...comments.map((comment) => ({ key: comment.id, at: comment.createdAt, kind: "comment" as const, comment })),
+    ...fulfillmentEvents.map((fulfillment) => ({ key: fulfillment.id, at: fulfillment.createdAt, kind: "fulfillment" as const, fulfillment })),
     ...(addressUpdatedAt ? [{ key: "address", at: addressUpdatedAt, kind: "address" as const }] : []),
     { key: "created", at: createdAt, kind: "created" as const },
-  ].sort((a, b) => b.at - a.at || (a.kind === "comment" ? -1 : b.kind === "comment" ? 1 : 0));
+  ].sort((a, b) => b.at - a.at || (a.kind === "fulfillment" ? -1 : b.kind === "fulfillment" ? 1 : a.kind === "comment" ? -1 : b.kind === "comment" ? 1 : 0));
 
   return <section className="order-timeline" aria-label="Order timeline">
     <h3>Timeline</h3>
@@ -51,7 +53,7 @@ export default function OrderTimeline({ orderId, actorName, createdAt, addressUp
     </form>
     <ol className="order-timeline__events">{events.map((event) => <li className={`order-timeline__event order-timeline__event--${event.kind}`} key={event.key}>
       <span className="order-timeline__marker" aria-hidden="true">{event.kind === "comment" ? initials(event.comment.authorName) : ""}</span>
-      <div className="order-timeline__event-body">{event.kind === "comment" ? <><strong>{event.comment.authorName}</strong><p>{event.comment.body}</p></> : event.kind === "address" ? <><strong>Shipping address updated</strong><p>The delivery address for this order was changed by store staff.</p></> : <><strong>Demo checkout saved</strong><p>The order was recorded. No payment was taken or fulfillment request sent.</p></>}</div>
+      <div className="order-timeline__event-body">{event.kind === "comment" ? <><strong>{event.comment.authorName}</strong><p>{event.comment.body}</p></> : event.kind === "fulfillment" ? <><strong>{event.fulfillment.title}</strong><p>By {event.fulfillment.actorName}</p><details className="order-timeline__details"><summary>View details</summary><p>{event.fulfillment.detail}</p></details></> : event.kind === "address" ? <><strong>Shipping address updated</strong><p>The delivery address for this order was changed by store staff.</p></> : <><strong>Demo checkout saved</strong><p>The order was recorded. No payment was taken or fulfillment request sent.</p></>}</div>
       <time dateTime={new Date(event.at * 1000).toISOString()}>{timestamp(event.at)}</time>
     </li>)}</ol>
   </section>;
