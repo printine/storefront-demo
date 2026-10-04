@@ -264,9 +264,22 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   shipping_method TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'order_confirmed',
   created_at INTEGER NOT NULL,
-  address_updated_at INTEGER
+  address_updated_at INTEGER,
+  admin_note TEXT NOT NULL DEFAULT '',
+  admin_note_updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
+
+-- Staff comments stay in the admin order timeline and are never part of the customer order response.
+CREATE TABLE IF NOT EXISTS demo_order_comments (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  author_id TEXT REFERENCES admin_users(id) ON DELETE SET NULL,
+  author_name TEXT NOT NULL,
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS demo_order_comments_order_created ON demo_order_comments(order_id, created_at DESC, id DESC);
 
 -- Accepted orders own their approved effect images. Catalog, variant, or draft
 -- deletion must not remove a customer's order preview.

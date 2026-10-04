@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 22) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 23) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -44,6 +44,7 @@ function initialize(db: DatabaseSync) {
   migrateConnectedProducts(db);
   migrateProductEditor(db);
   migrateDemoOrderAccounts(db);
+  migrateDemoOrderAdminNote(db);
   migrateDemoOrderRequestFingerprints(db);
   migrateOrderPreviews(db);
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
@@ -54,7 +55,13 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 22;
+  globalDb.__printineSchemaVersion = 23;
+}
+
+function migrateDemoOrderAdminNote(db: DatabaseSync) {
+  const columns = new Set((db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[]).map((column) => column.name));
+  if (!columns.has("admin_note")) db.exec("ALTER TABLE demo_orders ADD COLUMN admin_note TEXT NOT NULL DEFAULT ''");
+  if (!columns.has("admin_note_updated_at")) db.exec("ALTER TABLE demo_orders ADD COLUMN admin_note_updated_at INTEGER");
 }
 
 function migrateDemoOrderRequestFingerprints(db: DatabaseSync) {

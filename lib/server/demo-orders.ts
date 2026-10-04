@@ -17,6 +17,8 @@ type OrderRow = {
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
 };
 export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null };
+export type DemoOrderAdminNote = { text: string; updatedAt: number | null };
+export type DemoOrderComment = { id: string; authorName: string; body: string; createdAt: number };
 type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown; idempotencyKey: unknown; accessToken: unknown };
 type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   productId: string; variantId: string; sku: string; currency: "USD"; sourceVariantId: string;
@@ -55,6 +57,34 @@ export function demoOrderClock(): number {
 export function getDemoOrderForAdmin(id: string): DemoOrder | null {
   const row = getDb().prepare("SELECT * FROM demo_orders WHERE id = ?").get(id) as OrderRow | undefined;
   return row ? hydrate(row) : null;
+}
+
+export function getDemoOrderAdminNote(id: string): DemoOrderAdminNote | null {
+  const row = getDb().prepare("SELECT admin_note, admin_note_updated_at FROM demo_orders WHERE id = ?")
+    .get(id) as { admin_note: string; admin_note_updated_at: number | null } | undefined;
+  return row ? { text: row.admin_note, updatedAt: row.admin_note_updated_at } : null;
+}
+
+export function updateDemoOrderAdminNote(id: string, text: string): DemoOrderAdminNote | null {
+  const result = getDb().prepare("UPDATE demo_orders SET admin_note = ?, admin_note_updated_at = unixepoch('now') WHERE id = ?")
+    .run(text, id);
+  return result.changes ? getDemoOrderAdminNote(id) : null;
+}
+
+export function listDemoOrderComments(id: string): DemoOrderComment[] {
+  const rows = getDb().prepare("SELECT id, author_name, body, created_at FROM demo_order_comments WHERE order_id = ? ORDER BY created_at DESC, id DESC")
+    .all(id) as { id: string; author_name: string; body: string; created_at: number }[];
+  return rows.map((row) => ({ id: row.id, authorName: row.author_name, body: row.body, createdAt: row.created_at }));
+}
+
+export function createDemoOrderComment(id: string, author: { id: string; name: string }, body: string): DemoOrderComment | null {
+  const commentId = `ocm_${randomUUID()}`;
+  const result = getDb().prepare(`INSERT INTO demo_order_comments (id, order_id, author_id, author_name, body, created_at)
+    SELECT ?, id, ?, ?, ?, unixepoch('now') FROM demo_orders WHERE id = ?`)
+    .run(commentId, author.id, author.name, body, id);
+  if (!result.changes) return null;
+  const row = getDb().prepare("SELECT created_at FROM demo_order_comments WHERE id = ?").get(commentId) as { created_at: number };
+  return { id: commentId, authorName: author.name, body, createdAt: row.created_at };
 }
 
 export function updateDemoOrderAddress(id: string, value: Record<string, unknown> | null): DemoOrder | null {

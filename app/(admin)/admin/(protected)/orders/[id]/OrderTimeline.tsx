@@ -1,0 +1,58 @@
+"use client";
+
+import { useState } from "react";
+import type { DemoOrderComment } from "@/lib/server/demo-orders";
+
+type Props = { orderId: string; actorName: string; createdAt: number; addressUpdatedAt: number | null; initialComments: DemoOrderComment[] };
+
+function timestamp(seconds: number) {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }).format(new Date(seconds * 1000));
+}
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || "").join("") || "S";
+}
+
+export default function OrderTimeline({ orderId, actorName, createdAt, addressUpdatedAt, initialComments }: Props) {
+  const [comments, setComments] = useState(initialComments);
+  const [draft, setDraft] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function post(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (posting || !draft.trim()) return;
+    setPosting(true); setError("");
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/comments`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-printine-request": "1" },
+        body: JSON.stringify({ comment: draft }),
+      });
+      const result = await response.json() as { comment?: DemoOrderComment; error?: string };
+      const savedComment = result.comment;
+      if (!response.ok || !savedComment) throw new Error(result.error || "Comment could not be posted.");
+      setComments((current) => [savedComment, ...current]); setDraft("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Comment could not be posted."); }
+    finally { setPosting(false); }
+  }
+
+  const events = [
+    ...comments.map((comment) => ({ key: comment.id, at: comment.createdAt, kind: "comment" as const, comment })),
+    ...(addressUpdatedAt ? [{ key: "address", at: addressUpdatedAt, kind: "address" as const }] : []),
+    { key: "created", at: createdAt, kind: "created" as const },
+  ].sort((a, b) => b.at - a.at || (a.kind === "comment" ? -1 : b.kind === "comment" ? 1 : 0));
+
+  return <section className="order-timeline" aria-label="Order timeline">
+    <h3>Timeline</h3>
+    <form className="order-timeline__composer" onSubmit={post}>
+      <div className="order-timeline__composer-main"><span className="order-timeline__avatar" aria-hidden="true">{initials(actorName)}</span><label htmlFor="order-comment" className="sr-only">Leave an internal comment</label><textarea id="order-comment" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} rows={2} placeholder="Leave a comment…" /></div>
+      <div className="order-timeline__composer-foot"><span>Only store staff can see comments</span><button className="btn primary" type="submit" disabled={posting || !draft.trim()}>{posting ? "Posting…" : "Post comment"}</button></div>
+      {error && <p className="err" role="alert">{error}</p>}
+    </form>
+    <ol className="order-timeline__events">{events.map((event) => <li className={`order-timeline__event order-timeline__event--${event.kind}`} key={event.key}>
+      <span className="order-timeline__marker" aria-hidden="true">{event.kind === "comment" ? initials(event.comment.authorName) : ""}</span>
+      <div className="order-timeline__event-body">{event.kind === "comment" ? <><strong>{event.comment.authorName}</strong><p>{event.comment.body}</p></> : event.kind === "address" ? <><strong>Shipping address updated</strong><p>The delivery address for this order was changed by store staff.</p></> : <><strong>Demo checkout saved</strong><p>The order was recorded. No payment was taken or fulfillment request sent.</p></>}</div>
+      <time dateTime={new Date(event.at * 1000).toISOString()}>{timestamp(event.at)}</time>
+    </li>)}</ol>
+  </section>;
+}
