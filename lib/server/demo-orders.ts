@@ -7,6 +7,7 @@ import { cleanEmail, cleanText } from "./http";
 import { checkoutRequestFingerprint } from "./order-idempotency";
 import type { CustomizationOwner } from "./customization-drafts";
 import { previewBytesForDraftRevision } from "./customization-previews";
+import { customerCart } from "./customer-cart";
 import { parseCart, parseDestination, validateShippingQuote, type ShippingCartLine } from "./shipping";
 
 type OrderRow = {
@@ -23,6 +24,9 @@ type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   designReference: Record<string, unknown>;
 } };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((line) =>
+  [line.productId, line.variantId, line.quantity, line.designSessionId ?? "", line.designReference ?? ""])
+  .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))));
 
 function hydrate(row: OrderRow): DemoOrder {
   return {
@@ -134,6 +138,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   try {
     // Recheck at commit time so changes to shipping rules or product prices cannot be bypassed.
     if (!parseCart(input.cart, db) || !validateShippingQuote(input.quoteId, cart, destination, db)) throw new Error("Shipping or product prices changed. Review your order again.");
+    if (customerId) {
+      const savedCart = parseCart(customerCart(customerId, db), db);
+      if (!savedCart || cartSignature(savedCart) !== cartSignature(cart)) throw new Error("Your bag changed on another device. Reload checkout and review it again.");
+    }
     const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model";
@@ -170,6 +178,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
+    if (customerId) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
     db.exec("COMMIT");
   } catch (cause) { db.exec("ROLLBACK"); throw cause; }
   return { order: getDemoOrderForAdmin(id)!, accessToken: input.accessToken };

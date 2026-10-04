@@ -15,8 +15,9 @@ export type SavedPreview = {
   designData?: Record<string, Record<string, unknown>>;
 };
 
-export function SavedCustomDesignGallery({ images, title, productId, variantId, basePlate, onPreviewChange }: {
+export function SavedCustomDesignGallery({ images, title, productId, variantId, draftId, basePlate, onPreviewChange }: {
   images: string[]; title: string; productId: string; variantId: string; basePlate: BasePlate | null;
+  draftId?: string;
   onPreviewChange?: (preview: SavedPreview | null) => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -28,7 +29,7 @@ export function SavedCustomDesignGallery({ images, title, productId, variantId, 
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}`, {
+    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}`, {
       credentials: "same-origin", cache: "no-store",
     }).then(async (response) => {
       if (!response.ok) throw new Error("Could not load your saved design preview.");
@@ -45,7 +46,7 @@ export function SavedCustomDesignGallery({ images, title, productId, variantId, 
       }
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [productId, variantId, onPreviewChange]);
+  }, [productId, variantId, draftId, onPreviewChange]);
 
   const needsRender = saved?.designData && !saved.previewUrl;
   const render = renderPlate?.renders[0];

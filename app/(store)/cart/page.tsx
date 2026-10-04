@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ArrowLeft, ArrowRight, ShoppingBag, Trash2 } from "lucide-react";
 import { money } from "@/lib/catalog";
 import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
 import { usePurchasableProducts } from "@/lib/use-purchasable-products";
-import { removeItem, updateQty, useStore } from "@/lib/store";
+import { removeItem, retryCartSync, updateQty, useStore } from "@/lib/store";
 
 export default function CartPage() {
-  const { cart, authReady } = useStore();
+  const { cart, authReady, cartSyncError } = useStore();
+  const [pending, setPending] = useState(false);
+  const [actionError, setActionError] = useState("");
   const { products, loading, error } = usePurchasableProducts();
   const lines = cartLines(cart, products);
   const subtotalCents = cartSubtotalCents(cart, products);
@@ -16,15 +19,26 @@ export default function CartPage() {
     (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)));
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
+  async function change(action: () => Promise<void>) {
+    if (pending) return;
+    setPending(true); setActionError("");
+    try { await action(); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update your bag."); }
+    finally { setPending(false); }
+  }
+
+  if (!authReady) return <div className="w cart-empty-page"><p className="muted">Loading your bag…</p></div>;
+
   if (cart.length === 0) {
     return <div className="w cart-empty-page">
-      {!authReady ? <p className="muted">Loading your bag…</p> : <section className="cart-empty-state">
+      {cartSyncError ? <div className="err" role="alert">Your bag could not sync: {cartSyncError} <button type="button" onClick={() => void change(retryCartSync)}>Try again</button></div> : null}
+      <section className="cart-empty-state">
         <span className="cart-empty-state__icon" aria-hidden="true"><ShoppingBag size={34} strokeWidth={1.5} /></span>
         <span className="ey">YOUR BAG</span>
         <h1>Nothing in your bag yet.</h1>
         <p>Explore the collection and save something you love for checkout.</p>
         <Link className="btn dark cart-empty-state__button" href="/shop">Explore products <ArrowRight size={17} aria-hidden="true" /></Link>
-      </section>}
+      </section>
     </div>;
   }
 
@@ -36,6 +50,8 @@ export default function CartPage() {
       </div>
       <div className="cart-page__layout">
         <section className="cart-page__items" aria-label="Items in your bag">
+          {cartSyncError ? <div className="err" role="alert">Your bag could not sync: {cartSyncError} <button type="button" onClick={() => void change(retryCartSync)} disabled={pending}>Try again</button></div> : null}
+          {actionError ? <p className="err" role="alert">{actionError}</p> : null}
           {error ? <p className="err" role="alert">{error}</p> : null}
           {loading ? <div className="cart-page__loading" role="status">Loading your bag…</div> : lines.map(({ item, product, variant }) => (
             <article className="cart-line" key={item.id}>
@@ -43,15 +59,15 @@ export default function CartPage() {
               <div className="cart-line__details">
                 {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
                 <p className="cart-line__variant">{variant?.title ?? "This item is no longer available."}</p>
-                {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design {product ? <Link className="cart-line__edit" href={`/products/printine/${encodeURIComponent(product.slug)}?variant=${encodeURIComponent(item.variantId)}&edit=1`}>Edit design →</Link> : null}</p> : null}
+                {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design {product ? <Link className="cart-line__edit" href={`/products/printine/${encodeURIComponent(product.slug)}?variant=${encodeURIComponent(item.variantId)}&edit=1&draft=${encodeURIComponent(item.designSessionId ?? "")}`}>Edit design →</Link> : null}</p> : null}
                 {variant ? <p className="cart-line__unit">{money(variant.priceCents / 100)} each</p> : null}
                 <div className="cart-line__actions">
                   {variant ? <div className="cart-line__quantity" aria-label={`Quantity for ${product?.title ?? "item"}`}>
-                    <button type="button" aria-label={`Decrease quantity of ${product?.title ?? "item"}`} disabled={item.quantity <= 1} onClick={() => updateQty(item.id, item.quantity - 1)}>−</button>
+                    <button type="button" aria-label={`Decrease quantity of ${product?.title ?? "item"}`} disabled={pending || item.quantity <= 1} onClick={() => void change(() => updateQty(item.id, item.quantity - 1))}>−</button>
                     <span aria-live="polite">{item.quantity}</span>
-                    <button type="button" aria-label={`Increase quantity of ${product?.title ?? "item"}`} disabled={item.quantity >= 99} onClick={() => updateQty(item.id, item.quantity + 1)}>+</button>
+                    <button type="button" aria-label={`Increase quantity of ${product?.title ?? "item"}`} disabled={pending || item.quantity >= 99} onClick={() => void change(() => updateQty(item.id, item.quantity + 1))}>+</button>
                   </div> : null}
-                  <button className="cart-line__remove" type="button" onClick={() => removeItem(item.id)}><Trash2 size={15} aria-hidden="true" /> Remove</button>
+                  <button className="cart-line__remove" type="button" disabled={pending} onClick={() => void change(() => removeItem(item.id))}><Trash2 size={15} aria-hidden="true" /> Remove</button>
                 </div>
               </div>
               <strong className="cart-line__total">{variant ? money(variant.priceCents * item.quantity / 100) : "—"}</strong>
@@ -65,7 +81,7 @@ export default function CartPage() {
           <div className="cart-summary__row"><span>Shipping</span><span>Calculated at checkout</span></div>
           <div className="cart-summary__total" aria-live="polite"><span>Subtotal</span><strong>{money(subtotalCents / 100)}</strong></div>
           <p className="cart-summary__note">Shipping and the final total are shown at checkout.</p>
-          {cart.length && !loading && !error && !unavailable ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
+          {cart.length && !pending && !cartSyncError && !loading && !error && !unavailable ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
           {unavailable ? <p className="err">Remove unavailable items to continue.</p> : null}
           <p className="cart-summary__foot">Demo checkout · No payment will be collected</p>
         </aside>

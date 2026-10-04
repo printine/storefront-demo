@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/catalog";
-import { clearCart, useStore } from "@/lib/store";
+import { clearCart, refreshAccountCart, useStore } from "@/lib/store";
 import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
 import { usePurchasableProducts } from "@/lib/use-purchasable-products";
 import { listAddresses } from "@/lib/customer-addresses";
@@ -14,7 +14,7 @@ import type { Address } from "@/lib/types";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, auth, authReady } = useStore();
+  const { cart, auth, authReady, cartSyncError } = useStore();
   const { products, loading: productsLoading, error: productsError } = usePurchasableProducts();
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -118,7 +118,7 @@ export default function CheckoutPage() {
   }, [addr.country, addr.state, addr.postal, countries, destinationsLoading, productsLoading, unavailable, shippingCartKey, cart.length, requestKey]);
 
   async function pay() {
-    if (!cart.length || !selectedOption || placing || productsLoading || unavailable || priceMismatch) return;
+    if (!authReady || cartSyncError || !cart.length || !selectedOption || placing || productsLoading || unavailable || priceMismatch) return;
     if (!email.trim() || !email.includes("@") || !addr.firstName.trim() || !addr.lastName.trim() || !addr.address1.trim() || !addr.city.trim() || !addr.postal.trim() || !addr.country.trim()) {
       setCheckoutError("Enter a valid email and complete the required shipping address fields.");
       return;
@@ -133,13 +133,16 @@ export default function CheckoutPage() {
       const response = await fetch("/api/store/orders", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ cart: shippingCart, quoteId: selectedOption.quoteId, email, address: { ...addr, phone: phone || addr.phone }, idempotencyKey: key, accessToken }) });
       const result = await response.json() as { order?: { orderNo: string }; accessToken?: string; error?: string };
       if (!response.ok || !result.order || !result.accessToken) throw new Error(result.error || "Order could not be saved.");
-      clearCart();
+      if (auth) await refreshAccountCart().catch(() => {});
+      else await clearCart();
       router.push(`/orders/${result.order.orderNo}?access_token=${result.accessToken}`);
     } catch (cause) {
       setCheckoutError(cause instanceof Error ? cause.message : "Shipping changed. Review the available options.");
       setQuoteRefresh((current) => current + 1);
     } finally { setPlacing(false); }
   }
+
+  if (!authReady) return <div className="w shophead"><p className="muted">Loading your bag…</p></div>;
 
   if (!cart.length) {
     return (
@@ -256,13 +259,14 @@ export default function CheckoutPage() {
             </div>;
           })}
           {productsError ? <p className="err" role="alert">{productsError}</p> : null}
+          {cartSyncError ? <p className="err" role="alert">Your bag could not sync. <Link href="/cart"><u>Review your bag</u></Link>.</p> : null}
           {unavailable ? <p className="err" role="alert">Some items are no longer available. <Link href="/cart"><u>Update your bag</u></Link>.</p> : null}
           {priceMismatch ? <p className="err" role="alert">Product prices changed. Reload checkout to review them.</p> : null}
           <div className="row"><span>Shipping{selectedOption ? ` · ${selectedOption.name}` : ""}</span><b>{shipping === null ? "Choose a method" : money(shipping)}</b></div>
           <hr />
           <div className="row"><b>Total</b><b>{total === null ? "—" : money(total)}</b></div>
           {checkoutError ? <p className="err" role="alert">{checkoutError}</p> : null}
-          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} disabled={!selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
+          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} disabled={!authReady || Boolean(cartSyncError) || !selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
             {placing ? "Saving order…" : "Place demo order"}
           </button>
           {!selectedOption && !shippingLoading && !placing ? <p className="checkout-summary-hint">Select a delivery method to continue.</p> : null}

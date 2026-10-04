@@ -50,6 +50,29 @@ CREATE TABLE IF NOT EXISTS customer_sessions (
 CREATE INDEX IF NOT EXISTS customer_sessions_customer ON customer_sessions(customer_id);
 CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS customer_cart_items (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  line_key TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 99),
+  design_session_id TEXT,
+  design_reference TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (customer_id, line_key)
+);
+CREATE INDEX IF NOT EXISTS customer_cart_items_customer ON customer_cart_items(customer_id, created_at);
+
+CREATE TABLE IF NOT EXISTS customer_cart_mutations (
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  mutation_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (customer_id, mutation_id)
+);
+CREATE INDEX IF NOT EXISTS customer_cart_mutations_created ON customer_cart_mutations(created_at);
+
 CREATE TABLE IF NOT EXISTS customer_login_attempts (
   email TEXT PRIMARY KEY,
   failures INTEGER NOT NULL DEFAULT 0,
@@ -75,7 +98,8 @@ CREATE TABLE IF NOT EXISTS customization_drafts (
   updated_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS customization_drafts_owner_variant
-  ON customization_drafts(owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment);
+  ON customization_drafts(owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment)
+  WHERE owner_kind = 'guest';
 CREATE INDEX IF NOT EXISTS customization_drafts_updated ON customization_drafts(updated_at);
 
 -- Browser-composited previews are kept by draft revision so an order retains

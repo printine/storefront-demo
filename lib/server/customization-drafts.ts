@@ -44,21 +44,29 @@ export function setCustomizationCookie(response: NextResponse, owner: Customizat
   });
 }
 
-export function createOrLoadDraft(owner: CustomizationOwner, context: CustomizationContext) {
+export function createOrLoadDraft(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {
   const db = getDb();
   const { product, variant, manifest } = context;
   const timestamp = now();
   const sourceVariantId = variant.sourceVariantId || "";
   const initialReference = { schemaVersion: 1, sourceVariantId, design_data: {} };
-  db.prepare(`INSERT OR IGNORE INTO customization_drafts
-    (id, owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment,
-     placement_ids_json, design_reference_json, revision, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-    .run(`cd_${randomUUID()}`, owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
-      product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id)), JSON.stringify(initialReference), timestamp, timestamp);
-  const row = db.prepare(`SELECT * FROM customization_drafts WHERE owner_kind=? AND owner_id=? AND product_id=? AND variant_id=?
-    AND model_id=? AND model_version=? AND app_id=? AND environment=?`)
-    .get(owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version, product.sourceAppId, product.sourceEnvironment) as DraftRow;
+  const find = db.prepare(`SELECT * FROM customization_drafts WHERE owner_kind=? AND owner_id=? AND product_id=? AND variant_id=?
+    AND model_id=? AND model_version=? AND app_id=? AND environment=? AND (? IS NULL OR id=?)
+    ORDER BY updated_at DESC, id DESC LIMIT 1`);
+  const args = [owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
+    product.sourceAppId, product.sourceEnvironment, preferredId ?? null, preferredId ?? null] as const;
+  let row = find.get(...args) as DraftRow | undefined;
+  if (!row && preferredId) throw new CustomizationDraftError("Design draft not found.", 404);
+  if (!row) {
+    db.prepare(`INSERT OR IGNORE INTO customization_drafts
+      (id, owner_kind, owner_id, product_id, variant_id, model_id, model_version, app_id, environment,
+       placement_ids_json, design_reference_json, revision, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
+      .run(`cd_${randomUUID()}`, owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
+        product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id)), JSON.stringify(initialReference), timestamp, timestamp);
+    row = find.get(...args) as DraftRow | undefined;
+  }
+  if (!row) throw new CustomizationDraftError("Could not start the design draft.", 500);
   const existing = JSON.parse(row.design_reference_json) as Record<string, unknown>;
   const placements = JSON.stringify(manifest.placements.map((item) => item.id));
   if (existing.sourceVariantId !== sourceVariantId || row.placement_ids_json !== placements) {

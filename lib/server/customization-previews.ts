@@ -66,16 +66,17 @@ export function saveCustomizationPreview(owner: CustomizationOwner, draftId: str
   return { previewUrl: existing.previewUrl };
 }
 
-export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext) {
+export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {
   const { product, variant, manifest } = context;
   const row = getDb().prepare(`SELECT d.id, d.revision, d.updated_at, d.design_reference_json, p.draft_id AS preview_draft_id
     FROM customization_drafts d
     LEFT JOIN customization_previews p ON p.draft_id=d.id AND p.revision=d.revision
     WHERE d.owner_kind=? AND d.owner_id=? AND d.product_id=? AND d.variant_id=?
       AND d.model_id=? AND d.model_version=? AND d.app_id=? AND d.environment=? AND d.placement_ids_json=?
+      AND (? IS NULL OR d.id=?)
     ORDER BY d.updated_at DESC LIMIT 1`)
     .get(owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
-      product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id))) as {
+      product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id)), preferredId ?? null, preferredId ?? null) as {
       id: string; revision: number; updated_at: number; design_reference_json: string; preview_draft_id: string | null;
     } | undefined;
   if (!row || row.revision < 2) return null;

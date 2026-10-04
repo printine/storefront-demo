@@ -14,6 +14,7 @@ type ProductState = {
   saved: SavedPreview | null;
   loadingPreview: boolean;
   autoEdit: boolean;
+  preferredDraftId?: string;
   choose: (name: string, value: string) => void;
   previewLoaded: (preview: SavedPreview | null) => void;
 };
@@ -26,14 +27,15 @@ export function useFullCustomProduct() {
   return context;
 }
 
-export function FullCustomProductState({ productId, options, variants, initialVariantId, autoEdit, children }: {
+export function FullCustomProductState({ productId, options, variants, initialVariantId, initialDraftId, autoEdit, children }: {
   productId: string; options: ProductOption[]; variants: PricedCustomVariant[];
-  initialVariantId?: string; autoEdit?: boolean; children: ReactNode;
+  initialVariantId?: string; initialDraftId?: string; autoEdit?: boolean; children: ReactNode;
 }) {
   const [variantId, setVariantId] = useState(initialVariantId && variants.some((item) => item.id === initialVariantId) ? initialVariantId : variants[0]?.id ?? "");
   const [saved, setSaved] = useState<SavedPreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(true);
   const [shouldAutoEdit, setShouldAutoEdit] = useState(Boolean(autoEdit));
+  const [preferredDraftId, setPreferredDraftId] = useState(initialDraftId);
   const selected = variants.find((item) => item.id === variantId) ?? variants[0];
 
   const previewLoaded = useCallback((preview: SavedPreview | null) => {
@@ -51,12 +53,13 @@ export function FullCustomProductState({ productId, options, variants, initialVa
     setSaved(null);
     setLoadingPreview(true);
     setShouldAutoEdit(false);
+    setPreferredDraftId(undefined);
   };
 
-  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, choose, previewLoaded }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, choose, previewLoaded }}>{children}</Context.Provider>;
 }
 
 export function FullCustomProductGallery({ images, title }: { images: string[]; title: string }) {
-  const { productId, selected, previewLoaded } = useFullCustomProduct();
-  return <SavedCustomDesignGallery key={selected.id} images={images} title={title} productId={productId} variantId={selected.id} basePlate={null} onPreviewChange={previewLoaded} />;
+  const { productId, selected, preferredDraftId, previewLoaded } = useFullCustomProduct();
+  return <SavedCustomDesignGallery key={selected.id} images={images} title={title} productId={productId} variantId={selected.id} draftId={preferredDraftId} basePlate={null} onPreviewChange={previewLoaded} />;
 }

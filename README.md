@@ -33,7 +33,7 @@ For the implemented Developer Center API key and product catalog flow, plus late
 | Categories, collections, images, visibility, and product assignments | SQLite on the server |
 | Shipping zones, country coverage, delivery methods, and short-lived quotes | SQLite on the server |
 | Printine App connection (encrypted key), unified products, variants, SKU and merchant prices | SQLite on the server |
-| Manual product checkout and test orders | SQLite on the server; cart remains browser local |
+| Manual product checkout and test orders | SQLite on the server; signed-in carts sync across devices, guest carts stay browser local and merge on sign-in |
 | Original showcase product pages | Static fixtures |
 
 Manual product demo orders are saved in SQLite and shown in Account → Orders and Admin → Orders. Checkouts made while signed in are linked to the customer account. Earlier guest orders can be linked with their order number and guest access token; matching email alone does not grant access. The Printine Gateway catalog can be connected in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work, and manual creation paths. There is no live Printine order submission, payment, transactional email, or Cloudflare D1 integration yet. Storefront information and policy pages are sample copy and need store-specific review before launch.

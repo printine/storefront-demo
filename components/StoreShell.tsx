@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { hydrateStore, useStore } from "@/lib/store";
+import { hydrateStore, refreshAccountCart, useStore } from "@/lib/store";
 
 export function StoreShell({ children, categories }: { children: React.ReactNode; categories: { name: string; slug: string }[] }) {
   const { cart } = useStore();
   const [menu, setMenu] = useState(false);
 
   useEffect(() => {
-    hydrateStore();
+    void hydrateStore();
+    const refresh = () => { if (document.visibilityState === "visible") void refreshAccountCart().catch(() => {}); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, []);
 
   const count = cart.reduce((n, i) => n + i.quantity, 0);

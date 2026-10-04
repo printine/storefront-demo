@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { AddressBook } from "@/components/AddressBook";
 import { money } from "@/lib/catalog";
 import { listAddresses } from "@/lib/customer-addresses";
-import { changeCustomerPassword, register, saveProfile, signIn, signOut, useStore } from "@/lib/store";
+import { changeCustomerPassword, register, retryCartSync, saveProfile, signIn, signOut, useStore } from "@/lib/store";
 import type { CustomerProfile, StoreOrder } from "@/lib/types";
 
 type Tab = "overview" | "orders" | "addresses" | "profile";
@@ -17,7 +17,7 @@ const sections: { id: Tab; label: string; description: string }[] = [
 ];
 
 export default function AccountPage() {
-  const { auth, authReady } = useStore();
+  const { auth, authReady, cartSyncError } = useStore();
   const [tab, setTab] = useState<Tab>("overview");
   const [mode, setMode] = useState<"signin" | "register">("signin");
   const [email, setEmail] = useState("");
@@ -78,7 +78,7 @@ export default function AccountPage() {
     <div className="account-auth-copy">
       <div className="ey">CANVAS &amp; CO. ACCOUNT</div>
       <h1>{mode === "signin" ? "Welcome back." : "Make it yours."}</h1>
-      <p>{mode === "signin" ? "Sign in to manage your profile and saved shipping addresses." : "Create an account to keep your details ready for next time."}</p>
+      <p>{mode === "signin" ? "Sign in to bring your bag, saved addresses, and orders together." : "Create an account to keep your bag and shipping details ready on every device."}</p>
       <div className="account-auth-note"><span>✳</span><div><strong>Made for a smoother checkout</strong><small>Your saved addresses are available whenever you sign in.</small></div></div>
     </div>
     <div className="account-auth-card">
@@ -113,6 +113,7 @@ export default function AccountPage() {
         <button className="account-signout" type="button" onClick={logout} disabled={pending}>Sign out <span aria-hidden="true">↗</span></button>
       </aside>
       <div className="account-content">
+        {cartSyncError ? <p className="err" role="alert">Your bag could not sync: {cartSyncError} <button type="button" onClick={() => void retryCartSync().catch(() => {})}>Try again</button></p> : null}
         {error ? <p className="err" role="alert">{error}</p> : null}
         {tab === "overview" ? <AccountOverview profile={auth} orders={orders} ordersLoading={ordersLoading} ordersError={ordersError} addressCount={addressCount} onNavigate={setTab} /> : null}
         {tab === "orders" ? <OrdersPanel orders={orders} loading={ordersLoading} error={ordersError} onClaimed={(order) => { setOrders((current) => [order, ...current.filter((entry) => entry.orderNo !== order.orderNo)]); setOrdersError(""); }} /> : null}

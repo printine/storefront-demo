@@ -24,8 +24,8 @@ async function responseData<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export function FullCustomDesigner({ productId, variantId, triggerLabel, triggerClassName, triggerDisabled = false, autoOpen = false }: {
-  productId: string; variantId: string; triggerLabel: string; triggerClassName: string; triggerDisabled?: boolean; autoOpen?: boolean;
+export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel, triggerClassName, triggerDisabled = false, autoOpen = false }: {
+  productId: string; variantId: string; draftId?: string; triggerLabel: string; triggerClassName: string; triggerDisabled?: boolean; autoOpen?: boolean;
 }) {
   const [editorContext, setEditorContext] = useState<EditorContext | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -100,13 +100,13 @@ export function FullCustomDesigner({ productId, variantId, triggerLabel, trigger
       }
       const response = await fetch("/api/store/customizations", {
         method: "POST", headers: { "Content-Type": "application/json", "x-printine-request": "1" },
-        body: JSON.stringify({ productId, variantId }), credentials: "same-origin",
+        body: JSON.stringify({ productId, variantId, draftId }), credentials: "same-origin",
       });
       setDraft(await responseData<Draft>(response));
       setOpen(true);
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Could not open the editor."); }
     finally { setBusy(false); }
-  }, [editorContext, productId, variantId]);
+  }, [draftId, editorContext, productId, variantId]);
 
   useEffect(() => {
     if (!autoOpen || autoStarted.current) return;
@@ -131,7 +131,7 @@ export function FullCustomDesigner({ productId, variantId, triggerLabel, trigger
         method: "POST", credentials: "same-origin", headers: { "Content-Type": previewBlob.type || "image/webp", "x-printine-request": "1" }, body: previewBlob,
       });
       const { previewUrl } = await responseData<PreviewResponse>(previewResponse);
-      addToCart({ productId, variantId, quantity: 1, personalizationMode: "full_custom",
+      await addToCart({ productId, variantId, quantity: 1, personalizationMode: "full_custom",
         designSessionId: savedDraft.id, designReference: String(savedDraft.revision), previewUrl });
       setOpen(false);
       setNavigateAfterSave(true);

@@ -30,7 +30,7 @@ const measure = (value: number | null | undefined, unit: string) => value === nu
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ preview?: string; variant?: string; edit?: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ preview?: string; variant?: string; edit?: string; draft?: string }> };
 
 const productForView = cache(async (key: string, preview: boolean) => {
   if (preview) {
@@ -61,6 +61,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     const selectedQuery = new URLSearchParams();
     if (query.variant) selectedQuery.set("variant", query.variant);
     if (query.edit === "1") selectedQuery.set("edit", "1");
+    if (query.draft) selectedQuery.set("draft", query.draft);
     redirect(`/products/printine/${product.slug}${selectedQuery.size ? `?${selectedQuery}` : ""}`);
   }
   const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
@@ -127,7 +128,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     <Link href="/shop">← Back to shop</Link>
     {fullCustom ? <FullCustomProductState productId={product.id} options={product.options}
       variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))}
-      initialVariantId={query.variant} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : grid}
+      initialVariantId={query.variant} initialDraftId={query.draft} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : grid}
     {hasMeasurements ? <section className="printine-store-detail__more"><div><h2>Size &amp; package details</h2><p>Package measurements for each variant.</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>Variant</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{sizeRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
   </main>;
 }
