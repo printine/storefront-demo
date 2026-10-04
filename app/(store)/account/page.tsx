@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ArrowUpRight, PackageOpen } from "lucide-react";
 import { AddressBook } from "@/components/AddressBook";
 import { money } from "@/lib/catalog";
 import { listAddresses } from "@/lib/customer-addresses";
@@ -116,7 +117,7 @@ export default function AccountPage() {
         {cartSyncError ? <p className="err" role="alert">Your bag could not sync: {cartSyncError} <button type="button" onClick={() => void retryCartSync().catch(() => {})}>Try again</button></p> : null}
         {error ? <p className="err" role="alert">{error}</p> : null}
         {tab === "overview" ? <AccountOverview profile={auth} orders={orders} ordersLoading={ordersLoading} ordersError={ordersError} addressCount={addressCount} onNavigate={setTab} /> : null}
-        {tab === "orders" ? <OrdersPanel orders={orders} loading={ordersLoading} error={ordersError} onClaimed={(order) => { setOrders((current) => [order, ...current.filter((entry) => entry.orderNo !== order.orderNo)]); setOrdersError(""); }} /> : null}
+        {tab === "orders" ? <OrdersPanel orders={orders} loading={ordersLoading} error={ordersError} /> : null}
         {tab === "addresses" ? <AddressBook profile={auth} /> : null}
         {tab === "profile" ? <AccountSettings key={auth.email} profile={auth} onPasswordChanged={() => { setNotice("Password updated. Sign in again with your new password."); setMode("signin"); setTab("overview"); setEmail(auth.email); setPassword(""); }} /> : null}
       </div>
@@ -136,31 +137,41 @@ function AccountOverview({ profile, orders, ordersLoading, ordersError, addressC
   </section>;
 }
 
-function OrdersPanel({ orders, loading, error, onClaimed }: { orders: StoreOrder[]; loading: boolean; error: string; onClaimed: (order: StoreOrder) => void }) {
-  const [orderNo, setOrderNo] = useState("");
-  const [accessToken, setAccessToken] = useState("");
-  const [claimError, setClaimError] = useState("");
-  const [claiming, setClaiming] = useState(false);
-  async function claim(event: React.FormEvent) {
-    event.preventDefault(); setClaiming(true); setClaimError("");
-    try {
-      const response = await fetch("/api/store/account/orders", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ orderNo, accessToken }) });
-      const result = await response.json() as { order?: StoreOrder; error?: string };
-      if (!response.ok || !result.order) throw new Error(result.error || "Could not save this order.");
-      onClaimed(result.order); setOrderNo(""); setAccessToken("");
-    } catch (cause) { setClaimError(cause instanceof Error ? cause.message : "Could not save this order."); }
-    finally { setClaiming(false); }
-  }
+function OrdersPanel({ orders, loading, error }: { orders: StoreOrder[]; loading: boolean; error: string }) {
   return <section>
-    <div className="account-section-heading"><div className="ey">YOUR ORDERS</div><h2>Order history</h2><p>Orders placed while signed in are saved to your account. This checkout is a demo; no payment is taken.</p></div>
+    <div className="account-section-heading account-orders-heading">
+      <div><div className="ey">YOUR ORDERS</div><h2>Order history</h2><p>Review the orders saved to your account and revisit their details anytime.</p></div>
+      {!loading && !error && orders.length ? <span className="account-orders-count">{orders.length} {orders.length === 1 ? "order" : "orders"}</span> : null}
+    </div>
     {error ? <p className="err" role="alert">{error}</p> : null}
-    {loading ? <p>Loading orders…</p> : orders.length ? <div className="account-order-list">{orders.map((order) => <article className="account-order" key={order.orderNo}><div><span className="ey">{order.date}</span><h3>Order #{order.orderNo}</h3><p>{order.items.map((item) => `${item.title} × ${item.quantity}`).join(", ")}</p></div><div className="account-order-side"><span className="status">{order.status}</span><strong>{money(order.total)}</strong><Link href={`/orders/${order.orderNo}`}>View order ↗</Link></div></article>)}</div> : !error ? <div className="account-empty"><span aria-hidden="true">✳</span><h3>No saved orders yet</h3><p>Find something you love and try the sample checkout.</p><Link className="btn dark" href="/shop">Explore the collection</Link></div> : null}
-    <form className="account-settings-card" onSubmit={claim} style={{ marginTop: 24 }}>
-      <h3>Save a guest order</h3><p className="muted">Have an earlier guest checkout? Use its order number and access token from the confirmation link to add it to this account.</p>
-      <div className="two"><div className="field"><label htmlFor="claim-order-number">Order number</label><input id="claim-order-number" className="input" value={orderNo} onChange={(event) => setOrderNo(event.target.value)} required /></div><div className="field"><label htmlFor="claim-order-token">Access token</label><input id="claim-order-token" className="input" value={accessToken} onChange={(event) => setAccessToken(event.target.value)} required /></div></div>
-      {claimError ? <p className="err" role="alert">{claimError}</p> : null}<button className="btn dark" type="submit" disabled={claiming}>{claiming ? "Saving…" : "Save to account"}</button>
-    </form>
+    {loading ? <div className="account-orders-loading" role="status">Loading your orders…</div> : orders.length ? <div className="account-order-list">{orders.map((order) => <OrderHistoryCard key={order.orderNo} order={order} />)}</div> : !error ? <div className="account-empty"><PackageOpen size={36} strokeWidth={1.4} aria-hidden="true" /><h3>Your first order starts here.</h3><p>Browse the collection and discover something made for you.</p><Link className="btn dark" href="/shop">Explore products</Link></div> : null}
+    <p className="account-orders-demo-note">Demo checkout · No payment is collected.</p>
   </section>;
+}
+
+function OrderHistoryCard({ order }: { order: StoreOrder }) {
+  const itemCount = order.items.reduce((total, item) => total + item.quantity, 0);
+  const visibleItems = order.items.slice(0, 3);
+  const remaining = order.items.length - visibleItems.length;
+  return <article className="account-order">
+    <div className="account-order__head">
+      <div><span className="ey">PLACED {order.date}</span><h3>Order #{order.orderNo}</h3></div>
+      <span className="account-order__status"><span aria-hidden="true" />{order.status}</span>
+    </div>
+    <div className="account-order__body">
+      <div className="account-order__previews" aria-hidden="true">{visibleItems.map((item, index) => <div className="account-order__preview" key={index}>
+        {item.previewUrl ? <img src={item.previewUrl} alt="" loading="lazy" /> : <span>{item.title.trim().slice(0, 1).toUpperCase() || "✳"}</span>}
+      </div>)}{remaining > 0 ? <span className="account-order__more">+{remaining}</span> : null}</div>
+      <div className="account-order__products">
+        {visibleItems.map((item, index) => <p key={index}><strong>{item.title}</strong><span>{item.variant && item.variant !== "Default" ? `${item.variant} · ` : ""}Qty {item.quantity}</span></p>)}
+        {remaining > 0 ? <small>+ {remaining} more {remaining === 1 ? "product" : "products"}</small> : null}
+      </div>
+    </div>
+    <div className="account-order__foot">
+      <div><span>{itemCount} {itemCount === 1 ? "item" : "items"}{order.shippingMethod ? ` · ${order.shippingMethod}` : ""}</span><strong>{money(order.total)}</strong></div>
+      <Link href={`/orders/${encodeURIComponent(order.orderNo)}`}>View order details <ArrowUpRight size={17} aria-hidden="true" /></Link>
+    </div>
+  </article>;
 }
 
 function AccountSettings({ profile, onPasswordChanged }: { profile: CustomerProfile; onPasswordChanged: () => void }) {
