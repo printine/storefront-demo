@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 25) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 26 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -56,7 +56,14 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 25;
+  globalDb.__printineSchemaVersion = 26;
+}
+
+function demoOrderSchemaReady(db: DatabaseSync): boolean {
+  const tracking = db.prepare("SELECT 1 FROM pragma_table_info('demo_order_tracking') WHERE name = 'voided_at'").get();
+  const delivered = db.prepare("SELECT 1 FROM pragma_table_info('demo_orders') WHERE name = 'delivered_at'").get();
+  const event = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'demo_order_fulfillment_events'").get() as { sql: string } | undefined;
+  return Boolean(tracking && delivered && event?.sql.includes("'delivered'"));
 }
 
 function migrateDemoOrderFulfillment(db: DatabaseSync) {
