@@ -268,9 +268,18 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   admin_note TEXT NOT NULL DEFAULT '',
   admin_note_updated_at INTEGER,
   fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled' CHECK (fulfillment_status IN ('unfulfilled', 'in_progress', 'on_hold', 'fulfilled')),
-  fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress'))
+  fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress')),
+  delivered_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS demo_order_tags (
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL COLLATE NOCASE CHECK (length(tag) BETWEEN 1 AND 40),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (order_id, tag)
+);
+CREATE INDEX IF NOT EXISTS demo_order_tags_tag ON demo_order_tags(tag);
 
 -- Manual shop fulfillment is distinct from Printine production submission.
 CREATE TABLE IF NOT EXISTS demo_order_fulfillment_holds (
@@ -288,7 +297,8 @@ CREATE TABLE IF NOT EXISTS demo_order_tracking (
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
   tracking_number TEXT NOT NULL,
   carrier TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  voided_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_order_tracking_order ON demo_order_tracking(order_id, created_at, id);
 
@@ -296,7 +306,7 @@ CREATE TABLE IF NOT EXISTS demo_order_fulfillment_events (
   id TEXT PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
   actor_name TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('in_progress', 'hold_added', 'hold_released', 'fulfilled')),
+  kind TEXT NOT NULL CHECK (kind IN ('unfulfilled', 'in_progress', 'hold_added', 'hold_released', 'fulfilled', 'delivered')),
   title TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL

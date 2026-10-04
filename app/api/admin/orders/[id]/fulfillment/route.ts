@@ -7,7 +7,9 @@ export const runtime = "nodejs";
 
 function parseAction(body: Record<string, unknown> | null): FulfillmentAction | null {
   if (!body) return null;
+  if (body.action === "unfulfilled") return { action: "unfulfilled" };
   if (body.action === "in_progress") return { action: "in_progress" };
+  if (body.action === "delivered") return { action: "delivered" };
   if (body.action === "hold" && typeof body.reason === "string" && typeof body.detail === "string") {
     return { action: "hold", reason: body.reason, detail: body.detail };
   }

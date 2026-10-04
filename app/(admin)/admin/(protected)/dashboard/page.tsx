@@ -15,8 +15,8 @@ export default async function DashboardPage() {
   const unfulfilled = orders.filter((order) => order.fulfillmentStatus === "unfulfilled").length;
   const inProgress = orders.filter((order) => order.fulfillmentStatus === "in_progress").length;
   const onHold = orders.filter((order) => order.fulfillmentStatus === "on_hold").length;
-  const fulfilled = orders.filter((order) => order.fulfillmentStatus === "fulfilled").length;
-  const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled" } as const;
+  const fulfilled = orders.filter((order) => order.fulfillmentStatus === "fulfilled" || order.fulfillmentStatus === "delivered").length;
+  const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" } as const;
   const products = (getDb().prepare("SELECT COUNT(*) AS total FROM store_products").get() as { total: number }).total;
   return <section className="dashboard-page">
     <div className="head"><div><div className="eyebrow">OVERVIEW <span>·</span> DEMO WORKSPACE</div><h1>Dashboard</h1><p className="muted">Saved store orders and catalog activity.</p></div><Link className="btn" href="/admin/orders">View all orders <span aria-hidden="true">↗</span></Link></div>

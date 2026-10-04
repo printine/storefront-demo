@@ -1703,6 +1703,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .orders-page__status--in_progress { color: #315e9b; border-color: #ccddf5; background: #eef5ff; }
 .orders-page__status--on_hold { color: #9a5a1b; border-color: #f2d8b5; background: #fff1dc; }
 .orders-page__status--fulfilled { color: #237455; border-color: #cbe7d9; background: #e9f7ee; }
+.orders-page__status--delivered { color: #215c70; border-color: #bee0e8; background: #eaf8fa; }
 .orders-page__view { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #e2e7e6; border-radius: 8px; color: #6252b6; }
 .orders-page__view:hover { border-color: #cfc5f5; background: #f5f2ff; }
 .orders-page__empty { padding: 54px 20px; text-align: center; }
@@ -1747,6 +1748,41 @@ tbody tr:last-child td { border-bottom: 0; }
 .order-fulfillment--in_progress .order-fulfillment__icon { background: #e9f2ff; color: #315e9b; }
 .order-fulfillment--on_hold .order-fulfillment__icon { background: #ffdfb8; color: #925213; }
 .order-fulfillment--fulfilled .order-fulfillment__icon { background: #e2f4e8; color: #237455; }
+.order-fulfillment--delivered .order-fulfillment__icon { background: #def2f5; color: #215c70; }
+
+.orders-page__select-cell { width: 38px; text-align: center; }
+.orders-page th.orders-page__select-cell, .orders-page td.orders-page__select-cell { padding-left: 16px; padding-right: 0; }
+.orders-page__select-cell input, .orders-page__remove-tags input { width: 16px; height: 16px; margin: 0; accent-color: #5847b7; cursor: pointer; }
+.orders-page__tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.orders-page__tags span { max-width: 140px; overflow: hidden; padding: 3px 7px; border: 1px solid #ddd7f4; border-radius: 5px; background: #f8f6ff; color: #5847a0; font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.orders-page__bulkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 10px 20px; border-bottom: 1px solid #dedaf0; background: #f9f7ff; color: #3c326f; font-size: 12px; }
+.orders-page__bulkbar > strong { margin-right: 5px; }
+.orders-page__bulkbar button, .orders-page__bulk-menu summary { display: inline-flex; align-items: center; gap: 6px; min-height: 33px; padding: 6px 10px; border: 1px solid #ded9ed; border-radius: 7px; background: #fff; color: #4b3d92; font: inherit; font-weight: 700; cursor: pointer; }
+.orders-page__bulkbar button:hover, .orders-page__bulk-menu summary:hover { background: #f1edff; }
+.orders-page__bulkbar-divider { width: 1px; height: 25px; margin: 0 3px; background: #ded9ed; }
+.orders-page__bulk-menu { position: relative; }
+.orders-page__bulk-menu summary { list-style: none; }
+.orders-page__bulk-menu summary::-webkit-details-marker { display: none; }
+.orders-page__bulk-menu > div { position: absolute; z-index: 12; top: calc(100% + 5px); right: 0; display: grid; width: 170px; gap: 2px; padding: 5px; border: 1px solid #ded9ed; border-radius: 9px; background: #fff; box-shadow: 0 14px 30px #2430382b; }
+.orders-page__bulk-menu > div button { width: 100%; justify-content: flex-start; border: 0; }
+.orders-page__bulk-message { margin: 0; padding: 10px 20px; border-bottom: 1px solid #cce7d9; background: #f0faf4; color: #28684d; font-size: 12px; }
+.orders-page__bulk-dialog { position: fixed; inset: 0; width: min(100% - 28px, 520px); max-height: min(90dvh, 700px); margin: auto; padding: 0; border: 1px solid #dce3e1; border-radius: 15px; color: #29383d; box-shadow: 0 24px 75px #17232a44; }
+.orders-page__bulk-dialog::backdrop { background: #17232a77; }
+.orders-page__bulk-dialog form { display: flex; flex-direction: column; max-height: min(90dvh, 700px); }
+.orders-page__bulk-dialog-head, .orders-page__bulk-dialog-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; }
+.orders-page__bulk-dialog-head { border-bottom: 1px solid #e7ecea; }
+.orders-page__bulk-dialog-head h2 { margin: 0; font-size: 19px; }
+.orders-page__bulk-dialog-head p { margin: 5px 0 0; color: #718087; font-size: 12px; }
+.orders-page__bulk-dialog-head > button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; color: #6a7980; cursor: pointer; }
+.orders-page__bulk-dialog-body { display: grid; gap: 16px; overflow-y: auto; padding: 20px 22px; }
+.orders-page__bulk-dialog-body > p { margin: 0; color: #5d6b72; font-size: 13px; line-height: 1.5; }
+.orders-page__bulk-dialog-body > label { display: grid; gap: 7px; color: #3e4d54; font-size: 12px; font-weight: 700; }
+.orders-page__bulk-dialog-body textarea, .orders-page__bulk-dialog-body select { width: 100%; min-height: 40px; padding: 10px; border: 1px solid #d8e0de; border-radius: 8px; background: #fff; color: #26363d; font: inherit; font-weight: 400; }
+.orders-page__bulk-dialog-body textarea { resize: vertical; }
+.orders-page__bulk-dialog-body small { color: #78868c; font-size: 11px; font-weight: 400; line-height: 1.45; }
+.orders-page__remove-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.orders-page__remove-tags label { display: inline-flex; align-items: center; gap: 7px; padding: 8px 10px; border: 1px solid #e2e5e3; border-radius: 8px; cursor: pointer; }
+.orders-page__bulk-dialog-foot { justify-content: flex-end; border-top: 1px solid #e7ecea; background: #fafbfa; }
 .order-fulfillment__actions { gap: 8px; }
 .order-fulfillment__actions .btn { min-height: 36px; padding: 8px 12px; font-size: 12px; font-weight: 700; }
 .order-fulfillment__menu { position: relative; }

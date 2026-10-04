@@ -2,16 +2,18 @@ import { randomUUID } from "node:crypto";
 import { HOLD_REASONS } from "../order-fulfillment-options";
 import { getDb } from "./db";
 
-export type FulfillmentStatus = "unfulfilled" | "in_progress" | "on_hold" | "fulfilled";
+export type FulfillmentStatus = "unfulfilled" | "in_progress" | "on_hold" | "fulfilled" | "delivered";
 export type TrackingEntry = { id: string; number: string; carrier: string };
 export type FulfillmentHold = { id: string; reason: string; detail: string; createdAt: number };
 export type OrderFulfillment = { status: FulfillmentStatus; holds: FulfillmentHold[]; tracking: TrackingEntry[] };
-export type FulfillmentEvent = { id: string; actorName: string; kind: "in_progress" | "hold_added" | "hold_released" | "fulfilled"; title: string; detail: string; createdAt: number };
+export type FulfillmentEvent = { id: string; actorName: string; kind: "unfulfilled" | "in_progress" | "hold_added" | "hold_released" | "fulfilled" | "delivered"; title: string; detail: string; createdAt: number };
 export type FulfillmentAction =
+  | { action: "unfulfilled" }
   | { action: "in_progress" }
   | { action: "hold"; reason: string; detail: string }
   | { action: "release"; holdIds: string[] }
-  | { action: "fulfill"; tracking: { number: string; carrier: string }[] };
+  | { action: "fulfill"; tracking: { number: string; carrier: string }[] }
+  | { action: "delivered" };
 
 export class FulfillmentError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -19,14 +21,14 @@ export class FulfillmentError extends Error {
 
 export function getOrderFulfillment(orderId: string): OrderFulfillment | null {
   const db = getDb();
-  const order = db.prepare("SELECT fulfillment_status FROM demo_orders WHERE id = ?").get(orderId) as { fulfillment_status: FulfillmentStatus } | undefined;
+  const order = db.prepare("SELECT fulfillment_status, delivered_at FROM demo_orders WHERE id = ?").get(orderId) as { fulfillment_status: FulfillmentStatus; delivered_at: number | null } | undefined;
   if (!order) return null;
   const holds = db.prepare("SELECT id, reason, detail, created_at FROM demo_order_fulfillment_holds WHERE order_id = ? AND released_at IS NULL ORDER BY created_at, id")
     .all(orderId) as { id: string; reason: string; detail: string; created_at: number }[];
-  const tracking = db.prepare("SELECT id, tracking_number, carrier FROM demo_order_tracking WHERE order_id = ? ORDER BY created_at, id")
+  const tracking = db.prepare("SELECT id, tracking_number, carrier FROM demo_order_tracking WHERE order_id = ? AND voided_at IS NULL ORDER BY created_at, id")
     .all(orderId) as { id: string; tracking_number: string; carrier: string }[];
   return {
-    status: order.fulfillment_status,
+    status: order.delivered_at ? "delivered" : order.fulfillment_status,
     holds: holds.map((row) => ({ id: row.id, reason: row.reason, detail: row.detail, createdAt: row.created_at })),
     tracking: tracking.map((row) => ({ id: row.id, number: row.tracking_number, carrier: row.carrier })),
   };
@@ -42,13 +44,19 @@ export function changeOrderFulfillment(orderId: string, actorName: string, input
   const db = getDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const order = db.prepare("SELECT fulfillment_status, fulfillment_resume_status FROM demo_orders WHERE id = ?")
-      .get(orderId) as { fulfillment_status: FulfillmentStatus; fulfillment_resume_status: "unfulfilled" | "in_progress" | null } | undefined;
+    const order = db.prepare("SELECT fulfillment_status, fulfillment_resume_status, delivered_at FROM demo_orders WHERE id = ?")
+      .get(orderId) as { fulfillment_status: FulfillmentStatus; fulfillment_resume_status: "unfulfilled" | "in_progress" | null; delivered_at: number | null } | undefined;
     if (!order) throw new FulfillmentError("Order not found.", 404);
     const event = db.prepare("INSERT INTO demo_order_fulfillment_events (id, order_id, actor_name, kind, title, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, unixepoch('now'))");
     const record = (kind: FulfillmentEvent["kind"], title: string, detail: string) => event.run(`fve_${randomUUID()}`, orderId, actorName, kind, title, detail);
 
-    if (input.action === "in_progress") {
+    if (input.action === "unfulfilled") {
+      if (order.fulfillment_status === "on_hold") throw new FulfillmentError("Release all holds before marking this order unfulfilled.", 409);
+      if (order.fulfillment_status === "unfulfilled") throw new FulfillmentError("This order is already unfulfilled.", 409);
+      db.prepare("UPDATE demo_orders SET fulfillment_status = 'unfulfilled', fulfillment_resume_status = NULL, delivered_at = NULL WHERE id = ?").run(orderId);
+      db.prepare("UPDATE demo_order_tracking SET voided_at = unixepoch('now') WHERE order_id = ? AND voided_at IS NULL").run(orderId);
+      record("unfulfilled", "Marked as unfulfilled", "Manual fulfillment was reset. Previous tracking remains in order history.");
+    } else if (input.action === "in_progress") {
       if (order.fulfillment_status !== "unfulfilled") throw new FulfillmentError("Only an unfulfilled order can be marked in progress.", 409);
       db.prepare("UPDATE demo_orders SET fulfillment_status = 'in_progress' WHERE id = ?").run(orderId);
       record("in_progress", "Marked as in progress", "Store staff started manual fulfillment for this order.");
@@ -78,6 +86,10 @@ export function changeOrderFulfillment(orderId: string, actorName: string, input
       const remaining = (db.prepare("SELECT COUNT(*) AS count FROM demo_order_fulfillment_holds WHERE order_id = ? AND released_at IS NULL").get(orderId) as { count: number }).count;
       if (!remaining) db.prepare("UPDATE demo_orders SET fulfillment_status = ?, fulfillment_resume_status = NULL WHERE id = ?")
         .run(order.fulfillment_resume_status ?? "unfulfilled", orderId);
+    } else if (input.action === "delivered") {
+      if (order.fulfillment_status !== "fulfilled" || order.delivered_at) throw new FulfillmentError("Only a fulfilled order can be marked delivered.", 409);
+      db.prepare("UPDATE demo_orders SET delivered_at = unixepoch('now') WHERE id = ?").run(orderId);
+      record("delivered", "Marked as delivered", "Store staff recorded delivery for this order.");
     } else {
       if (order.fulfillment_status === "on_hold") throw new FulfillmentError("Release all holds before marking this order fulfilled.", 409);
       if (order.fulfillment_status === "fulfilled") throw new FulfillmentError("This order is already fulfilled.", 409);

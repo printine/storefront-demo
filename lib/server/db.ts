@@ -12,7 +12,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 24) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 25) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -56,13 +56,34 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 24;
+  globalDb.__printineSchemaVersion = 25;
 }
 
 function migrateDemoOrderFulfillment(db: DatabaseSync) {
   const columns = new Set((db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[]).map((column) => column.name));
   if (!columns.has("fulfillment_status")) db.exec("ALTER TABLE demo_orders ADD COLUMN fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled'");
   if (!columns.has("fulfillment_resume_status")) db.exec("ALTER TABLE demo_orders ADD COLUMN fulfillment_resume_status TEXT");
+  if (!columns.has("delivered_at")) db.exec("ALTER TABLE demo_orders ADD COLUMN delivered_at INTEGER");
+  const trackingColumns = new Set((db.prepare("PRAGMA table_info(demo_order_tracking)").all() as { name: string }[]).map((column) => column.name));
+  if (!trackingColumns.has("voided_at")) db.exec("ALTER TABLE demo_order_tracking ADD COLUMN voided_at INTEGER");
+  const eventSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'demo_order_fulfillment_events'").get() as { sql: string }).sql;
+  if (!eventSql.includes("'delivered'")) {
+    db.exec(`BEGIN;
+      CREATE TABLE demo_order_fulfillment_events_v2 (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+        actor_name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('unfulfilled', 'in_progress', 'hold_added', 'hold_released', 'fulfilled', 'delivered')),
+        title TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO demo_order_fulfillment_events_v2 SELECT id, order_id, actor_name, kind, title, detail, created_at FROM demo_order_fulfillment_events;
+      DROP TABLE demo_order_fulfillment_events;
+      ALTER TABLE demo_order_fulfillment_events_v2 RENAME TO demo_order_fulfillment_events;
+      CREATE INDEX demo_order_fulfillment_events_order ON demo_order_fulfillment_events(order_id, created_at DESC, id DESC);
+    COMMIT;`);
+  }
 }
 
 function migrateDemoOrderAdminNote(db: DatabaseSync) {
