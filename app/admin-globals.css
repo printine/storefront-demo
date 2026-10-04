@@ -895,7 +895,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .order-thumbnail--placeholder { color: #9a8c80; font-size: 27px; }
 .order-item__info { display: grid; min-width: 0; gap: 7px; }
 .order-item__info strong { color: #233138; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.order-item__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
 .order-item__variant { color: #718088; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.order-item__mode { display: inline-flex; align-items: center; min-height: 21px; padding: 2px 7px; border: 1px solid #ded7f7; border-radius: 5px; background: #f4f0ff; color: #5946aa; font-size: 10px; font-weight: 750; line-height: 1.2; white-space: nowrap; }
 .order-item__unit { color: #64747b; font-size: 12px; }
 .order-item__total { align-self: start; padding-top: 4px; color: #263238; font-size: 14px; white-space: nowrap; }
 .order-image-dialog { width: min(860px, calc(100vw - 36px)); max-height: calc(100dvh - 36px); margin: auto; padding: 0; overflow: hidden; border: 0; border-radius: 16px; background: #fff; box-shadow: 0 30px 90px #0d182f66; }
