@@ -118,6 +118,20 @@ CREATE TABLE IF NOT EXISTS customization_previews (
 );
 CREATE INDEX IF NOT EXISTS customization_previews_owner ON customization_previews(owner_kind, owner_id, draft_id, revision);
 
+-- Additional angles of the same saved design. The original primary preview
+-- remains immutable for carts and historical order snapshots.
+CREATE TABLE IF NOT EXISTS customization_preview_views (
+  draft_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  view_id TEXT NOT NULL,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (draft_id, revision, view_id)
+);
+
 CREATE TABLE IF NOT EXISTS customization_images (
   id TEXT PRIMARY KEY,
   owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
@@ -154,13 +168,54 @@ CREATE TABLE IF NOT EXISTS catalog_meta (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS store_pages (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  content_html TEXT NOT NULL DEFAULT '',
+  content_text TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'hidden' CHECK (visibility IN ('visible', 'hidden')),
+  publish_at INTEGER,
+  seo_title TEXT NOT NULL DEFAULT '',
+  seo_description TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS store_menus (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  handle TEXT NOT NULL UNIQUE,
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  placement TEXT UNIQUE CHECK (placement IN ('main', 'footer', 'account')),
+  items_json TEXT NOT NULL DEFAULT '[]',
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS catalog_images (
   id TEXT PRIMARY KEY,
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
   file_name TEXT,
+  alt_text TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER,
   retained INTEGER NOT NULL DEFAULT 0 CHECK (retained IN (0, 1)),
   bytes BLOB NOT NULL,
   created_at INTEGER NOT NULL
+);
+
+-- Public merchant downloads and videos; customer artwork is stored separately.
+CREATE TABLE IF NOT EXISTS content_files (
+  id TEXT PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('video', 'file')),
+  bytes BLOB NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS catalog_categories (
@@ -273,6 +328,32 @@ CREATE TABLE IF NOT EXISTS demo_orders (
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
 
+-- A checkout remains one commercial order. Each fulfillment order owns an
+-- immutable allocation of purchased item indices and quantities.
+CREATE TABLE IF NOT EXISTS demo_fulfillment_orders (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  routing_key TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('store', 'printine')),
+  app_id TEXT,
+  environment TEXT,
+  external_order_id TEXT,
+  fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled' CHECK (fulfillment_status IN ('unfulfilled', 'in_progress', 'on_hold', 'fulfilled')),
+  fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress')),
+  delivered_at INTEGER,
+  review_required INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE(order_id, routing_key),
+  UNIQUE(app_id, environment, external_order_id)
+);
+CREATE INDEX IF NOT EXISTS demo_fulfillment_orders_parent ON demo_fulfillment_orders(order_id, created_at, id);
+CREATE TABLE IF NOT EXISTS demo_fulfillment_order_lines (
+  fulfillment_order_id TEXT NOT NULL REFERENCES demo_fulfillment_orders(id) ON DELETE CASCADE,
+  item_index INTEGER NOT NULL CHECK (item_index >= 0),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  PRIMARY KEY (fulfillment_order_id, item_index)
+);
+
 CREATE TABLE IF NOT EXISTS demo_order_tags (
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
   tag TEXT NOT NULL COLLATE NOCASE CHECK (length(tag) BETWEEN 1 AND 40),
@@ -285,6 +366,7 @@ CREATE INDEX IF NOT EXISTS demo_order_tags_tag ON demo_order_tags(tag);
 CREATE TABLE IF NOT EXISTS demo_order_fulfillment_holds (
   id TEXT PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id),
   reason TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
@@ -295,6 +377,7 @@ CREATE INDEX IF NOT EXISTS demo_order_fulfillment_holds_active ON demo_order_ful
 CREATE TABLE IF NOT EXISTS demo_order_tracking (
   id TEXT PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id),
   tracking_number TEXT NOT NULL,
   carrier TEXT NOT NULL,
   created_at INTEGER NOT NULL,
@@ -305,6 +388,7 @@ CREATE INDEX IF NOT EXISTS demo_order_tracking_order ON demo_order_tracking(orde
 CREATE TABLE IF NOT EXISTS demo_order_fulfillment_events (
   id TEXT PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
+  fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id),
   actor_name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('unfulfilled', 'in_progress', 'hold_added', 'hold_released', 'fulfilled', 'delivered')),
   title TEXT NOT NULL,
@@ -332,6 +416,22 @@ CREATE TABLE IF NOT EXISTS demo_order_item_previews (
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
   bytes BLOB NOT NULL,
   PRIMARY KEY (order_id, item_index)
+);
+
+-- Original customer files survive guest-image retention and later draft edits.
+CREATE TABLE IF NOT EXISTS demo_order_item_artwork_manifests (
+  order_id TEXT NOT NULL REFERENCES demo_orders(id),
+  item_index INTEGER NOT NULL,
+  manifest_json TEXT NOT NULL,
+  PRIMARY KEY(order_id,item_index)
+);
+CREATE TABLE IF NOT EXISTS demo_order_item_artworks (
+  order_id TEXT NOT NULL REFERENCES demo_orders(id),
+  item_index INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  PRIMARY KEY(order_id,item_index,sha256)
 );
 
 CREATE TABLE IF NOT EXISTS printine_connection (
@@ -399,6 +499,11 @@ CREATE TRIGGER IF NOT EXISTS store_products_source_kind_immutable
   WHEN OLD.source_kind <> NEW.source_kind
   BEGIN SELECT RAISE(ABORT, 'Product source kind cannot change'); END;
 
+CREATE TABLE IF NOT EXISTS store_product_media_preferences (
+  product_id TEXT PRIMARY KEY REFERENCES store_products(id) ON DELETE CASCADE,
+  settings_json TEXT NOT NULL DEFAULT '{"order":[],"hidden":[]}'
+);
+
 CREATE TABLE IF NOT EXISTS store_product_images (
   product_id TEXT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
   image_id TEXT NOT NULL REFERENCES catalog_images(id) ON DELETE CASCADE,
@@ -423,7 +528,37 @@ CREATE TABLE IF NOT EXISTS store_product_variants (
 );
 CREATE INDEX IF NOT EXISTS store_product_variants_product ON store_product_variants(product_id, sort_order);
 
-CREATE TABLE IF NOT EXISTS store_product_media_preferences (
-  product_id TEXT PRIMARY KEY REFERENCES store_products(id) ON DELETE CASCADE,
-  settings_json TEXT NOT NULL DEFAULT '{"order":[],"hidden":[]}'
+CREATE TABLE IF NOT EXISTS printine_order_requests (
+ id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES demo_orders(id), fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id),
+ external_order_id TEXT, app_id TEXT NOT NULL, environment TEXT NOT NULL,
+ idempotency_key TEXT NOT NULL, payload_json TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+ printine_order_id TEXT, remote_status TEXT, remote_version INTEGER NOT NULL DEFAULT 0, receipt_json TEXT,
+ last_error TEXT, artwork_archived_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(order_id,app_id,environment), UNIQUE(printine_order_id)
 );
+CREATE TABLE IF NOT EXISTS printine_webhook_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), app_id TEXT NOT NULL, environment TEXT NOT NULL,
+ secret_encrypted TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS printine_change_intents (
+ id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
+ request_key TEXT NOT NULL, endpoint TEXT NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
+ response_json TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(request_id,request_key)
+);
+CREATE TABLE IF NOT EXISTS printine_received_events (
+ event_id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
+ order_version INTEGER NOT NULL, payload_hash TEXT NOT NULL, payload_json TEXT NOT NULL,
+ applied INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+);
+
+-- Receiver delivery history; keep independently from deduplication records and order events.
+CREATE TABLE IF NOT EXISTS printine_webhook_logs (
+ id TEXT PRIMARY KEY, received_at INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+ http_status INTEGER NOT NULL, outcome TEXT NOT NULL, signature TEXT NOT NULL,
+ code TEXT NOT NULL, message TEXT NOT NULL, app_id TEXT, environment TEXT,
+ event_id TEXT, event_type TEXT, is_test INTEGER NOT NULL DEFAULT 0,
+ order_id TEXT, external_order_id TEXT, printine_order_id TEXT, order_version INTEGER
+);
+CREATE INDEX IF NOT EXISTS printine_webhook_logs_received ON printine_webhook_logs(received_at DESC);
+CREATE INDEX IF NOT EXISTS printine_webhook_logs_app_test ON printine_webhook_logs(app_id,environment,is_test,received_at DESC);

@@ -12,7 +12,7 @@ export type ProductMode = "full_custom" | "easy_customize" | "ready_to_buy" | "s
 export type ProductStatus = "draft" | "published";
 export type ProductOption = { name: string; values: { value: string; colorHex?: string }[] };
 export type StoreVariant = { id: string; sourceVariantId: string | null; title: string; optionValues: Record<string, string>; sku: string; priceCents: number | null; compareAtCents: number | null; status: "active" | "draft"; sortOrder: number };
-export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; sourceKind: ProductSourceKind; customizationMode: ProductMode; sourceId: string | null; sourceVersion: number | null; sourceModelId: string | null; sourceAppId: string | null; sourceEnvironment: string | null; title: string; description: string; descriptionHtml: string | null; imageId: string | null; imageUrl: string | null; imageIds: string[]; imageUrls: string[]; sourceImageHidden: boolean; seoTitle: string; seoDescription: string; tags: string[]; productAttributes: ModelDisplayAttribute[] | null; options: ProductOption[]; modelPresentation: ModelPresentation | null; slug: string; status: ProductStatus; currency: "USD"; createdAt: number; updatedAt: number; variants: StoreVariant[]; categoryIds: string[]; collectionIds: string[] };
+export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; sourceKind: ProductSourceKind; customizationMode: ProductMode; sourceId: string | null; sourceVersion: number | null; sourceModelId: string | null; sourceAppId: string | null; sourceEnvironment: string | null; title: string; description: string; descriptionHtml: string | null; imageId: string | null; imageUrl: string | null; imageIds: string[]; imageUrls: string[]; imageAltTexts?: string[]; sourceImageHidden: boolean; seoTitle: string; seoDescription: string; tags: string[]; productAttributes: ModelDisplayAttribute[] | null; options: ProductOption[]; modelPresentation: ModelPresentation | null; slug: string; status: ProductStatus; currency: "USD"; createdAt: number; updatedAt: number; variants: StoreVariant[]; categoryIds: string[]; collectionIds: string[] };
 
 type ProductRow = { id: string; source_kind: ProductSourceKind; customization_mode: ProductMode; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; title: string; description: string; description_html: string | null; image_id: string | null; source_image_hidden: number; seo_title: string; seo_description: string; tags_json: string; product_attributes_json: string | null; options_json: string; model_presentation_json: string | null; slug: string; status: ProductStatus; currency: "USD"; created_at: number; updated_at: number };
 type VariantRow = { id: string; product_id: string; source_variant_id: string | null; title: string; option_values_json: string; sku: string; price_cents: number | null; compare_at_cents: number | null; status: "active" | "draft"; sort_order: number };
@@ -35,23 +35,26 @@ function transaction<T>(db: DatabaseSync, work: () => T): T {
 function hydrate(rows: ProductRow[], db = getDb()): StoreProduct[] {
   if (!rows.length) return [];
   const variants = db.prepare("SELECT * FROM store_product_variants ORDER BY sort_order, id").all() as VariantRow[];
-  const images = db.prepare("SELECT product_id, image_id FROM store_product_images ORDER BY sort_order").all() as { product_id: string; image_id: string }[];
+  const images = db.prepare("SELECT p.product_id, p.image_id, i.alt_text FROM store_product_images p JOIN catalog_images i ON i.id = p.image_id ORDER BY p.sort_order").all() as { product_id: string; image_id: string; alt_text: string }[];
   const categories = db.prepare("SELECT category_id, product_id FROM catalog_category_products").all() as { category_id: string; product_id: string }[];
   const collections = db.prepare("SELECT collection_id, product_id FROM catalog_collection_products").all() as { collection_id: string; product_id: string }[];
   const variantMap = new Map<string, StoreVariant[]>();
   const mediaRows = db.prepare("SELECT product_id,settings_json FROM store_product_media_preferences").all() as { product_id: string; settings_json: string }[];
   const mediaMap = new Map(mediaRows.map((row) => [row.product_id, parseMediaPreferences(JSON.parse(row.settings_json))]));
   const imageMap = new Map<string, string[]>();
+  const altMap = new Map<string, string[]>();
   const categoryMap = new Map<string, string[]>();
   const collectionMap = new Map<string, string[]>();
   for (const variant of variants) variantMap.set(variant.product_id, [...(variantMap.get(variant.product_id) ?? []), { id: variant.id, sourceVariantId: variant.source_variant_id, title: variant.title, optionValues: JSON.parse(variant.option_values_json) as Record<string, string>, sku: variant.sku, priceCents: variant.price_cents, compareAtCents: variant.compare_at_cents, status: variant.status, sortOrder: variant.sort_order }]);
   for (const item of images) imageMap.set(item.product_id, [...(imageMap.get(item.product_id) ?? []), item.image_id]);
+  for (const item of images) altMap.set(item.product_id, [...(altMap.get(item.product_id) ?? []), item.alt_text]);
   for (const item of categories) categoryMap.set(item.product_id, [...(categoryMap.get(item.product_id) ?? []), item.category_id]);
   for (const item of collections) collectionMap.set(item.product_id, [...(collectionMap.get(item.product_id) ?? []), item.collection_id]);
   return rows.map((row) => ({
     id: row.id, sourceKind: row.source_kind, customizationMode: row.customization_mode, sourceId: row.source_id, sourceVersion: row.source_version, sourceModelId: row.source_model_id, sourceAppId: row.source_app_id, sourceEnvironment: row.source_environment,
     title: row.title, description: row.description, descriptionHtml: row.description_html, imageId: row.image_id, imageUrl: imageUrl(row.image_id), imageIds: imageMap.get(row.id) ?? [], imageUrls: (imageMap.get(row.id) ?? []).map((id) => imageUrl(id)!), sourceImageHidden: row.source_image_hidden === 1, seoTitle: row.seo_title, seoDescription: row.seo_description, tags: JSON.parse(row.tags_json) as string[], productAttributes: row.product_attributes_json ? JSON.parse(row.product_attributes_json) as ModelDisplayAttribute[] : null, options: JSON.parse(row.options_json) as ProductOption[], modelPresentation: row.model_presentation_json ? JSON.parse(row.model_presentation_json) as ModelPresentation : null, slug: row.slug, status: row.status, currency: row.currency, createdAt: row.created_at, updatedAt: row.updated_at,
     variants: variantMap.get(row.id) ?? [],
+    imageAltTexts: altMap.get(row.id) ?? [],
     mediaPreferences: mediaMap.get(row.id) ?? { order: [], hidden: [] },
     categoryIds: categoryMap.get(row.id) ?? [],
     collectionIds: collectionMap.get(row.id) ?? [],
@@ -79,6 +82,22 @@ async function remoteModel(id: string): Promise<RemoteModel> {
   if (item.id !== id || !item.name || !Number.isInteger(item.publishedVersion) || !Array.isArray(item.variants)) throw new ProductError("Printine returned incomplete Model details.", 502);
   if (item.variants.some((variant) => !variant.id || !validId(variant.id)) || new Set(item.variants.map((variant) => variant.id)).size !== item.variants.length) throw new ProductError("Printine returned invalid Model variants.", 502);
   return item;
+}
+
+export function assertModelSourceMatches(product: StoreProduct, remote: Pick<RemoteModel, "id" | "publishedVersion" | "variants">) {
+  if (remote.id !== product.sourceId || remote.publishedVersion !== product.sourceVersion) {
+    throw new ProductError("Model version changed. Replace or reimport the model before publishing.", 409);
+  }
+  const remoteVariants = remote.variants;
+  if (!Array.isArray(remoteVariants)) throw new ProductError("Printine returned incomplete Model variants.", 502);
+  const optionsKey = (options: Record<string, string>) => JSON.stringify(Object.entries(options).sort(([a], [b]) => a.localeCompare(b)));
+  const matches = remoteVariants.length === 0
+    ? product.variants.length === 1 && product.variants[0].sourceVariantId === null && optionsKey(product.variants[0].optionValues) === "[]"
+    : product.variants.length === remoteVariants.length && new Set(product.variants.map((variant) => variant.sourceVariantId)).size === product.variants.length && product.variants.every((variant) => {
+      const source = remoteVariants.find((item) => item.id === variant.sourceVariantId);
+      return source && optionsKey(source.optionValues ?? {}) === optionsKey(variant.optionValues);
+    });
+  if (!matches) throw new ProductError("Model variants changed. Replace or reimport the model before publishing.", 409);
 }
 
 async function remoteDesign(id: string): Promise<RemoteDesign> {
@@ -336,7 +355,7 @@ function parseProductAttributes(value: unknown): ModelDisplayAttribute[] {
 export async function saveProduct(productId: string, input: Record<string, unknown>) {
   const product = getProduct(productId);
   if (!product) throw new ProductError("Product not found.", 404);
-  if (["sourceKind", "customizationMode", "sourceId", "sourceVersion", "sourceModelId"].some((field) => field in input)) throw new ProductError("Product source and mode cannot be changed here.", 409);
+  if (["sourceKind", "customizationMode", "sourceId", "sourceVersion", "sourceModelId", "sourceAppId", "sourceEnvironment"].some((field) => field in input)) throw new ProductError("Product source and mode cannot be changed here.", 409);
   const title = input.title === undefined ? product.title : String(input.title).trim();
   const description = input.description === undefined ? product.description : String(input.description).trim();
   const descriptionHtml = input.descriptionHtml === undefined ? input.description === undefined ? product.descriptionHtml : null : input.descriptionHtml === null ? null : typeof input.descriptionHtml === "string" ? sanitizeProductDescriptionHtml(input.descriptionHtml) : null;
@@ -380,22 +399,42 @@ export async function saveProduct(productId: string, input: Record<string, unkno
   if (descriptionImages.length > 20 || descriptionImages.some((id) => !imageExists(db, id))) throw new ProductError("Description image not found or too many description images.", 409);
   if (db.prepare("SELECT 1 FROM store_products WHERE slug = ? AND id <> ?").get(slug, product.id)) throw new ProductError("That slug is already used.", 409);
   if (categoryIds.some((id) => !db.prepare("SELECT 1 FROM catalog_categories WHERE id = ?").get(id)) || collectionIds.some((id) => !db.prepare("SELECT 1 FROM catalog_collections WHERE id = ?").get(id))) throw new ProductError("A category or collection no longer exists.", 409);
+  let publishConnection: ReturnType<typeof currentConnection> | null = null;
   if (status === "published") {
     if (!variants.some((variant) => variant.status === "active") || variants.some((variant) => variant.status === "active" && variant.priceCents === null)) throw new ProductError("Set a price for every active SKU before publishing.", 409);
     if (product.sourceKind !== "manual") {
       const connection = currentConnection();
-      if (connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine App before publishing.", 409);
+      if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
       if (product.sourceKind === "model") {
         const remote = await remoteModel(product.sourceId!);
-        if (remote.publishedVersion !== product.sourceVersion) throw new ProductError("Model version changed. Replace or reimport the model before publishing.", 409);
+        assertModelSourceMatches(product, remote);
       } else {
+        if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
         const remote = await remoteDesign(product.sourceId!);
         if (remote.revision !== product.sourceVersion || remote.mode !== product.customizationMode) throw new ProductError("Design work changed. Review the approved revision before publishing.", 409);
       }
+      publishConnection = connection;
     }
   }
   try {
     transaction(db, () => {
+      if (publishConnection) {
+        const current = currentConnection();
+        const stored = getProduct(product.id);
+        if (current.appId !== publishConnection.appId || current.environment !== publishConnection.environment || !stored ||
+          stored.sourceId !== product.sourceId || stored.sourceVersion !== product.sourceVersion || stored.sourceAppId !== product.sourceAppId || stored.sourceEnvironment !== product.sourceEnvironment ||
+          JSON.stringify(stored.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues])) !== JSON.stringify(product.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues]))) {
+          throw new ProductError("The Printine connection or product source changed while saving. Reload the product and try again.", 409);
+        }
+        if (product.sourceKind === "model" && product.sourceAppId !== publishConnection.appId) {
+          if (db.prepare("SELECT 1 FROM store_products WHERE source_kind = 'model' AND source_id = ? AND source_app_id = ? AND source_environment = ? AND id <> ?")
+            .get(product.sourceId, publishConnection.appId, publishConnection.environment, product.id)) {
+            throw new ProductError("This Model is already imported for the current Printine App. Edit that product instead.", 409);
+          }
+          // Public models can be reconnected after verifying the pinned source. Private drafts and frozen orders retain their original App.
+          db.prepare("UPDATE store_products SET source_app_id = ? WHERE id = ?").run(publishConnection.appId, product.id);
+        }
+      }
       db.prepare("UPDATE store_products SET title = ?, description = ?, description_html = ?, slug = ?, seo_title = ?, seo_description = ?, tags_json = ?, product_attributes_json = ?, options_json = ?, model_presentation_json = ?, image_id = ?, source_image_hidden = ?, status = ?, updated_at = ? WHERE id = ?")
         .run(title, description, descriptionHtml, slug, seoTitle, seoDescription, JSON.stringify(tags), productAttributes ? JSON.stringify(productAttributes) : null, JSON.stringify(options), modelPresentation ? JSON.stringify(modelPresentation) : null, imageIds[0] ?? null, sourceImageHidden ? 1 : 0, status, now(), product.id);
       db.prepare("DELETE FROM store_product_images WHERE product_id = ?").run(product.id);

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { imageMime } from "./catalog-image";
-import type { CustomizationContext } from "./customization";
+import { customizationContext, customizationPreviewViews, type CustomizationContext } from "./customization";
 import type { CustomizationOwner } from "./customization-drafts";
 import { getDb } from "./db";
 
@@ -19,6 +19,14 @@ type PreviewRow = {
 
 const previewUrl = (draftId: string, revision: number) =>
   `/api/store/customizations/${encodeURIComponent(draftId)}/preview?revision=${revision}`;
+
+export function previewForDraftView(owner: CustomizationOwner, draftId: string, revision: number, viewId: string) {
+  if (!Number.isSafeInteger(revision) || revision < 2) return null;
+  const row = getDb().prepare(`SELECT bytes, mime_type FROM customization_preview_views
+    WHERE draft_id=? AND revision=? AND view_id=? AND owner_kind=? AND owner_id=?`)
+    .get(draftId, revision, viewId, owner.kind, owner.id) as Pick<PreviewRow, "bytes" | "mime_type"> | undefined;
+  return row ? { previewUrl: `${previewUrl(draftId, revision)}&viewId=${encodeURIComponent(viewId)}`, bytes: row.bytes, mimeType: row.mime_type } : null;
+}
 
 export function previewBytesForDraftRevision(draftId: string, revision: number): { bytes: Uint8Array; mimeType: string } | null {
   if (!Number.isSafeInteger(revision) || revision < 2) return null;
@@ -39,7 +47,7 @@ export class CustomizationPreviewError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-export function saveCustomizationPreview(owner: CustomizationOwner, draftId: string, revision: number, bytes: Uint8Array, declaredMime: string) {
+function validatedMime(revision: number, bytes: Uint8Array, declaredMime: string) {
   if (!Number.isSafeInteger(revision) || revision < 2 || bytes.byteLength < 32 || bytes.byteLength > MAX_CUSTOMIZATION_PREVIEW_BYTES) {
     throw new CustomizationPreviewError("Invalid design preview.");
   }
@@ -47,6 +55,11 @@ export function saveCustomizationPreview(owner: CustomizationOwner, draftId: str
   if (!mimeType || !["image/png", "image/webp"].includes(mimeType) || mimeType !== declaredMime) {
     throw new CustomizationPreviewError("Upload a PNG or WebP design preview.");
   }
+  return mimeType;
+}
+
+export function saveCustomizationPreview(owner: CustomizationOwner, draftId: string, revision: number, bytes: Uint8Array, declaredMime: string) {
+  const mimeType = validatedMime(revision, bytes, declaredMime);
   const db = getDb();
   const draft = db.prepare(`SELECT id, product_id, variant_id, revision FROM customization_drafts
     WHERE id=? AND owner_kind=? AND owner_id=?`)
@@ -64,6 +77,43 @@ export function saveCustomizationPreview(owner: CustomizationOwner, draftId: str
     timingSafeEqual(Buffer.from(existing.bytes), Buffer.from(bytes));
   if (!matches) throw new CustomizationPreviewError("A preview is already saved for this design revision.", 409);
   return { previewUrl: existing.previewUrl };
+}
+
+export async function saveCustomizationPreviewView(owner: CustomizationOwner, draftId: string, revision: number, viewId: string, bytes: Uint8Array, declaredMime: string) {
+  const mimeType = validatedMime(revision, bytes, declaredMime);
+  const db = getDb();
+  const draft = db.prepare(`SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?`)
+    .get(draftId, owner.kind, owner.id) as { product_id: string; variant_id: string; model_id: string; model_version: number;
+      app_id: string; environment: string; placement_ids_json: string; design_reference_json: string; revision: number } | undefined;
+  if (!draft) throw new CustomizationPreviewError("Design draft not found.", 404);
+  if (draft.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
+  const context = await customizationContext(draft.product_id, draft.variant_id, true);
+  const reference = JSON.parse(draft.design_reference_json) as { sourceVariantId?: string; design_data?: Record<string, unknown> };
+  if (!context || context.manifest.id !== draft.model_id || context.manifest.version !== draft.model_version ||
+    context.product.sourceAppId !== draft.app_id || context.product.sourceEnvironment !== draft.environment ||
+    JSON.stringify(context.manifest.placements.map(item => item.id)) !== draft.placement_ids_json ||
+    reference.sourceVariantId !== (context.variant.sourceVariantId || "") || !reference.design_data || !Object.keys(reference.design_data).length)
+    throw new CustomizationPreviewError("This saved design's Model version or specification is unavailable.", 409);
+  const views = customizationPreviewViews(context);
+  if (!views.some(view => view.viewId === viewId)) throw new CustomizationPreviewError("Design view not found.", 404);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = db.prepare("SELECT revision FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
+      .get(draftId, owner.kind, owner.id) as { revision: number } | undefined;
+    if (current?.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
+    db.prepare(`INSERT OR IGNORE INTO customization_preview_views
+      (draft_id, revision, view_id, owner_kind, owner_id, mime_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(draftId, revision, viewId, owner.kind, owner.id, mimeType, bytes, Math.floor(Date.now() / 1000));
+    const existing = previewForDraftView(owner, draftId, revision, viewId);
+    if (!existing || existing.mimeType !== mimeType || existing.bytes.byteLength !== bytes.byteLength ||
+      !timingSafeEqual(Buffer.from(existing.bytes), Buffer.from(bytes)))
+      throw new CustomizationPreviewError("A preview is already saved for this design revision and view.", 409);
+    if (views[0].viewId === viewId && !previewForDraftRevision(owner, draftId, revision))
+      saveCustomizationPreview(owner, draftId, revision, bytes, declaredMime);
+    const primaryPreviewUrl = previewForDraftRevision(owner, draftId, revision)?.previewUrl ?? null;
+    db.exec("COMMIT");
+    return { previewUrl: existing.previewUrl, primaryPreviewUrl };
+  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
 }
 
 export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {
@@ -84,7 +134,10 @@ export function currentPreviewForProduct(owner: CustomizationOwner, context: Cus
   const reference = JSON.parse(row.design_reference_json) as { sourceVariantId?: unknown; design_data?: unknown };
   if (reference.sourceVariantId !== (variant.sourceVariantId || "")) return null;
   const designData = reference?.design_data;
+  const views = customizationPreviewViews(context).map((view, index) => ({ ...view,
+    previewUrl: previewForDraftView(owner, row.id, row.revision, view.viewId)?.previewUrl ?? (index === 0 ? savedUrl : null) }));
   return { draftId: row.id, revision: row.revision, updatedAt: row.updated_at, previewUrl: savedUrl,
-    ...(!savedUrl && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length
+    views,
+    ...((!savedUrl || views.some(view => !view.previewUrl)) && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length
       ? { designData } : {}) };
 }

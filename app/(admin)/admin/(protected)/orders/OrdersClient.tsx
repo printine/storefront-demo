@@ -16,7 +16,7 @@ type SortOrder = "newest" | "oldest";
 const PAGE_SIZE = 20;
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
-const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" } as const;
+const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" } as const;
 const markStatuses: FulfillmentStatus[] = ["unfulfilled", "in_progress", "fulfilled", "on_hold", "delivered"];
 type BulkMode = "add_tags" | "remove_tags" | "mark" | null;
 type ActivePeek = { orderId: string; kind: PeekKind; position: PeekPosition; trigger: HTMLButtonElement };
@@ -161,7 +161,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "items"} aria-label={`View ${count} ${count === 1 ? "item" : "items"} in order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "items")}><span><strong>{count} {count === 1 ? "item" : "items"}</strong><span className="orders-page__subline">{order.items[0]?.title ?? "—"}{order.items.length > 1 ? " +" + (order.items.length - 1) + " more" : ""}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><strong className="orders-page__amount">{money(order.total)}</strong></td>
           <td><span className="orders-page__status orders-page__status--neutral">Not charged</span></td>
-          <td><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span></td>
+          <td><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span>{order.fulfillments && order.fulfillments.length > 1 ? <span className="orders-page__subline">{order.fulfillments.length} fulfillment orders</span> : null}</td>
           <td><Link className="orders-page__view" href={"/admin/orders/" + order.id} aria-label={"View order " + order.orderNo}><ArrowRight size={16} aria-hidden="true" /></Link></td>
         </tr>; })}
         {!rows.length ? <tr><td colSpan={9} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); }}>Clear filters</button> : null}</td></tr> : null}

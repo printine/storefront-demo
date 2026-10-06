@@ -9,7 +9,7 @@ import { money } from "@/lib/catalog";
 import type { DemoOrder } from "@/lib/server/demo-orders";
 
 type Customer = { id: string; firstName: string; lastName: string; email: string; phone: string; location: string; status: "active" | "disabled"; createdAt: number; lastLoginAt: number | null };
-const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" } as const;
+const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" } as const;
 
 export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();

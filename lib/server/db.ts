@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, chmodSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { CATEGORIES, PRODUCTS } from "../catalog";
+import { seedStoreMenus } from "./menu-defaults";
 
 const globalDb = globalThis as typeof globalThis & { __printineDb?: DatabaseSync; __printineSchemaVersion?: number };
 
@@ -12,7 +14,7 @@ export function databasePath() {
 
 export function getDb(): DatabaseSync {
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 27 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 36 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -40,14 +42,20 @@ function initialize(db: DatabaseSync) {
     }
   }
   seedCatalog(db);
+  seedStoreMenus(db);
   seedShipping(db);
   migrateConnectedProducts(db);
   migrateProductEditor(db);
+  // Files is a persistent merchant library, including uploads from product editors.
+  if (!db.prepare("SELECT 1 FROM catalog_meta WHERE key = 'content_files_v1'").get()) {
+    db.exec("UPDATE catalog_images SET retained = 1; INSERT INTO catalog_meta (key, value) VALUES ('content_files_v1', '1')");
+  }
   migrateDemoOrderAccounts(db);
   migrateDemoOrderAdminNote(db);
   migrateDemoOrderFulfillment(db);
   migrateDemoOrderRequestFingerprints(db);
   migrateOrderPreviews(db);
+  migrateFulfillmentOrders(db);
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
   db.exec("INSERT OR IGNORE INTO store_product_images (product_id, image_id, sort_order) SELECT id, image_id, 0 FROM store_products WHERE image_id IS NOT NULL");
   db.exec(`UPDATE catalog_images SET retained = 1 WHERE retained = 0 AND id IN (
@@ -56,14 +64,90 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 27;
+  globalDb.__printineSchemaVersion = 36;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {
   const tracking = db.prepare("SELECT 1 FROM pragma_table_info('demo_order_tracking') WHERE name = 'voided_at'").get();
   const delivered = db.prepare("SELECT 1 FROM pragma_table_info('demo_orders') WHERE name = 'delivered_at'").get();
   const event = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'demo_order_fulfillment_events'").get() as { sql: string } | undefined;
-  return Boolean(tracking && delivered && event?.sql.includes("'delivered'"));
+  const groups = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'demo_fulfillment_orders'").get();
+  const requestGroup = db.prepare("SELECT 1 FROM pragma_table_info('printine_order_requests') WHERE name = 'fulfillment_order_id'").get();
+  return Boolean(tracking && delivered && event?.sql.includes("'delivered'") && groups && requestGroup);
+}
+
+type RoutedItem = { quantity: number; designSnapshot?: { appId?: string; environment?: string } };
+
+export function allocateFulfillmentOrders(db: DatabaseSync, orderId: string, legacy = false) {
+  const order = db.prepare(`SELECT order_no, items_json, created_at, fulfillment_status,
+    fulfillment_resume_status, delivered_at FROM demo_orders WHERE id = ?`).get(orderId) as {
+    order_no: string; items_json: string; created_at: number; fulfillment_status: string;
+    fulfillment_resume_status: string | null; delivered_at: number | null;
+  } | undefined;
+  if (!order) throw new Error("Order not found for fulfillment routing.");
+  if (db.prepare("SELECT 1 FROM demo_fulfillment_orders WHERE order_id = ? LIMIT 1").get(orderId)) return;
+  const items = JSON.parse(order.items_json) as RoutedItem[];
+  if (!Array.isArray(items) || !items.length) throw new Error("Order has no routable items.");
+  const groups = new Map<string, { provider: "store" | "printine"; appId: string | null; environment: string | null; indices: number[] }>();
+  items.forEach((item, index) => {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity < 1) throw new Error("Order contains an invalid fulfillment quantity.");
+    const appId = item.designSnapshot?.appId ?? null;
+    const environment = item.designSnapshot?.environment ?? null;
+    const provider = item.designSnapshot ? "printine" : "store";
+    const key = provider === "store" ? "store:default" : `printine:${appId}:${environment}:default`;
+    const group = groups.get(key) ?? { provider, appId, environment, indices: [] };
+    group.indices.push(index);
+    groups.set(key, group);
+  });
+  const mixed = groups.size > 1;
+  const insertOrder = db.prepare(`INSERT INTO demo_fulfillment_orders
+    (id, order_id, routing_key, provider, app_id, environment, external_order_id, fulfillment_status,
+     fulfillment_resume_status, delivered_at, review_required, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertLine = db.prepare("INSERT INTO demo_fulfillment_order_lines (fulfillment_order_id, item_index, quantity) VALUES (?, ?, ?)");
+  let printineIndex = 0;
+  for (const [key, group] of groups) {
+    const id = `fo_${randomUUID()}`;
+    const request = group.provider === "printine" && legacy ? db.prepare(`SELECT id, payload_json FROM printine_order_requests
+      WHERE order_id = ? AND app_id = ? AND environment = ?`).get(orderId, group.appId, group.environment) as { id: string; payload_json: string } | undefined : undefined;
+    let externalId: string | null = null;
+    if (group.provider === "printine") {
+      printineIndex += 1;
+      externalId = request ? (JSON.parse(request.payload_json) as { external_order_id: string }).external_order_id : `${order.order_no}-P${printineIndex}`;
+    }
+    const review = legacy && mixed && group.provider === "store" &&
+      (order.fulfillment_status === "fulfilled" || order.delivered_at !== null);
+    insertOrder.run(id, orderId, key, group.provider, group.appId, group.environment, externalId,
+      group.provider === "store" && !review ? order.fulfillment_status : "unfulfilled",
+      group.provider === "store" && !review ? order.fulfillment_resume_status : null,
+      group.provider === "store" && !review ? order.delivered_at : null, review ? 1 : 0, order.created_at);
+    for (const index of group.indices) insertLine.run(id, index, items[index].quantity);
+    if (request) db.prepare("UPDATE printine_order_requests SET fulfillment_order_id = ?, external_order_id = ? WHERE id = ?")
+      .run(id, externalId, request.id);
+    if (group.provider === "store" && legacy) {
+      for (const table of ["demo_order_fulfillment_holds", "demo_order_tracking", "demo_order_fulfillment_events"])
+        db.prepare(`UPDATE ${table} SET fulfillment_order_id = ? WHERE order_id = ? AND fulfillment_order_id IS NULL`).run(id, orderId);
+    }
+  }
+}
+
+function migrateFulfillmentOrders(db: DatabaseSync) {
+  const requestColumns = new Set((db.prepare("PRAGMA table_info(printine_order_requests)").all() as { name: string }[]).map(column => column.name));
+  if (!requestColumns.has("artwork_archived_at")) db.exec("ALTER TABLE printine_order_requests ADD COLUMN artwork_archived_at INTEGER");
+  for (const table of ["demo_order_fulfillment_holds", "demo_order_tracking", "demo_order_fulfillment_events", "printine_order_requests"]) {
+    const columns = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name));
+    if (!columns.has("fulfillment_order_id")) db.exec(`ALTER TABLE ${table} ADD COLUMN fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id)`);
+    if (table === "printine_order_requests" && !columns.has("external_order_id"))
+      db.exec("ALTER TABLE printine_order_requests ADD COLUMN external_order_id TEXT");
+  }
+  const groupColumns = new Set((db.prepare("PRAGMA table_info(demo_fulfillment_orders)").all() as { name: string }[]).map((column) => column.name));
+  if (!groupColumns.has("review_required")) db.exec("ALTER TABLE demo_fulfillment_orders ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0");
+  const orders = db.prepare("SELECT id FROM demo_orders WHERE NOT EXISTS (SELECT 1 FROM demo_fulfillment_orders WHERE order_id = demo_orders.id)").all() as { id: string }[];
+  for (const order of orders) {
+    db.exec("BEGIN IMMEDIATE");
+    try { allocateFulfillmentOrders(db, order.id, true); db.exec("COMMIT"); }
+    catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  }
 }
 
 function migrateDemoOrderFulfillment(db: DatabaseSync) {
@@ -142,7 +226,7 @@ function migrateProductEditor(db: DatabaseSync) {
     for (const [name, definition] of Object.entries(columns)) if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
   };
   const hadProductAttributes = (db.prepare("PRAGMA table_info(store_products)").all() as { name: string }[]).some((column) => column.name === "product_attributes_json");
-  addColumns("catalog_images", { file_name: "TEXT", retained: "INTEGER NOT NULL DEFAULT 0 CHECK (retained IN (0, 1))" });
+  addColumns("catalog_images", { file_name: "TEXT", retained: "INTEGER NOT NULL DEFAULT 0 CHECK (retained IN (0, 1))", alt_text: "TEXT NOT NULL DEFAULT ''", revision: "INTEGER NOT NULL DEFAULT 1", updated_at: "INTEGER" });
   addColumns("store_products", {
     image_id: "TEXT REFERENCES catalog_images(id) ON DELETE SET NULL",
     source_image_hidden: "INTEGER NOT NULL DEFAULT 0 CHECK (source_image_hidden IN (0, 1))",

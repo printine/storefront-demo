@@ -1,0 +1,104 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, ChevronDown, Clock3, FlaskConical, Package, RefreshCw } from "lucide-react";
+import { adminRequest } from "@/lib/admin/auth-client";
+import { readPrintineShipments, readPrintineShippingSummary, type PrintineShipment, type PrintineShippingSummary } from "@/lib/printine-shipments";
+import PrintineOrderChanges from "@/components/admin/PrintineOrderChanges";
+type Fulfillment = {
+    state: string;
+    environment: string;
+    printineOrderId: string | null;
+    status: string | null;
+    version: number;
+    error: string | null;
+    sourceAssetsArchived?: boolean;
+    receipt: {
+        carrier?: string;
+        tracking_number?: string;
+        shipments?: PrintineShipment[];
+        shipping_summary?: PrintineShippingSummary;
+    } | null;
+};
+export default function PrintineFulfillment({ orderId, fulfillmentOrderId, externalOrderId, requiredAppId, requiredEnvironment, connectedAppId, connectedEnvironment, items }: {
+    orderId: string;
+    fulfillmentOrderId: string;
+    externalOrderId: string | null;
+    requiredAppId: string | null;
+    requiredEnvironment: string | null;
+    connectedAppId: string | null;
+    connectedEnvironment: string | null;
+    items: { title: string; quantity: number; index: number }[];
+}) {
+    const connectionMatches = Boolean(requiredAppId && connectedAppId === requiredAppId && connectedEnvironment === requiredEnvironment);
+    const [data, setData] = useState<Fulfillment | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+    const load = useCallback(async () => { try {
+        const response = await adminRequest<{
+            fulfillment: Fulfillment | null;
+        }>("/orders/" + orderId + "/printine?fulfillmentOrderId=" + encodeURIComponent(fulfillmentOrderId));
+        setData(response.fulfillment);
+    }
+    catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not read fulfillment.");
+    } }, [orderId, fulfillmentOrderId]);
+    useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 10000); return () => window.clearInterval(timer); }, [load]);
+    async function action(action: "submit" | "sync") { setBusy(true); setError(""); try {
+        const response = await adminRequest<{
+            fulfillment: Fulfillment;
+        }>("/orders/" + orderId + "/printine", { method: "POST", body: JSON.stringify({ action, fulfillmentOrderId }) });
+        setData(response.fulfillment);
+    }
+    catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Fulfillment request failed.");
+        await load();
+    }
+    finally {
+        setBusy(false);
+    } }
+    const shipments = readPrintineShipments(data?.receipt), summary = readPrintineShippingSummary(data?.receipt);
+    const progressLabel = data?.status === "exception" ? "Needs attention" : summary?.status === "partially_shipped" ? "Partially shipped" : summary?.status === "partially_delivered" ? "Partially delivered" : data?.status || data?.state;
+    const statusLabel = progressLabel ? ({ production: "In production", fulfillment: "Preparing shipment" }[progressLabel] || progressLabel.replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase())) : "Not submitted";
+    const statusTone = ["exception", "failed"].includes(data?.status || data?.state || "") ? "attention" : ["shipped", "delivered"].includes(progressLabel || "") ? "success" : progressLabel === "cancelled" || !data ? "neutral" : "progress";
+    return <section className="box fulfillment-assignment printine-fulfillment" aria-label="Printine fulfillment">
+      <div className="printine-fulfillment__head">
+        <div className="printine-fulfillment__identity">
+          <span className="printine-fulfillment__icon" aria-hidden="true"><Package size={20} /></span>
+          <div><h3>Printine fulfillment</h3>{externalOrderId ? <span className="printine-fulfillment__reference">{externalOrderId}</span> : null}</div>
+        </div>
+        <span className={`printine-fulfillment__status printine-fulfillment__status--${statusTone}`}><i aria-hidden="true" />{statusLabel}</span>
+      </div>
+
+      <div className="printine-fulfillment__sandbox"><FlaskConical size={14} aria-hidden="true" /><span>Sandbox · no payment, production charge or DSFulfill execution</span></div>
+      <div className="fulfillment-assignment__items">{items.map((item, index) => <div key={index}><span>{item.title}</span><b>× {item.quantity}</b></div>)}</div>
+
+      {data ? <>
+        {summary ? <dl className="printine-fulfillment__progress" aria-label="Shipping progress">
+          <div><dt>Shipped</dt><dd>{summary.shipped_quantity}<span> / {summary.total_quantity}</span></dd></div>
+          <div><dt>Remaining</dt><dd>{summary.remaining_quantity}</dd></div>
+          <div><dt>Delivered</dt><dd>{summary.delivered_quantity}</dd></div>
+        </dl> : null}
+        {shipments.length ? <div className="printine-fulfillment__shipments">{shipments.map(shipment => <details key={shipment.id}>
+          <summary><span>Package {shipment.sequence}</span><span className="printine-fulfillment__parcel-status">{shipment.status}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+          <dl><div><dt>Carrier</dt><dd>{shipment.carrier}</dd></div><div><dt>Tracking number</dt><dd>{shipment.tracking_number}</dd></div></dl>
+          <p>{shipment.items.reduce((count, item) => count + item.quantity, 0)} item(s) · {shipment.legacy ? "Historical whole-order tracking" : "Independently tracked parcel"}</p>
+        </details>)}</div> : data.receipt?.tracking_number ? <div className="printine-fulfillment__tracking"><span>{data.receipt.carrier}</span><strong>{data.receipt.tracking_number}</strong></div> : null}
+
+        <details className="printine-fulfillment__details">
+          <summary><span className={`printine-fulfillment__archive${data.sourceAssetsArchived ? " printine-fulfillment__archive--ready" : ""}`}>
+            {data.sourceAssetsArchived ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock3 size={15} aria-hidden="true" />}
+            {data.sourceAssetsArchived ? "Artworks archived" : "Artwork archive pending"}
+          </span><span className="printine-fulfillment__details-label">Details<ChevronDown size={14} aria-hidden="true" /></span></summary>
+          <dl><div><dt>Printine order ID</dt><dd>{data.printineOrderId ? <code>{data.printineOrderId}</code> : "Not accepted by Printine yet."}</dd></div><div><dt>Version</dt><dd>{data.version}</dd></div></dl>
+          <p>{data.sourceAssetsArchived ? "Original artworks archived with Printine." : "Sync fulfillment to send the frozen original artwork files."}</p>
+        </details>
+        {data.error && connectionMatches ? <p className="printine-fulfillment__error" role="alert">{data.error}</p> : null}
+      </> : <p className="printine-fulfillment__empty">This POD fulfillment order has not been submitted to Printine.</p>}
+
+      {!connectionMatches && <div className="fulfillment-assignment__notice" role="status"><strong>This order belongs to a different Printine App.</strong><p>Order App: {requiredAppId || "Unknown"} ({requiredEnvironment || "unknown"}). Connected App: {connectedAppId || "None"} ({connectedEnvironment || "unknown"}). The saved design and request cannot be reassigned. Reconnect the order’s original App on the configured Gateway to retry it.</p><Link className="btn" href="/admin/settings">View Printine connection</Link></div>}
+      {connectionMatches ? <div className="printine-fulfillment__actions">
+        {!data?.printineOrderId ? <button className="btn primary" disabled={busy} onClick={() => void action("submit")}>{busy ? "Submitting…" : data ? "Retry Printine request" : "Request Sandbox fulfillment"}</button> : <><span>Update status, artworks and prices</span><button className="btn" disabled={busy} onClick={() => void action("sync")}><RefreshCw size={14} aria-hidden="true" />{busy ? "Syncing…" : "Sync fulfillment"}</button></>}
+      </div> : null}
+      {data?.printineOrderId && connectionMatches ? <PrintineOrderChanges orderId={orderId} groupId={fulfillmentOrderId} remoteVersion={data.version} titles={Object.fromEntries(items.map(item => [String(item.index), item.title]))} /> : null}
+      {error ? <p className="printine-fulfillment__error" role="alert">{error}</p> : null}
+    </section>;
+}

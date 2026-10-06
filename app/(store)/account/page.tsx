@@ -1,25 +1,26 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, PackageOpen } from "lucide-react";
 import { AddressBook } from "@/components/AddressBook";
+import { AccountMenuItems, useStoreNavigation } from "@/components/StoreMenus";
 import { money } from "@/lib/catalog";
 import { listAddresses } from "@/lib/customer-addresses";
 import { changeCustomerPassword, register, retryCartSync, saveProfile, signIn, signOut, useStore } from "@/lib/store";
 import type { CustomerProfile, StoreOrder } from "@/lib/types";
 
 type Tab = "overview" | "orders" | "addresses" | "profile";
-const sections: { id: Tab; label: string; description: string }[] = [
-  { id: "overview", label: "Overview", description: "Your account at a glance" },
-  { id: "orders", label: "Orders", description: "Saved checkout history" },
-  { id: "addresses", label: "Addresses", description: "Shipping details for checkout" },
-  { id: "profile", label: "Account settings", description: "Profile and password" },
-];
 
 export default function AccountPage() {
   const { auth, authReady, cartSyncError } = useStore();
-  const [tab, setTab] = useState<Tab>("overview");
+  const navigation = useStoreNavigation();
+  const router = useRouter();
+  const params = useSearchParams();
+  const requestedTab = params.get("section");
+  const tab: Tab = requestedTab === "orders" || requestedTab === "addresses" || requestedTab === "profile" ? requestedTab : "overview";
+  const setTab = (next: Tab) => router.replace(next === "overview" ? "/account" : `/account?section=${next}`, { scroll: false });
   const [mode, setMode] = useState<"signin" | "register">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -110,7 +111,7 @@ export default function AccountPage() {
     <div className="account-layout">
       <aside className="account-sidebar">
         <div className="account-sidebar-label">ACCOUNT MENU</div>
-        <nav aria-label="Account sections">{sections.map((section) => <button key={section.id} type="button" className={`account-nav-item ${tab === section.id ? "active" : ""}`} aria-current={tab === section.id ? "page" : undefined} onClick={() => { setTab(section.id); setError(""); }}><span>{section.label}</span><span aria-hidden="true">↗</span></button>)}</nav>
+        <nav aria-label="Account sections"><AccountMenuItems items={navigation.account} activeHref={tab === "overview" ? "/account" : `/account?section=${tab}`} /></nav>
         <button className="account-signout" type="button" onClick={logout} disabled={pending}>Sign out <span aria-hidden="true">↗</span></button>
       </aside>
       <div className="account-content">

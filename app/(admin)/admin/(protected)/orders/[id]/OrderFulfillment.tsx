@@ -7,10 +7,10 @@ import { HOLD_REASONS } from "@/lib/order-fulfillment-options";
 import type { FulfillmentAction, OrderFulfillment as FulfillmentState } from "@/lib/server/order-fulfillment";
 
 type Mode = "fulfill" | "hold" | "release" | null;
-type Props = { orderId: string; itemCount: number; initialFulfillment: FulfillmentState };
+type Props = { orderId: string; items: { title: string; quantity: number }[]; initialFulfillment: FulfillmentState; reviewRequired?: boolean };
 const labels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" } as const;
 
-export default function OrderFulfillment({ orderId, itemCount, initialFulfillment }: Props) {
+export default function OrderFulfillment({ orderId, items, initialFulfillment, reviewRequired = false }: Props) {
   const router = useRouter();
   const [fulfillment, setFulfillment] = useState(initialFulfillment);
   const [mode, setMode] = useState<Mode>(null);
@@ -63,10 +63,13 @@ export default function OrderFulfillment({ orderId, itemCount, initialFulfillmen
   }
 
   const status = fulfillment.status;
+  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
   return <section className={`box order-fulfillment order-fulfillment--${status}`} aria-label="Manual fulfillment">
     <div className="order-fulfillment__head"><div className="order-fulfillment__title"><span className="order-fulfillment__icon" aria-hidden="true">{status === "on_hold" ? <CirclePause size={19} /> : status === "fulfilled" || status === "delivered" ? <PackageCheck size={19} /> : <Truck size={19} />}</span><div><h3>{labels[status]}</h3><small>Manual store fulfillment · {itemCount} {itemCount === 1 ? "item" : "items"}</small></div></div>
       <div className="order-fulfillment__actions">{status === "on_hold" ? <><button className="btn" type="button" onClick={() => open("hold")}>Add hold</button><button className="btn primary" type="button" onClick={() => open("release")}>Release holds</button></> : <>{status === "fulfilled" ? <button className="btn primary" type="button" disabled={busy} onClick={() => void submit({ action: "delivered" })}>Mark as delivered</button> : status !== "delivered" ? <button className="btn primary" type="button" onClick={() => open("fulfill")}>Mark as fulfilled</button> : null}<details className="order-fulfillment__menu"><summary className="btn" aria-label="More fulfillment actions"><ChevronDown size={16} aria-hidden="true" /></summary><div>{status === "unfulfilled" && <button type="button" disabled={busy} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); void submit({ action: "in_progress" }); }}>Mark as in progress</button>}{status === "unfulfilled" || status === "in_progress" ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); open("hold"); }}>Mark as on hold</button> : null}{status !== "unfulfilled" && <button type="button" disabled={busy} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); void submit({ action: "unfulfilled" }); }}>Mark as unfulfilled</button>}</div></details></>}</div>
     </div>
+    <div className="fulfillment-assignment__items">{items.map((item, index) => <div key={index}><span>{item.title}</span><b>× {item.quantity}</b></div>)}</div>
+    {reviewRequired && <p className="err">This older mixed order had an order-wide shipped status. Review these store items before marking their fulfillment.</p>}
     {status === "on_hold" ? <div className="order-fulfillment__holds">{fulfillment.holds.map((hold) => <div key={hold.id}><strong>Manual hold</strong><span>{hold.reason}</span>{hold.detail && <p>{hold.detail}</p>}</div>)}</div> : null}
     {status === "fulfilled" || status === "delivered" ? <div className="order-fulfillment__tracking">{fulfillment.tracking.length ? fulfillment.tracking.map((row) => <div key={row.id}><span>{row.carrier}</span><strong>{row.number}</strong></div>) : <p>Fulfilled without tracking information.</p>}</div> : <p className="order-fulfillment__summary">{status === "in_progress" ? "This order is being prepared by store staff." : status === "on_hold" ? "Release all holds to resume fulfillment." : "Ready for manual fulfillment."}</p>}
     <p className="order-fulfillment__disclaimer">This status does not submit a Printine production request or send a customer notification.</p>

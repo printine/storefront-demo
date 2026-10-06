@@ -97,8 +97,12 @@ export type ConsumerStatus =
   | "Order confirmed"
   | "In production"
   | "Produced"
+  | "Preparing shipment"
+  | "Partially shipped"
   | "Shipped"
-  | "Delivered";
+  | "Delivered"
+  | "Needs attention";
+export type OrderConsumerStatus = ConsumerStatus | "Cancelled";
 
 export type StoreOrder = {
   orderNo: string;
@@ -119,8 +123,18 @@ export type StoreOrder = {
   shipping: number;
   total: number;
   address: Address;
-  status: ConsumerStatus;
+  status: OrderConsumerStatus;
   tracking?: string;
+  fulfillments?: {
+    id: string;
+    provider: "store" | "printine";
+    status: "unfulfilled" | "in_progress" | "on_hold" | "fulfilled" | "delivered" | "cancelled";
+    items: { index: number; quantity: number }[];
+    tracking: { carrier: string; number: string }[];
+    shippingSummary?: import("./printine-shipments").PrintineShippingSummary;
+    shipments?: import("./printine-shipments").PrintineShipment[];
+    changeSummary?: import("./printine-changes").PrintineChangeSummary;
+  }[];
   timeline: { title: string; detail: string }[];
 };
 

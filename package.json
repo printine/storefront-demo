@@ -10,6 +10,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "smoke:printine": "pnpm build && node scripts/smoke-printine.mjs",
+    "smoke:auto-fulfillment": "pnpm build && node scripts/smoke-auto-fulfillment.mjs",
     "admin:init": "node scripts/init-admin.mjs",
     "seed:manual": "node scripts/seed-manual-products.mjs"
   },

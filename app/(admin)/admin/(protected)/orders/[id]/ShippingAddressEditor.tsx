@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Address } from "@/lib/types";
 
-type Props = { orderId: string; initialAddress: Address; addressUpdatedAt: number | null };
+type Props = { orderId: string; initialAddress: Address; addressUpdatedAt: number | null; lockedForPrintine?: boolean };
 
-export default function ShippingAddressEditor({ orderId, initialAddress, addressUpdatedAt }: Props) {
+export default function ShippingAddressEditor({ orderId, initialAddress, addressUpdatedAt, lockedForPrintine = false }: Props) {
   const router = useRouter();
   const [address, setAddress] = useState(initialAddress);
   const [draft, setDraft] = useState(initialAddress);
@@ -37,7 +37,8 @@ export default function ShippingAddressEditor({ orderId, initialAddress, address
   }
 
   return <div className="box order-address">
-    <div className="order-address__head"><h3>Shipping address</h3>{!editing && <button className="btn" type="button" onClick={() => { setDraft(address); setError(""); setEditing(true); }}>Edit</button>}</div>
+    <div className="order-address__head"><h3>Shipping address</h3>{!editing && !lockedForPrintine && <button className="btn" type="button" onClick={() => { setDraft(address); setError(""); setEditing(true); }}>Edit</button>}</div>
+    {lockedForPrintine && <p className="order-address__note">Frozen for Printine fulfillment. Contact fulfillment support to change this POD delivery address.</p>}
     {editing ? <form onSubmit={save}>
       <div className="order-address__fields">
         {([["firstName", "First name"], ["lastName", "Last name"], ["phone", "Phone"], ["address1", "Address"], ["address2", "Apartment / suite"], ["city", "City"], ["state", "State / province"], ["postal", "Postal code"], ["country", "Country / region"]] as const).map(([field, label]) => <label key={field}>{label}<input value={draft[field] ?? ""} onChange={(event) => change(field, event.target.value)} required={["firstName", "lastName", "address1", "city", "postal", "country"].includes(field)} maxLength={field === "postal" ? 30 : field === "phone" ? 50 : field === "address1" || field === "address2" ? 180 : 100} /></label>)}

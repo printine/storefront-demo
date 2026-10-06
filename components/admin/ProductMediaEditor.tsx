@@ -16,11 +16,14 @@ type Props = {
   onSourceImageHiddenChange: (hidden: boolean) => void;
   onUpload: (files: File[]) => Promise<void>;
   sourceMedia?: ProductMediaItem[];
+  loadingSource?: boolean;
+  sourceError?: string;
+  onRefreshSource?: () => void;
   mediaPreferences?: MediaPreferences;
   onMediaPreferencesChange?: (value: MediaPreferences) => void;
 };
 
-export function ProductMediaEditor({ title, imageIds, sourceImage, sourceImageHidden, busy, onImagesChange, onSourceImageHiddenChange, onUpload, sourceMedia = [], mediaPreferences = { order: [], hidden: [] }, onMediaPreferencesChange }: Props) {
+export function ProductMediaEditor({ title, imageIds, sourceImage, sourceImageHidden, busy, onImagesChange, onSourceImageHiddenChange, onUpload, sourceMedia, loadingSource = false, sourceError = "", onRefreshSource, mediaPreferences = { order: [], hidden: [] }, onMediaPreferencesChange }: Props) {
   const uploadInput = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -33,7 +36,7 @@ export function ProductMediaEditor({ title, imageIds, sourceImage, sourceImageHi
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [libraryError, setLibraryError] = useState("");
-  const sourceItems: ProductMediaItem[] = sourceMedia.length ? sourceMedia : sourceImage ? [{ id: "source:cover", type: "image", name: "Printine source image", url: sourceImage }] : [];
+  const sourceItems: ProductMediaItem[] = sourceMedia ?? (sourceImage ? [{ id: "source:cover", type: "image", name: "Printine source image", url: sourceImage }] : []);
   const media = mergeProductMedia(uploadedMedia(imageIds, imageIds.map((id) => `/api/store/catalog-images/${id}`), title), sourceItems, mediaPreferences, sourceImageHidden);
   const visibleIds = media.map((item) => item.id);
   const selectedVisible = selected.filter((id) => visibleIds.includes(id));
@@ -95,13 +98,14 @@ export function ProductMediaEditor({ title, imageIds, sourceImage, sourceImageHi
 
   return <section className="box product-media-editor" onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer?.files.length) { event.preventDefault(); if (!busy) upload(Array.from(event.dataTransfer.files)); } }}>
     <input ref={uploadInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden disabled={busy || spaceLeft <= 0} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; upload(files); }} />
-    <div className="product-media-head"><h3>Media</h3><span className="muted">{imageIds.length} / 12 uploaded images</span></div>
+    <div className="product-media-head"><h3>Media</h3><span className="muted">{imageIds.length} / 12 uploaded images</span>{onRefreshSource ? <button className="btn" type="button" disabled={busy || loadingSource} onClick={onRefreshSource}>{loadingSource ? "Loading gallery…" : "Refresh Printine gallery"}</button> : null}</div>
+    {loadingSource ? <p className="muted" role="status">Loading Printine images and videos…</p> : sourceError ? <p className="err" role="alert">{sourceError}</p> : null}
     {selectedVisible.length ? <div className="product-media-selection-bar"><label><input type="checkbox" aria-label="Select all media" checked={selectedVisible.length === visibleIds.length} onChange={(event) => setSelected(event.target.checked ? visibleIds : [])} /><b>{selectedVisible.length} selected</b></label><button type="button" disabled={busy} onClick={removeSelected}>Remove selected</button></div> : null}
     {visibleIds.length ? <div className="product-media-grid">
       {media.map((item, index) => <div className={`product-media-card${index === 0 ? " is-cover" : ""}${selectedVisible.includes(item.id) ? " is-selected" : ""}`} key={item.id}>
         {item.type === "video" ? <video src={item.url} controls preload="none" aria-label={item.name} /> : <img src={item.url} alt={item.name} />}
         <label className="product-media-card__select"><input type="checkbox" aria-label={`Select ${item.name}`} disabled={busy} checked={selectedVisible.includes(item.id)} onChange={() => toggleSelected(item.id)} /></label>
-        <div className="product-media-card__footer"><span>{index === 0 ? "Cover · " : ""}{item.id.startsWith("source:") ? "Printine · " : ""}{item.name}</span>{item.type === "image" && index > 0 ? <button type="button" disabled={busy} onClick={() => reorder(item.id, 0)}>Set as cover</button> : null}</div>
+        <div className="product-media-card__footer"><span>{index === 0 && item.type === "image" ? "Cover · " : ""}{item.id.startsWith("source:") ? "Printine · " : ""}{item.name}</span>{item.type === "image" && index > 0 ? <button type="button" disabled={busy} onClick={() => reorder(item.id, 0)}>Set as cover</button> : null}</div>
         <div className="product-media-order"><button type="button" disabled={busy || index === 0} aria-label={`Move ${item.name} earlier`} onClick={() => reorder(item.id, index - 1)}>←</button><button type="button" disabled={busy || index === media.length - 1} aria-label={`Move ${item.name} later`} onClick={() => reorder(item.id, index + 1)}>→</button></div>
       </div>)}
       {spaceLeft > 0 ? <button className="product-media-add-tile" type="button" disabled={busy} onClick={openLibrary}><span aria-hidden="true">＋</span><span>Add media</span></button> : null}

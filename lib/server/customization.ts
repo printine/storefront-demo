@@ -1,6 +1,7 @@
 import type { BasePlate, DesignerProductInfo } from "@printine/designer";
 import { connectionStatus, printineRequest } from "./printine";
-import { availablePublishedProducts, type StoreProduct, type StoreVariant } from "./products";
+import { getProduct, type StoreProduct, type StoreVariant } from "./products";
+import type { CustomizationPreviewView } from "../customization-gallery";
 
 type ManifestLayer = {
   id: string; role: string; name: string; placementId: string | null; assetId: string | null;
@@ -21,17 +22,45 @@ export type CustomizationContext = {
   manifest: Manifest;
 };
 
-export async function customizationContext(productId: string, variantId: string): Promise<CustomizationContext | null> {
-  const product = (await availablePublishedProducts()).find((item) => item.id === productId);
-  if (!product || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) return null;
+type ManifestRead = { expiresAt: number; pending: Promise<Manifest> };
+const shared = globalThis as typeof globalThis & { __printineCustomizationManifests?: Map<string, ManifestRead> };
+const manifestReads = shared.__printineCustomizationManifests ??= new Map<string, ManifestRead>();
+
+export async function customizationContext(productId: string, variantId: string, fresh = false): Promise<CustomizationContext | null> {
+  // Check this product only. Reading the entire catalog for every canvas asset
+  // multiplies Gateway requests while composing several views.
+  const product = getProduct(productId);
+  if (!product || product.status !== "published" || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) return null;
   const variant = product.variants.find((item) => item.id === variantId && item.status === "active" && item.priceCents !== null);
   if (!variant || variant.priceCents === null) return null;
   const connection = connectionStatus();
   if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) return null;
   let manifest: Manifest;
   try {
-    manifest = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId)}/manifest?version=${product.sourceVersion}`)).json() as Manifest;
+    const key = JSON.stringify([connection.apiBaseUrl, connection.appId, connection.environment, connection.verifiedAt, connection.keySuffix, product.sourceId, product.sourceVersion]);
+    const now = Date.now();
+    for (const [id, read] of manifestReads) if (read.expiresAt <= now) manifestReads.delete(id);
+    let read = fresh ? undefined : manifestReads.get(key);
+    if (!read) {
+      const pending = (async () => {
+        const source = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}`)).json() as { id: string; publishedVersion: number };
+        if (source.id !== product.sourceId || source.publishedVersion !== product.sourceVersion) throw new Error("Model publication changed.");
+        return (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}/manifest?version=${product.sourceVersion}`)).json() as Promise<Manifest>;
+      })();
+      read = { expiresAt: now + 15_000, pending };
+      if (manifestReads.size >= 128) manifestReads.delete(manifestReads.keys().next().value!);
+      manifestReads.set(key, read);
+      pending.catch(() => { if (manifestReads.get(key)?.pending === pending) manifestReads.delete(key); });
+    }
+    manifest = await read.pending;
   } catch { return null; }
+  const current = connectionStatus();
+  const latest = getProduct(productId);
+  const latestVariant = latest?.variants.find(item => item.id === variantId);
+  if (current.appId !== connection.appId || current.environment !== connection.environment || !current.connected ||
+    !latest || latest.status !== "published" || latest.sourceId !== product.sourceId || latest.sourceVersion !== product.sourceVersion ||
+    latest.sourceAppId !== product.sourceAppId || latest.sourceEnvironment !== product.sourceEnvironment ||
+    latestVariant?.status !== "active" || latestVariant.priceCents === null || latestVariant.sourceVariantId !== variant.sourceVariantId) return null;
   if (manifest.id !== product.sourceId || manifest.version !== product.sourceVersion || !Array.isArray(manifest.variants) || !Array.isArray(manifest.placements) || !Array.isArray(manifest.views) || !manifest.placements.length) return null;
   if (manifest.placements.some((item) => !item || typeof item.id !== "string" || !Number.isFinite(item.widthMm) || !Number.isFinite(item.heightMm) || item.widthMm <= 0 || item.heightMm <= 0)) return null;
   if (manifest.views.some((view) => !view || !Array.isArray(view.layers) || view.layers.some((layer) => !layer || typeof layer.role !== "string" || !layer.frame || ![layer.frame.x, layer.frame.y, layer.frame.width, layer.frame.height].every(Number.isFinite)))) return null;
@@ -88,6 +117,13 @@ export function customizationBasePlate(context: CustomizationContext): BasePlate
   });
   return { id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
     custom_shape: 0, areas, renders, render_list: renders.map((item) => ({ id: item.id })), td_renders: [] };
+}
+
+export function customizationPreviewViews(context: CustomizationContext, basePlate = customizationBasePlate(context)): CustomizationPreviewView[] {
+  return basePlate.renders.map(render => {
+    const view = context.manifest.views[render.id - 1];
+    return { viewId: view.id, renderId: render.id, name: view.name || `View ${render.id}`, previewUrl: null };
+  });
 }
 
 export function customizationProductInfo(context: CustomizationContext): DesignerProductInfo {

@@ -18,9 +18,9 @@ export function GET(request: NextRequest) {
   const where = query ? "WHERE id LIKE ? OR file_name LIKE ?" : "";
   const params = query ? [pattern, pattern] : [];
   const total = (db.prepare(`SELECT COUNT(*) AS count FROM catalog_images ${where}`).get(...params) as { count: number }).count;
-  const rows = db.prepare(`SELECT id, file_name, mime_type, created_at FROM catalog_images ${where} ORDER BY created_at ${sort}, id ${sort} LIMIT ? OFFSET ?`)
-    .all(...params, limit, (page - 1) * limit) as { id: string; file_name: string | null; mime_type: string; created_at: number }[];
-  return json({ images: rows.map((row) => ({ id: row.id, name: row.file_name || `Image ${row.id.slice(0, 8)}`, mimeType: row.mime_type, createdAt: row.created_at, url: imageUrl(row.id) })), total, page, pageSize: limit });
+  const rows = db.prepare(`SELECT id, file_name, alt_text, mime_type, created_at FROM catalog_images ${where} ORDER BY created_at ${sort}, id ${sort} LIMIT ? OFFSET ?`)
+    .all(...params, limit, (page - 1) * limit) as { id: string; file_name: string | null; alt_text: string; mime_type: string; created_at: number }[];
+  return json({ images: rows.map((row) => ({ id: row.id, name: row.file_name || `Image ${row.id.slice(0, 8)}`, altText: row.alt_text, mimeType: row.mime_type, createdAt: row.created_at, url: imageUrl(row.id) })), total, page, pageSize: limit });
 }
 
 export async function POST(request: NextRequest) {
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   const db = getDb();
   pruneAbandonedImages(db);
   const imageId = randomUUID();
-  db.prepare("INSERT INTO catalog_images (id, mime_type, file_name, bytes, created_at) VALUES (?, ?, ?, ?, ?)")
+  db.prepare("INSERT INTO catalog_images (id, mime_type, file_name, bytes, created_at, retained) VALUES (?, ?, ?, ?, ?, 1)")
     .run(imageId, mime, file.name.slice(0, 255), bytes, Math.floor(Date.now() / 1000));
   return json({ imageId, imageUrl: imageUrl(imageId) }, 201);
 }

@@ -1,13 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
+import { freezeOrderArtworks } from "./order-artworks";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
 import type { Address, StoreOrder } from "@/lib/types";
-import { getDb } from "./db";
+import { allocateFulfillmentOrders, getDb } from "./db";
+import { listFulfillmentOrders, overallFulfillmentStatus, type OrderFulfillmentStatus } from "./fulfillment-orders";
+import { readPrintineShipments, readPrintineShippingSummary } from "../printine-shipments";
+import { readPrintineChanges } from "../printine-changes";
 import { cleanEmail, cleanText } from "./http";
 import { checkoutRequestFingerprint } from "./order-idempotency";
 import type { CustomizationOwner } from "./customization-drafts";
 import { previewBytesForDraftRevision } from "./customization-previews";
 import { customerCart } from "./customer-cart";
+import { stageFulfillment } from "./printine-fulfillment";
 import { parseCart, parseDestination, validateShippingQuote, type ShippingCartLine } from "./shipping";
 
 type OrderRow = {
@@ -17,7 +22,7 @@ type OrderRow = {
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
   fulfillment_status: "unfulfilled" | "in_progress" | "on_hold" | "fulfilled"; delivered_at: number | null;
 };
-export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null; fulfillmentStatus: OrderRow["fulfillment_status"] | "delivered" };
+export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null; fulfillmentStatus: OrderFulfillmentStatus };
 export type DemoOrderAdminNote = { text: string; updatedAt: number | null };
 export type DemoOrderComment = { id: string; authorName: string; body: string; createdAt: number };
 type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown; idempotencyKey: unknown; accessToken: unknown };
@@ -32,18 +37,42 @@ const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((l
   .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))));
 
 function hydrate(row: OrderRow): DemoOrder {
+  const db = getDb();
+  const groups = listFulfillmentOrders(row.id, db);
+  const overall = overallFulfillmentStatus(groups);
+  const receipts = db.prepare("SELECT fulfillment_order_id,remote_status,receipt_json FROM printine_order_requests WHERE order_id=? AND state='accepted'").all(row.id) as {fulfillment_order_id:string;remote_status:string;receipt_json:string|null}[];
+  const storeTracking = db.prepare("SELECT fulfillment_order_id,carrier,tracking_number FROM demo_order_tracking WHERE order_id=? AND voided_at IS NULL").all(row.id) as {fulfillment_order_id:string;carrier:string;tracking_number:string}[];
+  const snapshots = JSON.parse(row.items_json) as PrivateOrderItem[];
+  const fulfillments = groups.map((group) => {
+    const remote = receipts.find((receipt) => receipt.fulfillment_order_id === group.id);
+    const receipt = remote?.receipt_json ? JSON.parse(remote.receipt_json) as {carrier?:string;tracking_number?:string} : null;
+    const shipments = readPrintineShipments(receipt).filter(s => s.status !== "voided");
+    return { id: group.id, provider: group.provider, status: group.status,
+      shippingSummary: readPrintineShippingSummary(receipt) ?? undefined,
+      changeSummary: readPrintineChanges(receipt) ?? undefined,
+      shipments: shipments.length ? shipments : undefined,
+      items: group.items,
+      tracking: group.provider === "store" ? storeTracking.filter((entry) => entry.fulfillment_order_id === group.id).map((entry) => ({ carrier: entry.carrier, number: entry.tracking_number })) :
+        shipments.length ? shipments.map(s => ({ carrier: s.carrier, number: s.tracking_number })) : receipt?.tracking_number ? [{ carrier: receipt.carrier || "Printine carrier", number: receipt.tracking_number }] : [] };
+  });
   return {
-    id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, fulfillmentStatus: row.delivered_at ? "delivered" : row.fulfillment_status, orderNo: row.order_no, email: row.email,
+    id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, fulfillmentStatus: overall, orderNo: row.order_no, email: row.email,
     date: new Date(row.created_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     address: JSON.parse(row.address_json) as Address,
-    items: (JSON.parse(row.items_json) as PrivateOrderItem[]).map((item, index) => {
+    items: snapshots.map((item, index) => {
       const { designSnapshot, ...publicItem } = item;
       return designSnapshot ? { ...publicItem, previewUrl: `/api/store/orders/${encodeURIComponent(row.order_no)}/items/${index}/preview` } : publicItem;
     }),
     subtotal: row.subtotal_cents / 100, shipping: row.shipping_cents / 100,
     total: row.total_cents / 100, shippingMethod: row.shipping_method,
-    status: "Order confirmed",
-    timeline: [{ title: "Demo order created", detail: "Order saved for this shop. No payment was taken or fulfillment submitted." }],
+    status: overall === "cancelled" ? "Cancelled" : overall === "delivered" ? "Delivered" : overall === "fulfilled" ? "Shipped" : overall === "partially_fulfilled" ? "Partially shipped" :
+      overall === "on_hold" ? "Needs attention" : overall === "in_progress" ? groups.some((group) => group.provider === "printine" && group.status === "in_progress") ? "In production" : "Preparing shipment" : "Order confirmed",
+    fulfillments,
+    timeline: [{ title: "Demo order created", detail: "Order saved for this shop. No payment was taken." },
+      ...groups.filter((group) => group.status !== "unfulfilled").map((group) => ({
+        title: `${group.provider === "printine" ? "Printine" : "Store"} fulfillment: ${group.status !== "on_hold" && group.shippingStatus === "partially_shipped" ? "partially shipped" : group.status.replaceAll("_", " ")}`,
+        detail: `${group.items.reduce((total, item) => total + item.quantity, 0)} item(s) · ${group.provider === "printine" ? "Sandbox provider status" : "Store staff status"}`,
+      }))],
   };
 }
 
@@ -94,6 +123,8 @@ export function updateDemoOrderAddress(id: string, value: Record<string, unknown
   const db = getDb();
   const existing = db.prepare("SELECT address_json FROM demo_orders WHERE id = ?").get(id) as { address_json: string } | undefined;
   if (!existing) return null;
+  if (db.prepare("SELECT 1 FROM printine_order_requests WHERE order_id = ? LIMIT 1").get(id))
+    throw new Error("This address is frozen for Printine fulfillment. Contact fulfillment support before changing the POD delivery address.");
   const address: Address = { ...JSON.parse(existing.address_json) as Address, ...parsed, country: countryName(parsed.country) };
   db.prepare("UPDATE demo_orders SET address_json = ?, address_updated_at = unixepoch('now') WHERE id = ?").run(JSON.stringify(address), id);
   return getDemoOrderForAdmin(id);
@@ -174,6 +205,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       if (!savedCart || cartSignature(savedCart) !== cartSignature(cart)) throw new Error("Your bag changed on another device. Reload checkout and review it again.");
     }
     const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
+    const artworkOwners = new Map<number, CustomizationOwner>();
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model";
         variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
@@ -195,6 +227,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
         throw new Error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.");
       }
       orderPreviews.push({ index, mimeType: preview.mimeType, bytes: preview.bytes });
+      artworkOwners.set(index, { kind: saved.owner_kind, id: saved.owner_id });
       return { ...base, previewLabel: "Full Custom", personalizationMode: "full_custom",
         designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
           sourceVariantId: row.source_variant_id ?? "", draftId: line.designSessionId!, revision,
@@ -202,6 +235,8 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
           appId: saved.app_id, environment: saved.environment,
           designReference: JSON.parse(saved.design_reference_json) as Record<string, unknown> } };
     });
+    const podApps = new Set(items.flatMap((item) => item.designSnapshot ? [`${item.designSnapshot.appId}:${item.designSnapshot.environment}`] : []));
+    if (podApps.size > 1) throw new Error("This store currently connects one Printine App at a time. Check out products from different Printine Apps separately.");
     db.prepare(`INSERT INTO demo_orders (id, order_no, access_token_hash, idempotency_key, request_fingerprint, customer_id, email, address_json, items_json,
       subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, orderNo, hash(input.accessToken), input.idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
@@ -209,6 +244,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
+    for (const [index, owner] of artworkOwners) freezeOrderArtworks(db, id, index, items[index].designSnapshot!.designReference, owner);
+    allocateFulfillmentOrders(db, id);
+    for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine"))
+      stageFulfillment(id, group.id);
     if (customerId) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
     db.exec("COMMIT");
   } catch (cause) { db.exec("ROLLBACK"); throw cause; }

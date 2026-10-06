@@ -86,7 +86,7 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   const row = db.prepare("SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
     .get(id, owner.kind, owner.id) as DraftRow | undefined;
   if (!row) throw new CustomizationDraftError("Design draft not found.", 404);
-  const context = await customizationContext(row.product_id, row.variant_id);
+  const context = await customizationContext(row.product_id, row.variant_id, true);
   if (!context || context.manifest.id !== row.model_id || context.manifest.version !== row.model_version ||
     context.product.sourceAppId !== row.app_id || context.product.sourceEnvironment !== row.environment ||
     JSON.stringify(context.manifest.placements.map((item) => item.id)) !== row.placement_ids_json ||
@@ -113,6 +113,7 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   const reference = {
     schemaVersion: 1, modelId: row.model_id, modelVersion: row.model_version, variantId: row.variant_id,
     sourceVariantId: context.variant.sourceVariantId || "",
+    print_areas: context.manifest.placements.map(area => ({ id: area.id, code: area.code, name: area.name, widthMm: area.widthMm, heightMm: area.heightMm, maskAssetId: area.maskAssetId })),
     design_data: designData,
     ...(backgroundCustomized !== undefined ? { background_customized: backgroundCustomized } : {}),
     ...(isPartiallyCustomized === 1 ? { is_partially_customized: 1 } : {}),

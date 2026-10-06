@@ -1,6 +1,6 @@
 # Printine Developer Center connection
 
-**Status (2026-10-03): App key verification, remote catalog browsing, unified local product records, merchant SKU/price editing, basic storefront display, and the Full Custom editor with local draft/image storage are implemented. Real Printine design sessions, production renders and POD orders are later phases.** Read [product-data-model.md](product-data-model.md) for the exact three-source product schema, API, migration and replacement rules.
+**Status (2026-10-04): App key verification, catalog, Full Custom drafts and frozen orders are implemented. Sandbox account reads, POD submission and signed fulfillment Webhooks are now implemented locally; production design sessions, trusted renders and live execution remain later phases.** See [Sandbox fulfillment](sandbox-fulfillment.md) and [product-data-model.md](product-data-model.md).
 
 For the concrete POD editor follow-up and acceptance boundary, see [pod-editor-handoff.md](pod-editor-handoff.md).
 
@@ -34,7 +34,7 @@ In **Admin → Settings → Printine Developer Center**, an owner/admin pastes a
 | Approved design works | `GET /v1/design-products`, `GET /v1/design-products/{id}`, `GET /v1/design-products/{id}/preview`; `designs:read` | Import work ID, revision, Model ID, title and `easy_customize`/`ready_to_buy` mode. Current contract does not expose a sellable variant set or a pinned revision preview. |
 | Model binding | `POST /v1/bindings`; `designs:write` | Separate integration contract; not used as the storefront's mutable product database. Read/update/delete lifecycle is still needed before relying on it for replacement. |
 | Design sessions / render | `POST /v1/design-sessions`, `GET/PUT /v1/design-sessions/{id}`, `POST /v1/render` | Future POD editor handoff. Requires versioned design, artwork and durable output decisions. |
-| Production orders | `/v1/orders` reserved | Gateway route is not configured for a live store order flow. Do not treat this demo's checkout as production fulfillment. |
+| Sandbox orders and account | `/v1/orders`, `/v1/fulfillment/balance`, `/v1/fulfillment/transactions` | Staff-created development account and explicit App binding required. No production charge or execution; see sandbox-fulfillment.md. |
 
 The local sibling projects have the currently implemented code and API description: Developer Center `apps/developer/public/openapi.json` and `docs/DESIGN_PRODUCTS.md`, Gateway `src/policy.ts` and `src/routing.ts`, Mockup `worker/public.ts`, and Designer Center `worker/distribution.ts`. Recheck live deployments and the chosen App's scopes before production use. The published API description is [developers.printine.dev/openapi.json](https://developers.printine.dev/openapi.json).
 

@@ -1,6 +1,6 @@
 # Printine Shop Storefront
 
-Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. It is an open-source reference with a working Developer Center App key connection and persistent product catalog; POD editing and production orders remain future work.
+Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. App connection, persistent catalog, Full Custom editing and Sandbox fulfillment integration are implemented; live production orders remain future work. See [Sandbox fulfillment](docs/sandbox-fulfillment.md) for account reads, order submission and signed status callbacks.
 
 ## Run locally
 
@@ -43,6 +43,14 @@ Account holders can manage shipping addresses under **Account → Addresses**. T
 Owners and admins can publish shipping rules under **Admin → Settings → Shipping and delivery**. Checkout offers only enabled countries, calculates prices on the server, and revalidates the selected quote before saving a demo order. No payment is taken; quote validation alone does not make this a production transaction.
 
 Signed-in customers can also update their profile and change their password under **Account → Account settings**. A password change checks the current password and signs out all sessions for that customer.
+
+## Settings
+
+Settings has separate sections for **Printine Developer Center**, **Shipping and delivery**, **Webhooks**, and **Webhook logs**. Signed test receipts, verification results and order-event diagnostics appear in the [webhook receipt log guide](docs/webhooks.md).
+
+## Content management
+
+**Content → Pages** creates and publishes information pages, with rich text, scheduling, previews, SEO, and menu destinations ([guide](docs/pages.md)). **Content → Menus** controls storefront navigation ([guide](docs/menus.md)). **Content → Files** manages the shared merchant media library, uploads, previews, file links, and image alt text ([guide](docs/files.md)).
 
 ## Scripts
 

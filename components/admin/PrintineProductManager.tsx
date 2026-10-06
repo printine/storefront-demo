@@ -8,7 +8,7 @@ import type { StoreProduct } from "@/lib/server/products";
 
 type RemoteItem = { id: string; name?: string; title?: string; publishedVersion?: number; revision?: number; mode?: string; categories?: { name: string }[]; designer?: { name: string } };
 type Page = { items: RemoteItem[]; pagination?: { page: number; totalPages: number; total: number } };
-type Connection = { connected: boolean; scopes?: string[] };
+type Connection = { connected: boolean; scopes?: string[]; apiBaseUrl?: string };
 const PAGE_SIZE = 20;
 
 export function PrintineProductManager() {
@@ -22,6 +22,8 @@ export function PrintineProductManager() {
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [page, setPage] = useState(1);
   const [catalog, setCatalog] = useState<Page | null>(null);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogRetry, setCatalogRetry] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -31,9 +33,16 @@ export function PrintineProductManager() {
     if (!connection?.connected) return;
     if (!connection.scopes?.includes(kind === "model" ? "models:read" : "designs:read")) return;
     let cancelled = false;
-    adminRequest<Page>(`/printine/catalog?kind=${kind}&page=${page}&limit=${PAGE_SIZE}&q=${encodeURIComponent(submittedQuery)}`).then((result) => { if (!cancelled) setCatalog(result); }).catch((cause) => { if (!cancelled) setError(cause.message); });
+    adminRequest<Page>(`/printine/catalog?kind=${kind}&page=${page}&limit=${PAGE_SIZE}&q=${encodeURIComponent(submittedQuery)}`)
+      .then((result) => { if (!cancelled) { setCatalog(result); setCatalogError(""); } })
+      .catch((cause) => { if (!cancelled) setCatalogError(cause instanceof Error ? cause.message : "Could not load the remote catalog."); });
     return () => { cancelled = true; };
-  }, [connection, kind, page, submittedQuery]);
+  }, [connection, kind, page, submittedQuery, catalogRetry]);
+  function reloadCatalog() {
+    setCatalog(null);
+    setCatalogError("");
+    setCatalogRetry((current) => current + 1);
+  }
   async function select(item: RemoteItem) {
     if (replaceId && !window.confirm("Replacing the model permanently clears its previous options, SKU mappings and prices. Continue?")) return;
     setBusyId(item.id); setError("");
@@ -52,6 +61,6 @@ export function PrintineProductManager() {
       const imported = products.find((product) => product.sourceKind === kind && product.sourceId === item.id);
       const details = kind === "model" ? item.categories?.map((entry) => entry.name).join(", ") || "Published model" : [item.designer?.name || "Designer", item.mode?.replaceAll("_", " ")].filter(Boolean).join(" · ");
       return <article className="printine-source-card" key={item.id}><div className="printine-source-card__preview"><span aria-hidden="true">{kind === "model" ? "MODEL" : "DESIGN"}</span><img src={`/api/admin/printine/images/${kind}/${encodeURIComponent(item.id)}`} alt="" onError={(event) => { event.currentTarget.hidden = true; }} /></div><div className="printine-source-card__body"><div className="printine-source-card__kicker">{kind === "model" ? `Model · v${item.publishedVersion ?? "—"}` : `Design · rev ${item.revision ?? "—"}`}{imported ? <span className="printine-source-card__imported">Imported</span> : null}</div><h3 title={item.name || item.title || item.id}>{item.name || item.title || item.id}</h3><p>{details}</p><small title={item.id}>{item.id}</small></div><div className="printine-source-card__footer">{imported && !replaceId ? <Link className="btn" href={`/admin/products/${imported.id}`}>Open product →</Link> : <button className="btn primary" type="button" disabled={busyId !== null || Boolean(replaceId && imported && imported.id !== replaceId)} onClick={() => select(item)}>{busyId === item.id ? "Working…" : replaceId ? "Use this model" : "Import draft →"}</button>}</div></article>;
-    })}</div> : <div className="printine-manager__empty">No sources found. Try another search.</div>}<div className="printine-manager__pagination"><span>Page {catalog.pagination?.page || page}{catalog.pagination?.totalPages ? ` of ${catalog.pagination.totalPages}` : ""} · {PAGE_SIZE} per page</span><div><button className="btn" type="button" disabled={page <= 1} onClick={() => { setCatalog(null); setPage(page - 1); }}>Previous</button><button className="btn" type="button" disabled={catalog.pagination?.totalPages ? page >= catalog.pagination.totalPages : catalog.items.length < PAGE_SIZE} onClick={() => { setCatalog(null); setPage(page + 1); }}>Next</button></div></div></> : <div className="printine-manager__empty">{connection.scopes?.includes(kind === "model" ? "models:read" : "designs:read") ? "Loading remote catalog…" : `This key needs ${kind === "model" ? "models:read" : "designs:read"}.`}</div>}</div>}
+    })}</div> : <div className="printine-manager__empty">No sources found. Try another search.</div>}<div className="printine-manager__pagination"><span>Page {catalog.pagination?.page || page}{catalog.pagination?.totalPages ? ` of ${catalog.pagination.totalPages}` : ""} · {PAGE_SIZE} per page</span><div><button className="btn" type="button" disabled={page <= 1} onClick={() => { setCatalog(null); setPage(page - 1); }}>Previous</button><button className="btn" type="button" disabled={catalog.pagination?.totalPages ? page >= catalog.pagination.totalPages : catalog.items.length < PAGE_SIZE} onClick={() => { setCatalog(null); setPage(page + 1); }}>Next</button></div></div></> : <div className="printine-manager__empty">{catalogError ? <div role="alert"><strong>Could not load the {kind === "model" ? "model catalog" : "designer products"}.</strong><p>{catalogError}</p>{kind === "model" && catalogError.includes("model catalog service is temporarily unavailable") && <p>Check that this Gateway has a reachable Model Catalog service.</p>}{connection.apiBaseUrl && <p>Gateway: {connection.apiBaseUrl}</p>}<button className="btn" type="button" onClick={reloadCatalog}>Retry</button></div> : connection.scopes?.includes(kind === "model" ? "models:read" : "designs:read") ? "Loading remote catalog…" : `This key needs ${kind === "model" ? "models:read" : "designs:read"}.`}</div>}</div>}
   </section>;
 }

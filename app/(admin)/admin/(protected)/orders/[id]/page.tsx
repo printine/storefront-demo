@@ -10,6 +10,10 @@ import OrderItems from "./OrderItems";
 import OrderNotes from "./OrderNotes";
 import OrderTimeline from "./OrderTimeline";
 import ShippingAddressEditor from "./ShippingAddressEditor";
+import PrintineFulfillment from "./PrintineFulfillment";
+import { fulfillmentReceipt } from "@/lib/server/printine-fulfillment";
+import { listFulfillmentOrders } from "@/lib/server/fulfillment-orders";
+import { connectionStatus } from "@/lib/server/printine";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +24,14 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   if (!order) notFound();
   const note = getDemoOrderAdminNote(order.id)!;
   const comments = listDemoOrderComments(order.id);
-  const fulfillment = getOrderFulfillment(order.id)!;
+  const fulfillment = getOrderFulfillment(order.id);
+  const fulfillmentOrders = listFulfillmentOrders(order.id);
+  const storeGroup = fulfillmentOrders.find((group) => group.provider === "store");
+  const printineGroups = fulfillmentOrders.filter((group) => group.provider === "printine");
+  const connectedPrintine = printineGroups.length ? connectionStatus() : null;
+  const printine = fulfillmentReceipt(order.id);
   const fulfillmentEvents = listFulfillmentEvents(order.id);
-  const fulfillmentLabel = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" }[fulfillment.status];
+  const fulfillmentLabel = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" }[order.fulfillmentStatus];
   const tags = getDemoOrderTags(order.id);
   const created = new Date(order.createdAt * 1000);
   const placedDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(created);
@@ -33,13 +42,14 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     <div className="order-page__state-grid" aria-label="Order status">
       <div><span>Order</span><strong>Saved</strong><small>Checkout recorded</small></div>
       <div><span>Payment</span><strong>Not charged</strong><small>Demo checkout</small></div>
-      <div><span>Fulfillment</span><strong>{fulfillmentLabel}</strong><small>Manual store status · no Printine request</small></div>
+      <div><span>Fulfillment</span><strong>{fulfillmentLabel}</strong><small>{fulfillmentOrders.length} {fulfillmentOrders.length === 1 ? "fulfillment order" : "fulfillment orders"} · status across all providers</small></div>
     </div>
     <div className="editor"><div className="stack">
-      <OrderFulfillment key={[fulfillment.status, ...fulfillment.holds.map((hold) => hold.id), ...fulfillment.tracking.map((row) => row.id)].join(":")} orderId={order.id} itemCount={order.items.reduce((sum, item) => sum + item.quantity, 0)} initialFulfillment={fulfillment} />
+      {printineGroups.map((group) => <PrintineFulfillment key={group.id} orderId={order.id} fulfillmentOrderId={group.id} externalOrderId={group.externalOrderId} requiredAppId={group.appId} requiredEnvironment={group.environment} connectedAppId={connectedPrintine?.appId ?? null} connectedEnvironment={connectedPrintine?.environment ?? null} items={group.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity, index: entry.index }))} />)}
+      {storeGroup && fulfillment && <OrderFulfillment key={[fulfillment.status, ...fulfillment.holds.map((hold) => hold.id), ...fulfillment.tracking.map((row) => row.id)].join(":")} orderId={order.id} items={storeGroup.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity }))} initialFulfillment={fulfillment} reviewRequired={storeGroup.reviewRequired} />}
       <OrderItems orderId={order.id} items={order.items} />
       <div className="box"><h3>Totals</h3><div className="order-summary"><div><span>Subtotal</span><strong>{money(Math.round(order.subtotal * 100))}</strong></div><div><span>{order.shippingMethod} shipping</span><strong>{money(Math.round(order.shipping * 100))}</strong></div><div className="order-total"><span>Total · not charged</span><strong>{money(Math.round(order.total * 100))}</strong></div></div></div>
     <OrderTimeline orderId={order.id} actorName={actor.name} createdAt={order.createdAt} addressUpdatedAt={order.addressUpdatedAt} initialComments={comments} fulfillmentEvents={fulfillmentEvents} />
-    </div><aside className="stack"><OrderNotes orderId={order.id} initialNote={note} /><div className="box"><h3>Tags</h3>{tags.length ? <div className="orders-page__tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : <p className="muted">No tags yet. Select this order on the order list to add tags.</p>}</div><div className="box"><h3>Customer</h3><b>{order.address.firstName} {order.address.lastName}</b><p>{order.email}<br />{order.customerId ? "Linked to customer account" : "Guest checkout"}</p></div><ShippingAddressEditor orderId={order.id} initialAddress={order.address} addressUpdatedAt={order.addressUpdatedAt} /></aside></div>
+    </div><aside className="stack"><OrderNotes orderId={order.id} initialNote={note} /><div className="box"><h3>Tags</h3>{tags.length ? <div className="orders-page__tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : <p className="muted">No tags yet. Select this order on the order list to add tags.</p>}</div><div className="box"><h3>Customer</h3><b>{order.address.firstName} {order.address.lastName}</b><p>{order.email}<br />{order.customerId ? "Linked to customer account" : "Guest checkout"}</p></div><ShippingAddressEditor orderId={order.id} initialAddress={order.address} addressUpdatedAt={order.addressUpdatedAt} lockedForPrintine={Boolean(printine)} /></aside></div>
   </section>;
 }

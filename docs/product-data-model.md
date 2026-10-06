@@ -17,7 +17,13 @@ This is the implementation contract for the store's **Admin → Products** flow.
 | `design_product` | From approved design work | API's `easy_customize` or `ready_to_buy` | Work title, approved revision, Model ID and mode from `GET /v1/design-products/{id}`; one store default SKU | Store title, description, USD price, categories, collections, status; can refresh same work | App ID, environment, work ID and revision |
 | `manual` | Regular commerce product | `standard` | Merchant title, description and SKU | Title, description, add/edit/remove SKUs, prices, categories, collections, status | None |
 
-The source kind cannot change after creation. The database enforces this with a trigger and a source/mode CHECK constraint; the API also rejects `sourceKind`, `customizationMode`, `sourceId`, `sourceVersion` and `sourceModelId` in product edits. To change a design work to a Model, or a manual product to a Printine product, create a new product. **Only a Model product can replace its Model.** The design work's mode is determined by Printine; refreshing the same work may update its approved mode after review.
+The source kind cannot change after creation. The database enforces this with a trigger and a source/mode CHECK constraint; the API also rejects `sourceKind`, `customizationMode`, `sourceId`, `sourceVersion`, `sourceModelId`, `sourceAppId` and `sourceEnvironment` in product edits. To change a design work to a Model, or a manual product to a Printine product, create a new product. **Only a Model product can replace its Model.** The design work's mode is determined by Printine; refreshing the same work may update its approved mode after review.
+
+### Reconnecting a public Model after changing the App
+
+Saving a Model product as **Published** can reconnect the listing to the currently connected App within the same environment. The backend first reads the public Model through that App's Gateway credentials and verifies the pinned Model ID, published version, complete variant ID set and option values. Merchant fields, local product/variant IDs, SKUs and prices are retained. Reconnection and product edits commit in one transaction; a conflicting import, source/connection change during verification or failed save aborts the transaction. A draft save leaves the original binding intact.
+
+Model details can be read through the current App in the original environment after the same source checks. App-owned design products still require their original App. Sandbox and live products cannot be automatically reconnected across environments. Existing customer drafts, design sessions, previews and frozen order snapshots retain their original App/environment and are not converted or reassigned; new customization uses the reconnected listing's App. Run `node --test tests/product-app-reconnection.test.mjs` for the source, transaction and history regression checks.
 
 ## Database fields
 
@@ -97,3 +103,11 @@ The original Canvas & Co. showcase cards in `lib/catalog.ts` remain fixtures for
 ## What the next developer must integrate
 
 The consumer POD editor is owned by its separate team. Full Custom and Easy Customize detail pages currently show source data only; there is no customer design document or production artwork handoff. `ready_to_buy` has an approved work but the current Gateway does not expose a pinned revision preview or complete fulfillment contract. `/v1/orders` and payment are deferred. Do not attach the existing demo checkout to these products as if it produced Printine orders. Before that phase, define a versioned design/preview reference, sellable design variant contract, order idempotency, source revocation policy, shipping/fulfillment quote, and order snapshot. See `docs/printine-developer-center-integration.md` for the available Gateway capabilities.
+
+## Variant bulk editing
+
+The variant list uses compact option labels and aligned store fields. Model packaging measurements and read-only Printine facts open from each row's details button and are collapsed initially. Imported products bind each local variant ID to its saved `sourceVariantId`; Full Custom orders send that value as `variant_id`, alongside `model_id` and `model_version`. Store `sku` is also included in the order snapshot, but editing it does not change the remote variant mapping.
+
+In the store product editor, select individual variants or all variants and use **Bulk edit** to set or clear selling/compare-at prices, change Active/Draft status, generate unique store SKUs from a prefix and starting number, or update Model packaging measurements. Changes first apply to the local editor; **Save** persists them through the existing product PATCH endpoint and publication validation.
+
+Bulk edits retain Printine variant IDs, option mappings and source cost. Only selected variants are changed. Unchecked packaging fields retain their values; selected blank fields become `null` (unknown). Optional calculated volume uses each variant's resulting length, width and height and remains unknown when a dimension is missing. Price zero remains distinct from an empty price. Invalid prices, compare-at prices below selling prices, invalid measurements or SKU collisions reject the whole edit before any editor values change.

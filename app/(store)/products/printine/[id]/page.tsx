@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cache, Fragment } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { printineRequest } from "@/lib/server/printine";
+import { connectionStatus, printineRequest } from "@/lib/server/printine";
 import { availablePublishedProducts, getProduct } from "@/lib/server/products";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { modelAttributePresets } from "@/lib/model-attributes";
@@ -13,7 +13,7 @@ import { listCategories, listCollections } from "@/lib/server/catalog";
 import { ManualProductPurchase } from "@/components/ManualProductPurchase";
 import { PrintineCustomizationPicker } from "@/components/PrintineCustomizationPicker";
 import { FullCustomProductGallery, FullCustomProductState } from "@/components/FullCustomProductState";
-import { mergeProductMedia, sourceMedia, uploadedMedia, type ProductMediaItem } from "@/lib/product-media";
+import { mergeProductMedia, sourceMediaForProduct, uploadedMedia } from "@/lib/product-media";
 
 type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
@@ -71,7 +71,11 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
   let source: ProductSource = {};
   if (product.sourceKind !== "manual") {
-    try { source = await (await printineRequest(sourcePath)).json() as ProductSource; } catch { if (!preview) notFound(); }
+    try {
+      const connection = connectionStatus();
+      if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
+      source = await (await printineRequest(sourcePath)).json() as ProductSource;
+    } catch { if (!preview) notFound(); }
   }
   const sourceVariants = new Map(source.variants?.map((variant) => [variant.id, variant]) ?? []);
   const sizeRows = product.sourceKind === "model" ? product.variants.map((variant) => {
@@ -90,10 +94,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
-  const versionMatches = (product.sourceKind === "model" ? source.publishedVersion : source.revision) === product.sourceVersion;
-  const publishedMedia = versionMatches ? sourceMedia(source, product.id, preview) : [];
-  const legacy: ProductMediaItem[] = !Array.isArray(source.media) && product.sourceKind !== "manual" ? [{ id: "source:cover", type: "image", name: product.title, url: preview ? `/api/admin/printine/images/${product.sourceKind}/${encodeURIComponent(product.sourceId!)}` : `/api/store/printine-images/${product.id}` }] : [];
-  const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title), publishedMedia.length ? publishedMedia : legacy, product.mediaPreferences, product.sourceImageHidden);
+  const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title, product.imageAltTexts), sourceMediaForProduct(source, product, preview), product.mediaPreferences, product.sourceImageHidden);
   const images = media.filter((item) => item.type === "image").map((item) => item.url);
   const grid = <div className="printine-store-detail__grid">
       {fullCustom ? <FullCustomProductGallery images={images} media={media} title={product.title} /> : <StoreProductGallery images={images} media={media} title={product.title} />}

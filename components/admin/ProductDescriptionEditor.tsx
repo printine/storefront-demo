@@ -10,15 +10,15 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, CodeXml, ImageIcon, Italic, L
 import { adminRequest } from "@/lib/admin/auth-client";
 import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description";
 
-type SavedImage = { id: string; name: string; url: string };
+type SavedImage = { id: string; name: string; url: string; altText?: string };
 type LibraryResponse = { images: SavedImage[]; total: number; pageSize: number };
 
 const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const plainDescriptionHtml = (value: string) => value.trim() ? value.split(/\n\s*\n/).map((paragraph) => `<p>${escapeHtml(paragraph).replaceAll("\n", "<br>")}</p>`).join("") : "";
 
-type Props = { initialHtml: string; onChange: (html: string, text: string) => void };
+type Props = { initialHtml: string; onChange: (html: string, text: string) => void; label?: string; labelId?: string; maxCharacters?: number; disabled?: boolean; saveHint?: string };
 
-export function ProductDescriptionEditor({ initialHtml, onChange }: Props) {
+export function ProductDescriptionEditor({ initialHtml, onChange, label = "Description", labelId = "product-description-label", maxCharacters = 10000, disabled = false, saveHint = "Save the product to publish changes." }: Props) {
   const onChangeRef = useRef(onChange);
   const imageInput = useRef<HTMLInputElement>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -41,7 +41,8 @@ export function ProductDescriptionEditor({ initialHtml, onChange }: Props) {
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), TextAlign.configure({ types: ["heading", "paragraph"], alignments: ["left", "center", "right"] }), Image.configure({ allowBase64: false }), TableKit],
     content: initialHtml,
     immediatelyRender: false,
-    editorProps: { attributes: { class: "product-description-content", role: "textbox", "aria-labelledby": "product-description-label", "aria-multiline": "true" } },
+    editable: !disabled,
+    editorProps: { attributes: { class: "product-description-content", role: "textbox", "aria-labelledby": labelId, "aria-multiline": "true" } },
     onCreate: ({ editor: active }) => setTextLength(active.getText({ blockSeparator: "\n" }).length),
     onUpdate: ({ editor: active }) => {
       const text = active.getText({ blockSeparator: "\n" });
@@ -60,6 +61,8 @@ export function ProductDescriptionEditor({ initialHtml, onChange }: Props) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [libraryOpen, searchQuery, page]);
+
+  useEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
 
   function addLink() {
     if (!editor) return;
@@ -114,7 +117,7 @@ export function ProductDescriptionEditor({ initialHtml, onChange }: Props) {
 
   return <div className="product-description-editor">
     <input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadImage(file); }} />
-    <div className="product-description-toolbar" role="toolbar" aria-label="Description formatting">
+    <div className="product-description-toolbar" role="toolbar" aria-label={`${label} formatting`}>
       <select aria-label="Text style" disabled={sourceMode} value={editor?.isActive("heading", { level: 2 }) ? "h2" : editor?.isActive("heading", { level: 3 }) ? "h3" : "p"} onChange={(event) => { if (event.target.value === "p") editor?.chain().focus().setParagraph().run(); else editor?.chain().focus().toggleHeading({ level: event.target.value === "h2" ? 2 : 3 }).run(); }}><option value="p">Paragraph</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option></select>
       <span className="product-description-toolbar__divider" />
       <button type="button" title="Bold" aria-label="Bold" aria-pressed={editor?.isActive("bold") ?? false} disabled={sourceMode} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold /></button>
@@ -141,10 +144,10 @@ export function ProductDescriptionEditor({ initialHtml, onChange }: Props) {
     </div>
     {linkOpen ? <div className="product-description-link"><input className="input" aria-label="Link URL" autoFocus placeholder="https://example.com or /page" value={linkValue} onChange={(event) => setLinkValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addLink(); } }} /><button className="btn" type="button" onClick={addLink}>{linkValue ? "Apply link" : "Remove link"}</button><button type="button" aria-label="Cancel link" onClick={() => setLinkOpen(false)}>×</button></div> : null}
     <div hidden={sourceMode}><EditorContent editor={editor} /></div>
-    {sourceMode ? <textarea className="product-description-source" aria-label="Description HTML source" spellCheck={false} value={sourceDraft} onChange={(event) => updateSource(event.target.value)} /> : null}
+    {sourceMode ? <textarea className="product-description-source" aria-label={`${label} HTML source`} disabled={disabled} spellCheck={false} value={sourceDraft} onChange={(event) => updateSource(event.target.value)} /> : null}
     {!sourceMode && editor?.isActive("table") ? <div className="product-description-table-actions"><button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column</button><button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>Add row</button><button type="button" onClick={() => editor.chain().focus().deleteTable().run()}>Remove table</button></div> : null}
-    <div className="product-description-foot"><span>{sourceMode ? "Edit supported HTML here. Switch back to see the result; your changes are included when you save." : "Format text, add links, images and tables. Save the product to publish changes."}</span><span className={textLength > 10000 ? "is-over" : ""}>{textLength} / 10,000 characters</span></div>
+    <div className="product-description-foot"><span>{sourceMode ? "Edit supported HTML here. Switch back to see the result; your changes are included when you save." : `Format text, add links, images and tables. ${saveHint}`}</span><span className={textLength > maxCharacters ? "is-over" : ""}>{textLength.toLocaleString()} / {maxCharacters.toLocaleString()} characters</span></div>
     {error ? <p className="err" role="alert">{error}</p> : null}
-    {libraryOpen ? <div className="product-description-library-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setLibraryOpen(false); }}><div className="product-description-library" role="dialog" aria-modal="true" aria-labelledby="description-library-title"><header><h2 id="description-library-title">Add an image to the description</h2><button type="button" aria-label="Close image picker" onClick={() => setLibraryOpen(false)}>×</button></header><div className="product-description-library__tools"><form onSubmit={(event) => { event.preventDefault(); setSearchQuery(libraryQuery.trim()); setPage(1); setLoading(true); }}><input className="input" type="search" placeholder="Search saved images" aria-label="Search saved images" value={libraryQuery} onChange={(event) => setLibraryQuery(event.target.value)} /><button className="btn" type="submit">Search</button></form><button className="btn primary" type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{uploading ? "Uploading…" : "Upload new"}</button></div><div className="product-description-library__body">{loading ? <p className="muted">Loading images…</p> : images.length ? <div className="product-description-library__grid">{images.map((image) => <button type="button" key={image.id} onClick={() => { editor?.chain().focus().setImage({ src: image.url, alt: image.name }).run(); setLibraryOpen(false); }}><img src={image.url} alt="" /><span title={image.name}>{image.name}</span></button>)}</div> : <p className="muted">No saved images. Upload a new image to insert it here.</p>}</div><footer><span>{total} saved images</span><div><button className="btn" type="button" disabled={page <= 1} onClick={() => { setPage(page - 1); setLoading(true); }}>Previous</button><span>Page {page} of {Math.max(1, Math.ceil(total / 48))}</span><button className="btn" type="button" disabled={page * 48 >= total} onClick={() => { setPage(page + 1); setLoading(true); }}>Next</button></div></footer></div></div> : null}
+    {libraryOpen ? <div className="product-description-library-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setLibraryOpen(false); }}><div className="product-description-library" role="dialog" aria-modal="true" aria-labelledby="description-library-title"><header><h2 id="description-library-title">Add an image to {label.toLowerCase()}</h2><button type="button" aria-label="Close image picker" onClick={() => setLibraryOpen(false)}>×</button></header><div className="product-description-library__tools"><form onSubmit={(event) => { event.preventDefault(); setSearchQuery(libraryQuery.trim()); setPage(1); setLoading(true); }}><input className="input" type="search" placeholder="Search saved images" aria-label="Search saved images" value={libraryQuery} onChange={(event) => setLibraryQuery(event.target.value)} /><button className="btn" type="submit">Search</button></form><button className="btn primary" type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{uploading ? "Uploading…" : "Upload new"}</button></div><div className="product-description-library__body">{loading ? <p className="muted">Loading images…</p> : images.length ? <div className="product-description-library__grid">{images.map((image) => <button type="button" key={image.id} onClick={() => { editor?.chain().focus().setImage({ src: image.url, alt: image.altText || image.name }).run(); setLibraryOpen(false); }}><img src={image.url} alt="" /><span title={image.name}>{image.name}</span></button>)}</div> : <p className="muted">No saved images. Upload a new image to insert it here.</p>}</div><footer><span>{total} saved images</span><div><button className="btn" type="button" disabled={page <= 1} onClick={() => { setPage(page - 1); setLoading(true); }}>Previous</button><span>Page {page} of {Math.max(1, Math.ceil(total / 48))}</span><button className="btn" type="button" disabled={page * 48 >= total} onClick={() => { setPage(page + 1); setLoading(true); }}>Next</button></div></footer></div></div> : null}
   </div>;
 }

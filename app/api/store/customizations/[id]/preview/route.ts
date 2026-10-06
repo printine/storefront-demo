@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { customizationOwners } from "@/lib/server/customization-drafts";
 import {
-  CustomizationPreviewError, MAX_CUSTOMIZATION_PREVIEW_BYTES, previewForDraftRevision, saveCustomizationPreview,
+  CustomizationPreviewError, MAX_CUSTOMIZATION_PREVIEW_BYTES, previewForDraftRevision, previewForDraftView, saveCustomizationPreview, saveCustomizationPreviewView,
 } from "@/lib/server/customization-previews";
 import { error, json, validMutation } from "@/lib/server/http";
 
@@ -15,8 +15,9 @@ function requestedRevision(request: NextRequest): number {
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const revision = requestedRevision(request);
+  const viewId = request.nextUrl.searchParams.get("viewId");
   if (!Number.isSafeInteger(revision)) return new Response(null, { status: 404 });
-  const preview = customizationOwners(request).map((owner) => previewForDraftRevision(owner, id, revision)).find(Boolean);
+  const preview = customizationOwners(request).map((owner) => viewId ? previewForDraftView(owner, id, revision, viewId) : previewForDraftRevision(owner, id, revision)).find(Boolean);
   if (!preview) return new Response(null, { status: 404 });
   return new Response(new Uint8Array(preview.bytes), { headers: {
     "Content-Type": preview.mimeType,
@@ -32,6 +33,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const owners = customizationOwners(request);
   if (!owners.length) return error("Design session expired. Reopen the editor.", 401);
   const revision = requestedRevision(request);
+  const viewId = request.nextUrl.searchParams.get("viewId");
+  if (viewId !== null && (!viewId || viewId.length > 200)) return error("Invalid design view.");
   if (!Number.isSafeInteger(revision) || revision < 2) return error("Invalid design revision.");
   const mime = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
   if (mime !== "image/png" && mime !== "image/webp") return error("Upload a PNG or WebP design preview.");
@@ -53,7 +56,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   const { id } = await context.params;
   for (const owner of owners) {
-    try { return json(saveCustomizationPreview(owner, id, revision, bytes, mime), 201); }
+    try { return json(viewId ? await saveCustomizationPreviewView(owner, id, revision, viewId, bytes, mime) : saveCustomizationPreview(owner, id, revision, bytes, mime), 201); }
     catch (cause) {
       if (cause instanceof CustomizationPreviewError && cause.status === 404) continue;
       return error(cause instanceof CustomizationPreviewError ? cause.message : "Could not save the design preview.",

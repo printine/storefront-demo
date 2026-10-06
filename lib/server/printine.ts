@@ -138,3 +138,5 @@ export async function printineRequest(path: string, init: RequestInit = {}, acce
   if (!row) throw new PrintineApiError("Connect a Printine API key in Settings first.", 409);
   return remoteFetch(path, decrypt(row.encrypted_key), init, acceptedStatuses);
 }
+export const protectCredential = encrypt;
+export const revealCredential = decrypt;

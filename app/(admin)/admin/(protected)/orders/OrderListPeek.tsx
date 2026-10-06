@@ -18,7 +18,7 @@ type Props = {
   trigger: HTMLButtonElement | null;
 };
 
-const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", fulfilled: "Fulfilled", delivered: "Delivered" } as const;
+const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" } as const;
 
 export default function OrderListPeek({ order, kind, position, orderCount, onClose, trigger }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);

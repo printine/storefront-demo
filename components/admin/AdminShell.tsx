@@ -14,6 +14,9 @@ const NAV = [
   { href: "/admin/collections", label: "Collections", group: "Catalog", icon: DiamondIcon },
   { href: "/admin/orders", label: "Orders", group: "Sales", icon: ListIcon },
   { href: "/admin/customers", label: "Customers", group: "Sales", icon: UserIcon },
+  { href: "/admin/pages", label: "Pages", group: "Content", icon: FilesIcon },
+  { href: "/admin/menus", label: "Menus", group: "Content", icon: ListIcon },
+  { href: "/admin/files", label: "Files", group: "Content", icon: FilesIcon },
   { href: "/admin/users", label: "Users", group: "System", icon: UsersIcon },
   { href: "/admin/settings", label: "Settings", group: "System", icon: GearIcon },
 ];
@@ -128,6 +131,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
 }
 
+function FilesIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 14h8M8 17h5" /></svg>;
+}
 function SignOutIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 7l5 5-5 5M19 12H8" /></svg>;
 }

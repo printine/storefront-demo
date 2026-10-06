@@ -1,4 +1,4 @@
-import { getProduct, ProductError } from "./products";
+import { assertModelSourceMatches, getProduct, ProductError } from "./products";
 import { connectionStatus, printineRequest } from "./printine";
 
 export type ModelPackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; volumeCm3: number | null; weightGrams: number | null };
@@ -25,13 +25,14 @@ export async function getModelDetails(productId: string): Promise<ModelDetails> 
   if (!product) throw new ProductError("Product not found.", 404);
   if (product.sourceKind !== "model" || !product.sourceId) throw new ProductError("This product has no Printine Model details.", 409);
   const connection = connectionStatus();
-  if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) {
-    throw new ProductError("Reconnect the original Printine App to view Model details.", 409);
+  if (!connection.connected || connection.environment !== product.sourceEnvironment) {
+    throw new ProductError("Connect a Printine App in this product's original environment to view Model details.", 409);
   }
   const remote = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId)}`)).json() as RemoteModelDetails;
   if (remote.id !== product.sourceId || remote.publishedVersion !== product.sourceVersion) {
     throw new ProductError("The published Model version has changed. Replace the Model to load its new details.", 409);
   }
+  assertModelSourceMatches(product, { id: remote.id, publishedVersion: remote.publishedVersion, variants: remote.variants });
   const specs = Array.isArray(remote.specs) ? remote.specs.filter((item) => item && typeof item.name === "string" && Array.isArray(item.values))
     .map((item) => ({ name: item.name, values: item.values.filter((value): value is string => typeof value === "string") })) : [];
   const attributes = Array.isArray(remote.attributes) ? remote.attributes.filter((item) => item && typeof item.code === "string" && typeof item.label === "string" && (typeof item.value === "string" || typeof item.value === "number" || typeof item.value === "boolean" || Array.isArray(item.value)))
