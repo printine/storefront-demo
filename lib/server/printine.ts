@@ -69,13 +69,14 @@ export class PrintineApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-async function remoteFetch(path: string, apiKey: string): Promise<Response> {
+async function remoteFetch(path: string, apiKey: string, init: RequestInit = {}, acceptedStatuses: number[] = []): Promise<Response> {
   const response = await fetch(`${apiBaseUrl()}${path}`, {
-    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json, image/webp" },
+    ...init,
+    headers: { ...Object.fromEntries(new Headers(init.headers)), Authorization: `Bearer ${apiKey}`, Accept: "application/json, image/webp" },
     cache: "no-store",
     signal: AbortSignal.timeout(12000),
   });
-  if (!response.ok) {
+  if (!response.ok && !acceptedStatuses.includes(response.status)) {
     let message = `Printine API returned ${response.status}.`;
     try {
       const payload = await response.json() as { error?: { message?: string } | string };
@@ -132,8 +133,8 @@ export async function verifySavedConnection() {
 
 export function disconnect() { getDb().prepare("DELETE FROM printine_connection WHERE id = 1").run(); }
 
-export async function printineRequest(path: string) {
+export async function printineRequest(path: string, init: RequestInit = {}, acceptedStatuses: number[] = []) {
   const row = connectionRow();
   if (!row) throw new PrintineApiError("Connect a Printine API key in Settings first.", 409);
-  return remoteFetch(path, decrypt(row.encrypted_key));
+  return remoteFetch(path, decrypt(row.encrypted_key), init, acceptedStatuses);
 }

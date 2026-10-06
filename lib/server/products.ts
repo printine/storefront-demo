@@ -5,13 +5,14 @@ import { getDb } from "./db";
 import { connectionStatus, printineRequest } from "./printine";
 import { deleteUnusedImage, imageExists, imageUrl, retainImage } from "./catalog-image";
 import { descriptionImageIds, sanitizeProductDescriptionHtml } from "./product-description";
+import { parseMediaPreferences, type MediaPreferences } from "../product-media";
 
 export type ProductSourceKind = "model" | "design_product" | "manual";
 export type ProductMode = "full_custom" | "easy_customize" | "ready_to_buy" | "standard";
 export type ProductStatus = "draft" | "published";
 export type ProductOption = { name: string; values: { value: string; colorHex?: string }[] };
 export type StoreVariant = { id: string; sourceVariantId: string | null; title: string; optionValues: Record<string, string>; sku: string; priceCents: number | null; compareAtCents: number | null; status: "active" | "draft"; sortOrder: number };
-export type StoreProduct = { id: string; sourceKind: ProductSourceKind; customizationMode: ProductMode; sourceId: string | null; sourceVersion: number | null; sourceModelId: string | null; sourceAppId: string | null; sourceEnvironment: string | null; title: string; description: string; descriptionHtml: string | null; imageId: string | null; imageUrl: string | null; imageIds: string[]; imageUrls: string[]; sourceImageHidden: boolean; seoTitle: string; seoDescription: string; tags: string[]; productAttributes: ModelDisplayAttribute[] | null; options: ProductOption[]; modelPresentation: ModelPresentation | null; slug: string; status: ProductStatus; currency: "USD"; createdAt: number; updatedAt: number; variants: StoreVariant[]; categoryIds: string[]; collectionIds: string[] };
+export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; sourceKind: ProductSourceKind; customizationMode: ProductMode; sourceId: string | null; sourceVersion: number | null; sourceModelId: string | null; sourceAppId: string | null; sourceEnvironment: string | null; title: string; description: string; descriptionHtml: string | null; imageId: string | null; imageUrl: string | null; imageIds: string[]; imageUrls: string[]; sourceImageHidden: boolean; seoTitle: string; seoDescription: string; tags: string[]; productAttributes: ModelDisplayAttribute[] | null; options: ProductOption[]; modelPresentation: ModelPresentation | null; slug: string; status: ProductStatus; currency: "USD"; createdAt: number; updatedAt: number; variants: StoreVariant[]; categoryIds: string[]; collectionIds: string[] };
 
 type ProductRow = { id: string; source_kind: ProductSourceKind; customization_mode: ProductMode; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; title: string; description: string; description_html: string | null; image_id: string | null; source_image_hidden: number; seo_title: string; seo_description: string; tags_json: string; product_attributes_json: string | null; options_json: string; model_presentation_json: string | null; slug: string; status: ProductStatus; currency: "USD"; created_at: number; updated_at: number };
 type VariantRow = { id: string; product_id: string; source_variant_id: string | null; title: string; option_values_json: string; sku: string; price_cents: number | null; compare_at_cents: number | null; status: "active" | "draft"; sort_order: number };
@@ -38,6 +39,8 @@ function hydrate(rows: ProductRow[], db = getDb()): StoreProduct[] {
   const categories = db.prepare("SELECT category_id, product_id FROM catalog_category_products").all() as { category_id: string; product_id: string }[];
   const collections = db.prepare("SELECT collection_id, product_id FROM catalog_collection_products").all() as { collection_id: string; product_id: string }[];
   const variantMap = new Map<string, StoreVariant[]>();
+  const mediaRows = db.prepare("SELECT product_id,settings_json FROM store_product_media_preferences").all() as { product_id: string; settings_json: string }[];
+  const mediaMap = new Map(mediaRows.map((row) => [row.product_id, parseMediaPreferences(JSON.parse(row.settings_json))]));
   const imageMap = new Map<string, string[]>();
   const categoryMap = new Map<string, string[]>();
   const collectionMap = new Map<string, string[]>();
@@ -49,6 +52,7 @@ function hydrate(rows: ProductRow[], db = getDb()): StoreProduct[] {
     id: row.id, sourceKind: row.source_kind, customizationMode: row.customization_mode, sourceId: row.source_id, sourceVersion: row.source_version, sourceModelId: row.source_model_id, sourceAppId: row.source_app_id, sourceEnvironment: row.source_environment,
     title: row.title, description: row.description, descriptionHtml: row.description_html, imageId: row.image_id, imageUrl: imageUrl(row.image_id), imageIds: imageMap.get(row.id) ?? [], imageUrls: (imageMap.get(row.id) ?? []).map((id) => imageUrl(id)!), sourceImageHidden: row.source_image_hidden === 1, seoTitle: row.seo_title, seoDescription: row.seo_description, tags: JSON.parse(row.tags_json) as string[], productAttributes: row.product_attributes_json ? JSON.parse(row.product_attributes_json) as ModelDisplayAttribute[] : null, options: JSON.parse(row.options_json) as ProductOption[], modelPresentation: row.model_presentation_json ? JSON.parse(row.model_presentation_json) as ModelPresentation : null, slug: row.slug, status: row.status, currency: row.currency, createdAt: row.created_at, updatedAt: row.updated_at,
     variants: variantMap.get(row.id) ?? [],
+    mediaPreferences: mediaMap.get(row.id) ?? { order: [], hidden: [] },
     categoryIds: categoryMap.get(row.id) ?? [],
     collectionIds: collectionMap.get(row.id) ?? [],
   }));
@@ -342,6 +346,11 @@ export async function saveProduct(productId: string, input: Record<string, unkno
   const productAttributes = input.productAttributes === undefined ? product.productAttributes : parseProductAttributes(input.productAttributes);
   const imageIds = input.imageIds === undefined ? product.imageIds : input.imageIds;
   const sourceImageHidden = input.sourceImageHidden === undefined ? product.sourceImageHidden : input.sourceImageHidden;
+  let mediaPreferences = product.mediaPreferences ?? { order: [], hidden: [] };
+  if (input.mediaPreferences !== undefined) {
+    try { mediaPreferences = parseMediaPreferences(input.mediaPreferences); }
+    catch { throw new ProductError("Invalid media preferences."); }
+  }
   const tags = input.tags === undefined ? product.tags : input.tags;
   const options = input.options === undefined ? product.options : parseOptions(input.options);
   const modelPresentation = input.modelPresentation === undefined ? product.modelPresentation : parseModelPresentation(input.modelPresentation, product);
@@ -393,6 +402,7 @@ export async function saveProduct(productId: string, input: Record<string, unkno
       const insertImage = db.prepare("INSERT INTO store_product_images (product_id, image_id, sort_order) VALUES (?, ?, ?)");
       imageIds.forEach((id, index) => insertImage.run(product.id, id, index));
       imageIds.forEach((id) => retainImage(db, id));
+      db.prepare("INSERT INTO store_product_media_preferences(product_id,settings_json) VALUES (?,?) ON CONFLICT(product_id) DO UPDATE SET settings_json=excluded.settings_json").run(product.id, JSON.stringify(mediaPreferences));
       descriptionImages.forEach((id) => retainImage(db, id));
       db.prepare("DELETE FROM catalog_category_products WHERE product_id = ?").run(product.id);
       db.prepare("DELETE FROM catalog_collection_products WHERE product_id = ?").run(product.id);

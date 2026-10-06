@@ -19,13 +19,19 @@ export function storefrontProduct(product: StoreProduct): StorefrontProduct | nu
   if (product.status !== "published") return null;
   const activeVariants = product.variants.filter((variant) => variant.status === "active");
   if (!activeVariants.length || activeVariants.some((variant) => variant.priceCents === null)) return null;
+  const hidden = new Set(product.mediaPreferences?.hidden ?? []);
+  const chosen = product.mediaPreferences?.order.find((key) => !hidden.has(key) && !key.startsWith("source:video:") &&
+    (key.startsWith("upload:") ? product.imageIds.includes(key.slice(7)) : product.sourceKind !== "manual" && !product.sourceImageHidden));
+  const chosenUpload = chosen?.startsWith("upload:") ? product.imageUrls[product.imageIds.indexOf(chosen.slice(7))] : null;
+  const chosenSource = chosen?.startsWith("source:") ? chosen === "source:cover" ? `/api/store/printine-images/${product.id}` : `/api/store/product-media/${product.id}/${encodeURIComponent(chosen.slice(7))}` : null;
+  const fallbackUpload = product.imageUrls.find((_url, index) => !hidden.has(`upload:${product.imageIds?.[index]}`));
   return {
     id: product.id,
     slug: product.slug,
     title: product.title,
     sourceKind: product.sourceKind,
     customizationMode: product.customizationMode,
-    imageUrl: product.imageUrls[0] ?? (product.sourceKind !== "manual" && !product.sourceImageHidden ? `/api/store/printine-images/${product.id}` : null),
+    imageUrl: chosenUpload ?? chosenSource ?? fallbackUpload ?? (product.sourceKind !== "manual" && !product.sourceImageHidden && !hidden.has("source:cover") ? `/api/store/printine-images/${product.id}` : null),
     priceCents: Math.min(...activeVariants.map((variant) => variant.priceCents!)),
     activeVariantCount: activeVariants.length,
     categoryIds: product.categoryIds,

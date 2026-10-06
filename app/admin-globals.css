@@ -1892,3 +1892,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .order-timeline__event time { grid-row: 1; }
   .order-timeline__composer-foot { align-items: flex-start; }
 }
+
+.product-media-card > video { display: block; width: 100%; height: 190px; object-fit: contain; background: #111; }
+.product-media-card.is-cover > video { height: 220px; }
+.product-media-order { display: flex; gap: 8px; justify-content: flex-end; padding: 6px 10px; }
+.product-media-order button { padding: 4px 10px; }

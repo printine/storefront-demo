@@ -422,3 +422,8 @@ CREATE TABLE IF NOT EXISTS store_product_variants (
   UNIQUE(product_id, source_variant_id)
 );
 CREATE INDEX IF NOT EXISTS store_product_variants_product ON store_product_variants(product_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS store_product_media_preferences (
+  product_id TEXT PRIMARY KEY REFERENCES store_products(id) ON DELETE CASCADE,
+  settings_json TEXT NOT NULL DEFAULT '{"order":[],"hidden":[]}'
+);

@@ -15,9 +15,10 @@ export type SavedPreview = {
   designData?: Record<string, Record<string, unknown>>;
 };
 
-export function SavedCustomDesignGallery({ images, title, productId, variantId, draftId, basePlate, onPreviewChange }: {
-  images: string[]; title: string; productId: string; variantId: string; basePlate: BasePlate | null;
+export function SavedCustomDesignGallery({ images, altTexts = [], title, productId, variantId, draftId, basePlate, onPreviewChange, media }: {
+  images: string[]; altTexts?: string[]; title: string; productId: string; variantId: string; basePlate: BasePlate | null;
   draftId?: string;
+  media?: import("@/lib/product-media").ProductMediaItem[];
   onPreviewChange?: (preview: SavedPreview | null) => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -95,9 +96,9 @@ export function SavedCustomDesignGallery({ images, title, productId, variantId, 
   };
 
   return <div>
-    {previewUrl ? <StoreProductGallery images={[previewUrl, ...images]} title={`${title} · your design`} />
+    {previewUrl ? <StoreProductGallery images={[previewUrl]} altTexts={[`${title} · your saved design`]} title={`${title} · your design`} />
       : loading || showUnrenderedDesign || error ? <div className="printine-store-detail__image" role={error || unavailableMessage ? "alert" : "status"} aria-live="polite">{error || unavailableMessage || "Preparing your design preview…"}</div>
-      : <StoreProductGallery images={images} title={title} />}
+      : <StoreProductGallery images={images} altTexts={altTexts} media={media} title={title} />}
     {error && previewUrl ? <p role="alert">{error}</p> : null}
     {needsRender && render ? <div aria-hidden="true" style={{ position: "absolute", left: -10000, top: 0, width: 800, height: 800, opacity: 0, pointerEvents: "none" }}>
       <PrintineSemiRenderer render={semiRendererView(render)} designData={saved.designData!} onRendered={storeRenderedPreview}

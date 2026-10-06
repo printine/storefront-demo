@@ -13,10 +13,14 @@ import { listCategories, listCollections } from "@/lib/server/catalog";
 import { ManualProductPurchase } from "@/components/ManualProductPurchase";
 import { PrintineCustomizationPicker } from "@/components/PrintineCustomizationPicker";
 import { FullCustomProductGallery, FullCustomProductState } from "@/components/FullCustomProductState";
+import { mergeProductMedia, sourceMedia, uploadedMedia, type ProductMediaItem } from "@/lib/product-media";
 
 type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
 type ProductSource = {
+  media?: unknown;
+  publishedVersion?: number;
+  revision?: number;
   variants?: { id: string; packaging?: SourcePackaging | null }[];
   attributes?: SourceAttribute[];
   material?: string;
@@ -86,9 +90,13 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
-  const images = product.imageUrls.length ? product.imageUrls : product.sourceKind !== "manual" && !product.sourceImageHidden ? [preview ? `/api/admin/printine/images/${product.sourceKind}/${encodeURIComponent(product.sourceId!)}` : `/api/store/printine-images/${product.id}`] : [];
+  const versionMatches = (product.sourceKind === "model" ? source.publishedVersion : source.revision) === product.sourceVersion;
+  const publishedMedia = versionMatches ? sourceMedia(source, product.id, preview) : [];
+  const legacy: ProductMediaItem[] = !Array.isArray(source.media) && product.sourceKind !== "manual" ? [{ id: "source:cover", type: "image", name: product.title, url: preview ? `/api/admin/printine/images/${product.sourceKind}/${encodeURIComponent(product.sourceId!)}` : `/api/store/printine-images/${product.id}` }] : [];
+  const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title), publishedMedia.length ? publishedMedia : legacy, product.mediaPreferences, product.sourceImageHidden);
+  const images = media.filter((item) => item.type === "image").map((item) => item.url);
   const grid = <div className="printine-store-detail__grid">
-      {fullCustom ? <FullCustomProductGallery images={images} title={product.title} /> : <StoreProductGallery images={images} title={product.title} />}
+      {fullCustom ? <FullCustomProductGallery images={images} media={media} title={product.title} /> : <StoreProductGallery images={images} media={media} title={product.title} />}
       <div className="printine-store-detail__summary">
         <div className="ey">{product.sourceKind === "manual" ? "Store product" : `Printine · ${product.sourceKind === "model" ? "Model Catalog" : "Designer Collection"}`}</div>
         <h1 className="title">{product.title}</h1>

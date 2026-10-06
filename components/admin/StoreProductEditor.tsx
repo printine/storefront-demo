@@ -11,6 +11,7 @@ import { ProductModelPicker } from "./ProductModelPicker";
 import { ProductAttributesEditor, ProductModelDetails } from "./ProductModelDetails";
 import { ProductCategory, ProductOrganization } from "./ProductOrganization";
 import { ProductMediaEditor } from "./ProductMediaEditor";
+import type { MediaPreferences, ProductMediaItem } from "@/lib/product-media";
 import { ProductDescriptionEditor, plainDescriptionHtml } from "./ProductDescriptionEditor";
 import { ProductSearchListing } from "./ProductSearchListing";
 import { Tag } from "./ui";
@@ -53,6 +54,9 @@ export function StoreProductEditor({ id }: { id: string }) {
   const [productAttributes, setProductAttributes] = useState<ModelDisplayAttribute[] | null>(null);
   const [imageIds, setImageIds] = useState<string[]>([]);
   const [sourceImageHidden, setSourceImageHidden] = useState(false);
+  const [sourceMedia, setSourceMedia] = useState<ProductMediaItem[]>([]);
+  const [mediaError, setMediaError] = useState("");
+  const [mediaPreferences, setMediaPreferences] = useState<MediaPreferences>({ order: [], hidden: [] });
   const [options, setOptions] = useState<ProductOption[]>([]);
   const [optionDrafts, setOptionDrafts] = useState<Record<number, string>>({});
   const [variants, setVariants] = useState<StoreVariant[]>([]);
@@ -74,6 +78,7 @@ export function StoreProductEditor({ id }: { id: string }) {
   function load(value: StoreProduct) {
     setProduct(value); setTitle(value.title); setDescription(value.description); setDescriptionHtml(value.descriptionHtml); setDescriptionEditorVersion((version) => version + 1); setSlug(value.slug); setSeoTitle(value.seoTitle); setSeoDescription(value.seoDescription);
     setProductAttributes(value.productAttributes); setImageIds(value.imageIds); setSourceImageHidden(value.sourceImageHidden); setOptions(value.options);
+    setMediaPreferences(value.mediaPreferences ?? { order: [], hidden: [] });
     setVariants(value.variants); setModelPresentation(value.modelPresentation); setModelDetails(null);
     setExpandedVariantIds((current) => {
       const existing = current.filter((variantId) => value.variants.some((variant) => variant.id === variantId));
@@ -88,6 +93,12 @@ export function StoreProductEditor({ id }: { id: string }) {
       .then(([a, b, c]) => { load(a.product); setCategories(b.categories); setCollections(c.collections); })
       .catch((cause) => setError(cause.message));
   }, [id]);
+  useEffect(() => {
+    let active = true;
+    void adminRequest<{ media: ProductMediaItem[] }>(`/products/${id}/media`).then((data) => { if (active) { setSourceMedia(data.media); setMediaError(""); } })
+      .catch(() => { if (active) { setSourceMedia([]); setMediaError("Printine gallery could not be loaded. Your saved media preferences are unchanged."); } });
+    return () => { active = false; };
+  }, [id, product?.sourceId, product?.sourceVersion, product?.sourceAppId]);
   function setVariant(index: number, patch: Partial<StoreVariant>) { setVariants((items) => items.map((item, position) => position === index ? { ...item, ...patch } : item)); }
   function setMeasurement(variantId: string, key: MeasurementKey, text: string) {
     setModelPresentation((current) => {
@@ -154,7 +165,7 @@ export function StoreProductEditor({ id }: { id: string }) {
     setBusy(true); setError(""); setMessage("");
     try {
       const variantPayload = variants.map((item) => ({ id: item.id, title: item.title, sku: item.sku, status: item.status, priceCents: centsFromText(prices[item.id] ?? ""), compareAtCents: centsFromText(comparePrices[item.id] ?? "") }));
-      const result = await adminRequest<{ product: StoreProduct }>(`/products/${id}`, { method: "PATCH", body: JSON.stringify({ title, description, descriptionHtml, slug, seoTitle, seoDescription, ...(productAttributes !== null ? { productAttributes } : {}), tags, imageIds, sourceImageHidden, options, status, categoryIds, collectionIds, variants: variantPayload, ...(product?.sourceKind === "model" && modelPresentation ? { modelPresentation } : {}) }) });
+      const result = await adminRequest<{ product: StoreProduct }>(`/products/${id}`, { method: "PATCH", body: JSON.stringify({ title, description, descriptionHtml, slug, seoTitle, seoDescription, ...(productAttributes !== null ? { productAttributes } : {}), tags, imageIds, sourceImageHidden, mediaPreferences, options, status, categoryIds, collectionIds, variants: variantPayload, ...(product?.sourceKind === "model" && modelPresentation ? { modelPresentation } : {}) }) });
       load(result.product); setMessage(status === "published" ? "Product published." : "Draft saved."); return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save product."); return false; }
     finally { setBusy(false); }
@@ -180,7 +191,8 @@ export function StoreProductEditor({ id }: { id: string }) {
     {error ? <p className="err" role="alert">{error}</p> : null}{message ? <p className="printine-connection__success" role="status">{message}</p> : null}
     <div className="product-edit-grid"><div className="product-edit-main">
       <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
-      <ProductMediaEditor title={title} imageIds={imageIds} sourceImage={sourceImage} sourceImageHidden={sourceImageHidden} busy={busy} onImagesChange={setImageIds} onSourceImageHiddenChange={setSourceImageHidden} onUpload={uploadImages} />
+      {mediaError ? <p className="muted" role="status">{mediaError}</p> : null}
+      <ProductMediaEditor sourceMedia={sourceMedia} mediaPreferences={mediaPreferences} onMediaPreferencesChange={setMediaPreferences} title={title} imageIds={imageIds} sourceImage={sourceImage} sourceImageHidden={sourceImageHidden} busy={busy} onImagesChange={setImageIds} onSourceImageHiddenChange={setSourceImageHidden} onUpload={uploadImages} />
       <ProductCategory categories={categories} categoryIds={categoryIds} onCategoriesChange={setCategoryIds} />
       <div className="box"><h3>Variants</h3>{options.length ? options.map((option, optionIndex) => <div className="option-card" key={`${optionIndex}-${option.name}`}><div className="field"><label>Option name</label>{product.sourceKind === "manual" ? <input className="input" value={option.name} onChange={(event) => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, name: event.target.value } : item))} /> : <div className="product-readonly-field">{option.name}</div>}</div><div className="field"><label>Option values{option.name.toLowerCase() === "color" ? " · Color Hex on Color values" : ""}</label><div className="product-option-values">{option.values.map((value, valueIndex) => <span className="product-option-chip" key={`${valueIndex}-${value.value}`}>{value.colorHex ? <span className="product-color-dot" style={{ background: value.colorHex }} /> : null}{value.value}{product.sourceKind === "manual" && option.name.toLowerCase() === "color" ? <input type="color" aria-label={`Color for ${value.value}`} value={value.colorHex || "#888888"} onChange={(event) => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, values: item.values.map((entry, i) => i === valueIndex ? { ...entry, colorHex: event.target.value } : entry) } : item))} /> : null}{product.sourceKind === "manual" ? <button type="button" aria-label={`Remove ${value.value}`} onClick={() => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, values: item.values.filter((_, i) => i !== valueIndex) } : item))}>×</button> : null}</span>)}{product.sourceKind === "manual" ? <><input className="input" aria-label={`New value for ${option.name}`} placeholder="+ Add value" value={optionDrafts[optionIndex] || ""} onChange={(event) => setOptionDrafts((current) => ({ ...current, [optionIndex]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addOptionValue(optionIndex); } }} /><button className="btn" type="button" onClick={() => addOptionValue(optionIndex)}>+ Add value</button></> : null}</div></div>{product.sourceKind === "manual" ? <button className="btn" type="button" onClick={() => applyManualOptions(options.filter((_, i) => i !== optionIndex))}>Remove option</button> : null}</div>) : <p className="muted">{product.sourceKind === "model" ? "Printine has not supplied option values for this Model." : product.sourceKind === "design_product" ? "This approved design work has one store SKU." : "No options yet. Add an option to generate combinations, or keep one Default SKU."}</p>}
         {product.sourceKind === "manual" ? <button className="btn" type="button" onClick={() => applyManualOptions([...options, { name: "Option", values: [] }])}>+ Add another option</button> : null}

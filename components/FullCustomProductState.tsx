@@ -59,7 +59,7 @@ export function FullCustomProductState({ productId, options, variants, initialVa
   return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, choose, previewLoaded }}>{children}</Context.Provider>;
 }
 
-export function FullCustomProductGallery({ images, title }: { images: string[]; title: string }) {
+export function FullCustomProductGallery({ images, title, altTexts, media }: { images: string[]; title: string; altTexts?: string[]; media?: import("@/lib/product-media").ProductMediaItem[] }) {
   const { productId, selected, preferredDraftId, previewLoaded } = useFullCustomProduct();
-  return <SavedCustomDesignGallery key={selected.id} images={images} title={title} productId={productId} variantId={selected.id} draftId={preferredDraftId} basePlate={null} onPreviewChange={previewLoaded} />;
+  return <SavedCustomDesignGallery key={selected.id} images={images} altTexts={altTexts} media={media} title={title} productId={productId} variantId={selected.id} draftId={preferredDraftId} basePlate={null} onPreviewChange={previewLoaded} />;
 }
