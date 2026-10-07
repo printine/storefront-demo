@@ -7,6 +7,7 @@ import { money } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
 import type { StoreOrder } from "@/lib/types";
 import { ArrowRight, Check, Mail, MapPin, PackageCheck } from "lucide-react";
+import OrderPreviewImage from "@/components/OrderPreviewImage";
 
 function OrderState({ title, message }: { title: string; message?: string }) {
   return <main className="order-confirmation"><div className="w order-confirmation__state">
@@ -90,7 +91,7 @@ function OrderView() {
             <section className="order-confirmation__card" aria-labelledby="order-summary-title">
               <div className="order-confirmation__card-head"><div><span className="order-confirmation__card-kicker">Your purchase</span><h2 id="order-summary-title">Order summary</h2></div><span className="order-confirmation__count">{itemCount} item{itemCount === 1 ? "" : "s"}</span></div>
               <div className="order-confirmation__items">{order.items.map((item, index) => <div className="order-confirmation__item" key={`${item.title}-${item.variant}-${index}`}>
-                <div className="order-confirmation__item-art" aria-hidden="true">{item.previewUrl ? <img src={`${item.previewUrl}${token ? `?access_token=${encodeURIComponent(token)}` : ""}`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : Array.from(item.title)[0] ?? "✳"}</div>
+                {item.previewUrl ? <OrderPreviewImage src={`${item.previewUrl}${token ? `?access_token=${encodeURIComponent(token)}` : ""}`} title={item.title} variant={item.variant} /> : <div className="order-confirmation__item-art" aria-hidden="true">{Array.from(item.title)[0] ?? "✳"}</div>}
                 <div className="order-confirmation__item-info"><strong>{item.title}</strong><span>{item.variant || "Default"} · {item.personalizationMode === "full_custom" ? "Full Custom · " : ""}Qty {item.quantity}</span></div>
                 <strong className="order-confirmation__item-price">{money(item.unitPrice * item.quantity)}</strong>
               </div>)}</div>

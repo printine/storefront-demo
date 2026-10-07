@@ -802,6 +802,22 @@ button.filter-option:hover { background: #f5f2ec; }.filter-option--custom { curs
 .order-confirmation__items { border-top: 1px solid #ebeae4; }
 .order-confirmation__item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 17px 0; border-bottom: 1px solid #ebeae4; }
 .order-confirmation__item-art { display: grid; width: 58px; height: 58px; place-items: center; border-radius: 9px; background: #f2eee7; color: #ac7056; font: 500 28px Georgia, serif; }
+.order-confirmation__item-art--button { position: relative; padding: 0; overflow: hidden; border: 1px solid #e5e3db; background: transparent; cursor: zoom-in; }
+.order-confirmation__item-art--button img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.order-confirmation__item-art--button:hover { border-color: #8a9b82; }
+.order-confirmation__item-art--button:focus-visible { outline: 2px solid #53755b; outline-offset: 3px; }
+.order-confirmation__item-zoom { position: absolute; bottom: 2px; right: 2px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: #fffffff0; color: #38543c; }
+.order-preview-dialog { position: fixed; width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid #e6e5dc; border-radius: 15px; background: #fff; color: #282c24; overflow: auto; box-shadow: 0 24px 80px #18201644; }
+.order-preview-dialog::backdrop { background: #17201899; backdrop-filter: blur(4px); }
+.order-preview-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 20px; border-bottom: 1px solid #ecebe5; }
+.order-preview-dialog__head > div { min-width: 0; }
+.order-preview-dialog__head strong { display: block; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.order-preview-dialog__head span { display: block; margin-top: 4px; color: #7b8075; font-size: 12px; }
+.order-preview-dialog__head button { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid #e8e7df; border-radius: 50%; background: transparent; color: #636b5d; cursor: pointer; }
+.order-preview-dialog__head button:hover { background: #f5f6f1; }
+.order-preview-dialog__head button:focus-visible { outline: 2px solid #53755b; outline-offset: 3px; }
+.order-preview-dialog__image { display: grid; place-items: center; padding: 16px; }
+.order-preview-dialog__image img { display: block; max-width: 100%; max-height: calc(100dvh - 150px); width: auto; height: auto; object-fit: contain; }
 .order-confirmation__item-info { min-width: 0; }
 .order-confirmation__item-info strong { display: block; font-size: 13px; line-height: 1.35; }
 .order-confirmation__item-info span { display: block; margin-top: 6px; color: #7b7d75; font-size: 11px; }
