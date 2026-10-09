@@ -4,7 +4,7 @@ This document describes the **implemented** admin and customer account system. C
 
 ## Requirements and first run
 
-Use Node.js **24.15 or newer** and pnpm 10. The application uses Node's built-in `node:sqlite` API, so it needs a long-running Node server with a writable filesystem. It does not run these account routes on Cloudflare Workers in the current form.
+Use Node.js **24.15 or newer** and pnpm 10 for local development. Local data uses Node's built-in `node:sqlite` API. The Cloudflare deployment uses a SQLite-backed Durable Object through a separate adapter; see [Cloudflare deployment](cloudflare-deployment.md).
 
 ```bash
 pnpm install
@@ -93,4 +93,4 @@ Implemented routes (JSON):
 
 The current database is suitable for local development or a **single Node deployment with persistent disk**. The database is local to one server; do not deploy multiple independent replicas against separate files. `next start` requires write permission to the database path and its directory. Back up SQLite consistently (for example, the SQLite backup API or a filesystem snapshot that includes WAL state).
 
-To move to Cloudflare Workers/D1, replace the database adapter in `lib/server/db.ts` and the synchronous SQL calls in `lib/server/auth.ts` and the account route handlers with D1 bindings; introduce migrations before importing existing data. R2 will be needed for artwork uploads. `docs/storefront-api.md` sketches the future commerce API; those endpoints are **not** implemented by this account layer.
+Cloudflare Workers deployment is implemented with OpenNext and a SQLite-backed Durable Object. It uses an independent database and preserves atomic writes and private file ownership checks. Local databases are not uploaded during deployment. `admin:init` operates only on Node SQLite; cloud installations use the one-time bootstrap described in [Cloudflare deployment](cloudflare-deployment.md). D1 and R2 are not used by this deployment.

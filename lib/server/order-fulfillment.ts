@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import { HOLD_REASONS } from "../order-fulfillment-options";
 import { getDb } from "./db";
@@ -44,8 +45,7 @@ export function listFulfillmentEvents(orderId: string): FulfillmentEvent[] {
 
 export function changeOrderFulfillment(orderId: string, actorName: string, input: FulfillmentAction): OrderFulfillment {
   const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     const order = db.prepare("SELECT id, fulfillment_status, fulfillment_resume_status, delivered_at FROM demo_fulfillment_orders WHERE order_id = ? AND provider = 'store'")
       .get(orderId) as { fulfillment_status: FulfillmentStatus; fulfillment_resume_status: "unfulfilled" | "in_progress" | null; delivered_at: number | null } | undefined;
     if (!order) throw new FulfillmentError("This order has no store-fulfilled items.", 409);
@@ -109,10 +109,6 @@ export function changeOrderFulfillment(orderId: string, actorName: string, input
       for (const row of tracking) insert.run(`trk_${randomUUID()}`, orderId, fulfillmentOrderId, row.number, row.carrier);
       record("fulfilled", "Marked as fulfilled", tracking.length ? tracking.map((row) => `${row.carrier}: ${row.number}`).join("\n") : "No tracking information was added.");
     }
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   return getOrderFulfillment(orderId)!;
 }

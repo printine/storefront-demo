@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import type { DatabaseSync } from "node:sqlite";
 import type { MenuItem, MenuLocation } from "../menus";
 
@@ -19,14 +20,12 @@ export function seedStoreMenus(db: DatabaseSync) {
     ] },
     { title: "Customer account main menu", handle: "customer-account-main-menu", placement: "account", items: [item("Overview", "account"), item("Orders", "orders"), item("Addresses", "addresses"), item("Account settings", "profile")] },
   ];
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     // Recheck inside the write transaction for concurrent first requests.
     if (!db.prepare("SELECT 1 FROM catalog_meta WHERE key = 'store_menus_v1'").get()) {
       const insert = db.prepare("INSERT INTO store_menus (id, title, handle, is_default, placement, items_json, revision, updated_at) VALUES (?, ?, ?, 1, ?, ?, 1, ?)");
       for (const menu of menus) insert.run(`menu_${menu.placement}`, menu.title, menu.handle, menu.placement, JSON.stringify(menu.items), Math.floor(Date.now() / 1000));
       db.prepare("INSERT INTO catalog_meta (key, value) VALUES ('store_menus_v1', '1')").run();
     }
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
 }

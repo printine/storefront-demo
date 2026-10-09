@@ -1,3 +1,5 @@
+import { notifyOrderCountsChanged } from "./order-counts";
+
 export type SessionUser = {
   id: string;
   name: string;
@@ -21,6 +23,7 @@ export async function adminRequest<T>(path: string, options: RequestInit = {}): 
   });
   const data = await response.json() as T & { error?: string };
   if (!response.ok) throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), { status: response.status });
+  if (/^\/orders\/[^/]+\/printine(?:\/|$)/.test(path)) notifyOrderCountsChanged();
   return data;
 }
 

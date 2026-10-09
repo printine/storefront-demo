@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "printine-storefront-demo",
+  "account_id": "d09724ddfaa599a941d16a2de81c79ba",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-10-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "routes": [{ "pattern": "demo.printine.dev", "custom_domain": true }],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "durable_objects": { "bindings": [{ "name": "STOREFRONT_DATABASE", "class_name": "StorefrontDatabase" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StorefrontDatabase"] }],
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "vars": { "PRINTINE_API_BASE_URL": "https://api.printine.dev", "NEXTJS_ENV": "production" },
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 30000 }
+}

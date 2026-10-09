@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { PRODUCTS } from "../catalog";
@@ -29,15 +30,7 @@ export function validProductIds(value: unknown): value is string[] {
 }
 
 export function withTransaction<T>(db: DatabaseSync, work: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = work();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  return databaseTransaction(db, work);
 }
 
 export function replaceProductLinks(db: DatabaseSync, kind: "category" | "collection", id: string, productIds: string[]) {

@@ -544,8 +544,19 @@ CREATE TABLE IF NOT EXISTS printine_change_intents (
  id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
  request_key TEXT NOT NULL, endpoint TEXT NOT NULL, payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
  response_json TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ actor_name TEXT,
  UNIQUE(request_id,request_key)
 );
+-- Merchant-only history: one entry per change revision, shared by responses and webhooks.
+CREATE TABLE IF NOT EXISTS printine_change_events (
+ id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
+ change_id TEXT NOT NULL, request_version INTEGER NOT NULL CHECK(request_version > 0),
+ type TEXT NOT NULL CHECK(type IN ('cancel_items','change_recipient')),
+ status TEXT NOT NULL, action TEXT NOT NULL DEFAULT 'status', actor_name TEXT,
+ request_reason TEXT, result_reason TEXT, detail_json TEXT NOT NULL DEFAULT '{}',
+ created_at REAL NOT NULL, UNIQUE(request_id,change_id,request_version)
+);
+CREATE INDEX IF NOT EXISTS printine_change_events_request ON printine_change_events(request_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS printine_received_events (
  event_id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
  order_version INTEGER NOT NULL, payload_hash TEXT NOT NULL, payload_json TEXT NOT NULL,

@@ -17,6 +17,7 @@ pnpm dev
 The storefront is at [http://localhost:3020](http://localhost:3020). Register at `/account` to create a real customer record; the customer will appear in **Admin → Customers**. Admin users can be created by an owner in **Admin → Users**.
 
 For password recovery, database location, roles, API routes, and deployment limits, read [docs/local-data-and-auth.md](docs/local-data-and-auth.md).
+For the Workers deployment at `demo.printine.dev`, persistent Cloudflare storage and first-owner setup, read [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md).
 For categories, collections, product assignments, and their current demo boundary, read [docs/catalog-management.md](docs/catalog-management.md).
 For delivery zones, available countries, shipping prices, and checkout quotes, read [docs/shipping-and-delivery-design.md](docs/shipping-and-delivery-design.md).
 For the unified product table, three creation paths, SKU/price rules, migration, and admin API, read [docs/product-data-model.md](docs/product-data-model.md).

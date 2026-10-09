@@ -1,3 +1,4 @@
+import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { customerFromRequest } from "@/lib/server/auth";
@@ -28,14 +29,12 @@ export async function POST(request: NextRequest) {
   const id = randomUUID();
   const timestamp = Math.floor(Date.now() / 1000);
   const makeDefault = count.count === 0 || body?.isDefault === true;
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     if (makeDefault) db.prepare("UPDATE customer_addresses SET is_default = 0, updated_at = ? WHERE customer_id = ?").run(timestamp, customer.id);
     db.prepare(`INSERT INTO customer_addresses (id, customer_id, first_name, last_name, phone, country, address1, address2, city, state, postal, is_default, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, customer.id, address.firstName, address.lastName, address.phone, address.country, address.address1, address.address2, address.city, address.state, address.postal, makeDefault ? 1 : 0, timestamp, timestamp);
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
   const row = db.prepare(`SELECT ${ADDRESS_COLUMNS} FROM customer_addresses WHERE id = ? AND customer_id = ?`).get(id, customer.id) as AddressRow;
   return json({ address: publicAddress(row) }, 201);
 }

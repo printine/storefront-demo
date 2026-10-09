@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { MAX_FILE_BYTES, type ContentFile, type FileKind, type FilesResult, type FileUsage } from "../files";
@@ -113,15 +114,13 @@ export function updateFile(id: string, input: Record<string, unknown>) {
 }
 export function deleteFiles(input: unknown) {
   if (!Array.isArray(input) || !input.length || input.length > 50 || input.some((item) => !item || typeof item !== "object" || !validImageId(item.id) || !Number.isSafeInteger(item.revision)) || new Set(input.map((item) => item.id)).size !== input.length) throw new FileError("Select up to 50 different files to delete.");
-  const db = getDb(); db.exec("BEGIN IMMEDIATE");
-  try {
+  const db = getDb(); databaseTransaction(db, () => {
     const rows = input.map((item) => { const row = findRow(db, item.id); if (row.revision !== item.revision) throw new FileError("A selected file changed. Refresh and try again.", 409); return row; });
     const used = usages(db, rows);
     const referenced = rows.find((row) => used.get(row.id)?.length);
     if (referenced) throw new FileError(`“${referenced.file_name}” is in use. Remove its references before deleting.`, 409);
     for (const row of rows) db.prepare(`DELETE FROM ${fileTable(row)} WHERE id = ?`).run(row.id);
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
 }
 export function downloadDisposition(name: string) {
   const encoded = encodeURIComponent(safeName(name)).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);

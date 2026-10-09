@@ -1,5 +1,11 @@
 # Sandbox Printine fulfillment
 
+## Sandbox funding gate — 2026-10-06
+
+New Printine orders are accepted even with no account balance, but wait for an explicitly approved fulfillment quote and sufficient available funds. Merchant order details show Awaiting fulfillment quote / Awaiting account funds / Funds reserved / Simulation settled independently of shipping status; do not create a duplicate shop order when funds are missing. The account view separates total, reserved and available amounts; absent available data is unknown, not the total or zero. Subscribe explicitly to `order.funding.updated`, or use Sync fulfillment to reconcile. Existing subscriptions are not modified and signed events remain App/environment scoped and version ordered.
+
+Simulation quote/refund controls belong to Fulfillment staff, not Storefront or public Gateway writes. Approved cancellation/address changes can release reservations before production, or require financial review after capture; cancellation is not an automatic refund. Buyer order hydration does not expose account balances or funding amounts. Old Printine receipts remain legacy and are never backcharged. No Storefront database migration, actual buyer payment, account recharge provider, Live charge or DSFulfill call is introduced. See [Fulfillment funding runbook](../../printine-fulfillment-center/docs/SANDBOX_FUNDING.md).
+
 ## Split Printine parcels
 
 Fulfillment Center can register multiple Sandbox parcels against one accepted child order, allocating quantities from the same frozen purchase lines. A single purchased line can ship in batches through different carriers. Order reads and signed events add `shipments` and `shipping_summary`; partial shipment keeps remote status `fulfillment`, and the shop derives “Partially shipped” from the quantity summary. Multiple carriers do not create a second sale, payment, child submission or idempotency key.
@@ -54,9 +60,17 @@ SQLite schema version 29 adds order artwork manifest / file tables and an archiv
 
 ## Merchant cancellation and address-change requests
 
+Admin order Timeline records accepted submissions, proposal confirmations, withdrawals and observed Printine review/application results. Changes are deduplicated by fulfillment request, change ID and request revision, so refreshes and idempotent retries do not add duplicate activity. Local actions retain the original staff name; fulfillment results keep the provider attribution. Existing accepted intents and verified webhook history are reconciled on load, while private queries supply the original submission/current decision timestamps and decision reasons. Missing intermediate historical revisions are not invented. These merchant-only records and requested address details are never added to buyer order responses.
+
+**Refresh requests** updates both the request cards and Timeline. A rejected request shows **Rejection reason** even when its details are collapsed, and the same reason is visible in Timeline. If Printine has not supplied a reason, the UI says so. Minimal signed webhooks can record the decision immediately; its private reason is filled in by the next request refresh. The **View activity in Timeline** link jumps to the order history. This adds a local history table and a nullable staff-name field to saved intents; schema initialization also works for already-running development database connections.
+
 2026-10-05 adds **Order changes** to accepted Printine fulfillment groups in Admin order detail. The server resolves the original remote order from the local order/group, verifies the currently connected owning Sandbox App and uses the existing encrypted server-side key. The admin proxy supports private capabilities/query plus submit/confirm/withdraw, never fulfillment review/apply. Buyers see minimal pending/result state and effective cancellation counts only; their original purchase totals and address book are not rewritten.
 
 SQLite schema 34 adds `printine_change_intents`. Endpoint, complete payload, hash and request key are saved before sending; unknown connection/5xx results remain queryable and retriable across refresh with the same key. Explicit 4xx refusals retain their error record and close that local pending intent. The UI freezes submitted payloads, supports saved-intent retries and uses a native accessible dialog. Query checks matching capability/list/receipt versions before exposing a new action. Cancellation acceptance is not application or refund; proposal confirmation is not final execution. Unknown fees cannot be confirmed.
+
+Address-change forms retain separate first and last names, prefilled from the frozen checkout address or a locally recorded applied change. Both fields stay in the local intent for refresh/retry; the server combines them into the existing Gateway `recipient.name` field and removes the local name fields before forwarding. Pending or rejected requests do not replace the effective recipient. Legacy full-name requests remain compatible; an unfamiliar full name is shown for reference and requires explicit first/last entry rather than guessing the split.
+
+The Country / region dropdown reads the same delivery destinations as checkout, displays country names and submits two-letter codes. The current effective country remains selectable if it has since been removed from the shop's delivery configuration.
 
 The receiver accepts cancelled status, applies minimal `change_summary` and cancelled item quantities with existing signature/event-ID/order-version rules, and retains parcel tracking. Full approved cancellation is shown as Cancelled; partial progress uses effective quantities. Register `order.change.updated` and `order.cancelled` explicitly on the App webhook endpoint; existing subscriptions are not modified. No new signing secret is required.
 

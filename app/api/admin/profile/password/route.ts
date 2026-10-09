@@ -1,3 +1,4 @@
+import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { adminFromRequest, clearSessionCookie } from "@/lib/server/auth";
@@ -19,16 +20,11 @@ export async function POST(request: NextRequest) {
   const row = db.prepare("SELECT password_hash FROM admin_users WHERE id = ?").get(actor.id) as { password_hash: string };
   if (!verifyPassword(current, row.password_hash)) return error("Current password is incorrect.", 403);
   if (current === next) return error("Choose a different new password.");
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?")
       .run(hashPassword(next), Math.floor(Date.now() / 1000), actor.id);
     db.prepare("DELETE FROM admin_sessions WHERE user_id = ?").run(actor.id);
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   const response = NextResponse.json({ ok: true, reauthenticate: true }, { headers: { "Cache-Control": "no-store" } });
   clearSessionCookie(response, "admin");
   return response;

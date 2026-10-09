@@ -12,7 +12,10 @@
     "smoke:printine": "pnpm build && node scripts/smoke-printine.mjs",
     "smoke:auto-fulfillment": "pnpm build && node scripts/smoke-auto-fulfillment.mjs",
     "admin:init": "node scripts/init-admin.mjs",
-    "seed:manual": "node scripts/seed-manual-products.mjs"
+    "seed:manual": "node scripts/seed-manual-products.mjs",
+    "build:cloudflare": "opennextjs-cloudflare build",
+    "preview:cloudflare": "pnpm build:cloudflare && wrangler dev --port 3030",
+    "deploy:cloudflare": "pnpm build:cloudflare && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
@@ -27,21 +30,32 @@
     "@tiptap/starter-kit": "3.31.4",
     "i18n-iso-countries": "7.14.0",
     "lucide-react": "1.51.0",
-    "next": "16.3.5",
+    "next": "16.3.8",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "sanitize-html": "^2.18.0"
+    "sanitize-html": "^2.18.0",
+    "yet-another-react-lightbox": "3.32.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261008.1",
+    "@opennextjs/cloudflare": "1.20.9",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^24.19.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/sanitize-html": "^2.16.2",
     "eslint": "^9",
-    "eslint-config-next": "16.3.5",
+    "eslint-config-next": "16.3.8",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "4.149.0"
   },
-  "packageManager": "pnpm@10.5.2"
+  "packageManager": "pnpm@10.5.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp"
+    ]
+  }
 }

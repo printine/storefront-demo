@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
+import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
+import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
 
@@ -29,6 +30,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<SessionUser | null>(null);
   const [authError, setAuthError] = useState("");
+  const [unfulfilledCount, setUnfulfilledCount] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -46,6 +48,31 @@ export function AdminShell({ children }: { children: ReactNode }) {
     });
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true, revision = 0;
+    const refresh = async () => {
+      const requestRevision = ++revision;
+      try {
+        const result = await adminRequest<{ unfulfilled: number }>("/orders/summary");
+        if (active && requestRevision === revision && Number.isSafeInteger(result.unfulfilled) && result.unfulfilled >= 0) setUnfulfilledCount(result.unfulfilled);
+      } catch { /* Keep the last known count if a background refresh is unavailable. */ }
+    };
+    const refreshVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    void refresh();
+    const timer = window.setInterval(refreshVisible, 30000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener(ORDER_COUNTS_UPDATED, refreshVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener(ORDER_COUNTS_UPDATED, refreshVisible);
+    };
+  }, [pathname, ready]);
 
   const crumb = useMemo(() => {
     const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
@@ -87,10 +114,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
                 className={`nav-btn ${pathname === item.href || pathname.startsWith(`${item.href}/`) ? "active" : ""}`}
-                title={collapsed ? item.label : undefined}
+                title={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders · ${unfulfilledCount} unfulfilled` : collapsed ? item.label : undefined}
+                aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : undefined}
               >
                 <item.icon />
                 <span className="nav-text">{item.label}</span>
+                {item.href === "/admin/orders" && unfulfilledCount !== null ? <span className="nav-count" aria-hidden="true">{unfulfilledCount}</span> : null}
               </Link>
             </div>
           ))}

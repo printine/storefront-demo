@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyOrderCountsChanged } from "@/lib/admin/order-counts";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,10 +15,12 @@ import OrderListPeek, { type PeekKind, type PeekPosition } from "./OrderListPeek
 
 type DateRange = "all" | "today" | "week";
 type SortOrder = "newest" | "oldest";
+type StatusFilter = "all" | DemoOrder["fulfillmentStatus"];
 const PAGE_SIZE = 20;
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 const fulfillmentLabels = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" } as const;
+const statusFilters = ["all", "unfulfilled", "in_progress", "on_hold", "partially_fulfilled", "fulfilled", "delivered", "cancelled"] as const;
 const markStatuses: FulfillmentStatus[] = ["unfulfilled", "in_progress", "fulfilled", "on_hold", "delivered"];
 type BulkMode = "add_tags" | "remove_tags" | "mark" | null;
 type ActivePeek = { orderId: string; kind: PeekKind; position: PeekPosition; trigger: HTMLButtonElement };
@@ -30,6 +34,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<DateRange>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<SortOrder>("newest");
   const [page, setPage] = useState(1);
   const [peek, setPeek] = useState<ActivePeek | null>(null);
@@ -49,14 +54,17 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
   const todayCount = orders.filter((order) => order.createdAt >= todayStart).length;
   const orderValue = orders.reduce((total, order) => total + order.total, 0);
   const needsFulfillment = orders.filter((order) => order.fulfillmentStatus !== "fulfilled" && order.fulfillmentStatus !== "delivered").length;
-  const rows = useMemo(() => {
+  const matchingOrders = useMemo(() => {
     const term = query.trim().toLowerCase();
     return orders.filter((order) => {
       if (range === "today" && order.createdAt < todayStart) return false;
       if (range === "week" && order.createdAt < now - 7 * 86400) return false;
       return !term || (order.orderNo + " " + order.address.firstName + " " + order.address.lastName + " " + order.email + " " + order.items.map((item) => item.title).join(" ")).toLowerCase().includes(term);
-    }).sort((a, b) => sort === "newest" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt);
-  }, [orders, query, range, sort, todayStart, now]);
+    });
+  }, [orders, query, range, todayStart, now]);
+  const rows = useMemo(() => matchingOrders
+    .filter((order) => statusFilter === "all" || order.fulfillmentStatus === statusFilter)
+    .sort((a, b) => sort === "newest" ? b.createdAt - a.createdAt : a.createdAt - b.createdAt), [matchingOrders, statusFilter, sort]);
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const visibleRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -88,6 +96,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
       const response = await fetch("/api/admin/orders/bulk", { method: "POST", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify(action) });
       const result = await response.json() as { updated?: number; skipped?: number; error?: string };
       if (!response.ok) throw new Error(result.error || "Orders could not be updated.");
+      notifyOrderCountsChanged();
       setMode(null); setSelected([]); setBulkMessage(`${result.updated ?? 0} ${result.updated === 1 ? "order" : "orders"} updated${result.skipped ? ` · ${result.skipped} unchanged` : ""}.`); router.refresh();
     } catch (cause) { setBulkError(cause instanceof Error ? cause.message : "Orders could not be updated."); }
     finally { setBusy(false); }
@@ -113,6 +122,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
 
   function changeRange(value: DateRange) { setPeek(null); setRange(value); setPage(1); }
   function changeQuery(value: string) { setPeek(null); setQuery(value); setPage(1); }
+  function changeStatus(value: StatusFilter) { setPeek(null); setStatusFilter(value); setPage(1); setSelected([]); setBulkMessage(""); }
 
   function togglePeek(event: React.MouseEvent<HTMLButtonElement>, order: DemoOrder, kind: PeekKind) {
     if (peek?.orderId === order.id && peek.kind === kind) { setPeek(null); return; }
@@ -146,9 +156,16 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
       <div className="orders-page__panel-heading"><div><h2>Order list</h2><p>{rows.length} {rows.length === 1 ? "order" : "orders"} shown</p></div></div>
       <div className="orders-page__controls">
         <div className="orders-page__tabs" role="group" aria-label="Filter orders by date">
-          {([["all", "All orders"], ["today", "Today"], ["week", "Last 7 days"]] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "active" : ""} aria-pressed={range === value} onClick={() => changeRange(value)}>{label}</button>)}
+          {([["all", "All dates"], ["today", "Today"], ["week", "Last 7 days"]] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "active" : ""} aria-pressed={range === value} onClick={() => changeRange(value)}>{label}</button>)}
         </div>
         <div className="orders-page__control-row"><label className="orders-page__search"><Search size={16} aria-hidden="true" /><input type="search" placeholder="Search orders, customers or products" aria-label="Search orders" value={query} onChange={(event) => changeQuery(event.target.value)} /></label><select aria-label="Sort orders" value={sort} onChange={(event) => { setPeek(null); setSort(event.target.value as SortOrder); setPage(1); }}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></div>
+      </div>
+      <div className="orders-page__status-tabs" role="group" aria-label="Filter orders by fulfillment status">
+        {statusFilters.map((value) => {
+          const label = value === "all" ? "All orders" : fulfillmentLabels[value];
+          const count = value === "all" ? matchingOrders.length : matchingOrders.filter((order) => order.fulfillmentStatus === value).length;
+          return <button key={value} type="button" className={statusFilter === value ? "active" : ""} aria-pressed={statusFilter === value} onClick={() => changeStatus(value)}><span>{label}</span><span className="orders-page__status-count">{count}</span></button>;
+        })}
       </div>
       {selected.length ? <div className="orders-page__bulkbar"><strong>{selected.length} selected</strong><button type="button" onClick={() => setSelected([])}>Clear</button><span className="orders-page__bulkbar-divider" /><button type="button" onClick={() => openBulk("add_tags")}><Tags size={14} /> Add tags</button><button type="button" onClick={() => openBulk("remove_tags")}><Tags size={14} /> Remove tags</button><details className="orders-page__bulk-menu"><summary>Mark as <ChevronDown size={14} /></summary><div>{markStatuses.map((status) => <button key={status} type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); openBulk("mark", status); }}>{fulfillmentLabels[status]}</button>)}</div></details></div> : null}
       {bulkMessage ? <p className="orders-page__bulk-message" role="status">{bulkMessage}</p> : null}
@@ -164,7 +181,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
           <td><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span>{order.fulfillments && order.fulfillments.length > 1 ? <span className="orders-page__subline">{order.fulfillments.length} fulfillment orders</span> : null}</td>
           <td><Link className="orders-page__view" href={"/admin/orders/" + order.id} aria-label={"View order " + order.orderNo}><ArrowRight size={16} aria-hidden="true" /></Link></td>
         </tr>; })}
-        {!rows.length ? <tr><td colSpan={9} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); }}>Clear filters</button> : null}</td></tr> : null}
+        {!rows.length ? <tr><td colSpan={9} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another status, date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); changeStatus("all"); }}>Clear filters</button> : null}</td></tr> : null}
       </tbody></table></div>
       {rows.length > PAGE_SIZE ? <div className="orders-page__pagination"><span>Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, rows.length)} of {rows.length}</span><div><button type="button" disabled={currentPage === 1} onClick={() => { setPeek(null); setPage(currentPage - 1); }}>Previous</button><span>Page {currentPage} of {pageCount}</span><button type="button" disabled={currentPage === pageCount} onClick={() => { setPeek(null); setPage(currentPage + 1); }}>Next</button></div></div> : null}
     </div>

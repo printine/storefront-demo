@@ -93,6 +93,17 @@ test("fulfilled order updates are idempotent, version ordered and order identity
   assert.equal(result.logs.at(-1).orderId, "ord_fixture");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM printine_received_events").get().n, 2);
 });
+test("funding notifications update merchant receipts without advancing production or overwriting newer funds", (t) => {
+  const { order, send, db } = fixture(t); order();
+  const funding = { simulation: true, status: "awaiting_funds", review_required: false, currency: "USD", required_minor: 2500, reserved_minor: 0, captured_minor: 0, refunded_minor: 0, version: 2 };
+  send(event({ event_id: "fund_wait", type: "order.funding.updated", data: { status: "created", funding } }));
+  let row = db.prepare("SELECT remote_status,receipt_json FROM printine_order_requests").get(); assert.equal(row.remote_status, "created"); assert.equal(JSON.parse(row.receipt_json).funding.status, "awaiting_funds");
+  send(event({ event_id: "fund_reserved", type: "order.funding.updated", order_version: 3, data: { status: "created", funding: { ...funding, status: "reserved", reserved_minor: 2500, version: 3 } } }));
+  send(event({ event_id: "fund_stale", type: "order.funding.updated", data: { status: "created", funding } }));
+  row = db.prepare("SELECT remote_status,receipt_json FROM printine_order_requests").get(); assert.equal(JSON.parse(row.receipt_json).funding.status, "reserved"); assert.equal(row.remote_status, "created");
+  assert.throws(() => send(event({ event_id: "fund_invalid", order_version: 4, data: { status: "created", funding: { ...funding, required_minor: -1 } } })), (cause) => cause.status === 422);
+  assert.equal(db.prepare("SELECT remote_version FROM printine_order_requests").get().remote_version, 3);
+});
 test("events arriving before submission receipts are logged as queued and retained", (t) => {
   const { order, send, db, logs } = fixture(t); order(true); send(event());
   assert.equal(logs.listWebhookLogs(new URLSearchParams()).logs[0].outcome, "queued");

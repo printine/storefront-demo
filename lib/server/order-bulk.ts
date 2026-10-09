@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import { HOLD_REASONS } from "../order-fulfillment-options";
 import { getDb } from "./db";
@@ -39,8 +40,7 @@ export function bulkUpdateDemoOrders(actorName: string, input: BulkOrderAction):
   const db = getDb();
   let updated = 0;
   let skipped = 0;
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     const find = db.prepare(`SELECT o.order_no, f.id AS fulfillment_order_id, f.fulfillment_status, f.delivered_at
       FROM demo_orders o LEFT JOIN demo_fulfillment_orders f ON f.order_id = o.id AND f.provider = 'store'
       WHERE o.id = ?`);
@@ -97,10 +97,6 @@ export function bulkUpdateDemoOrders(actorName: string, input: BulkOrderAction):
         updated++;
       }
     }
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   return { updated, skipped };
 }

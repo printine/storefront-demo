@@ -5,6 +5,7 @@ import { CheckCircle2, ChevronDown, Clock3, FlaskConical, Package, RefreshCw } f
 import { adminRequest } from "@/lib/admin/auth-client";
 import { readPrintineShipments, readPrintineShippingSummary, type PrintineShipment, type PrintineShippingSummary } from "@/lib/printine-shipments";
 import PrintineOrderChanges from "@/components/admin/PrintineOrderChanges";
+import { readPrintineFunding, printineFundingLabels } from "@/lib/printine-funding";
 type Fulfillment = {
     state: string;
     environment: string;
@@ -56,6 +57,7 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
         setBusy(false);
     } }
     const shipments = readPrintineShipments(data?.receipt), summary = readPrintineShippingSummary(data?.receipt);
+    const funding = readPrintineFunding(data?.receipt);
     const progressLabel = data?.status === "exception" ? "Needs attention" : summary?.status === "partially_shipped" ? "Partially shipped" : summary?.status === "partially_delivered" ? "Partially delivered" : data?.status || data?.state;
     const statusLabel = progressLabel ? ({ production: "In production", fulfillment: "Preparing shipment" }[progressLabel] || progressLabel.replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase())) : "Not submitted";
     const statusTone = ["exception", "failed"].includes(data?.status || data?.state || "") ? "attention" : ["shipped", "delivered"].includes(progressLabel || "") ? "success" : progressLabel === "cancelled" || !data ? "neutral" : "progress";
@@ -68,7 +70,8 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
         <span className={`printine-fulfillment__status printine-fulfillment__status--${statusTone}`}><i aria-hidden="true" />{statusLabel}</span>
       </div>
 
-      <div className="printine-fulfillment__sandbox"><FlaskConical size={14} aria-hidden="true" /><span>Sandbox · no payment, production charge or DSFulfill execution</span></div>
+      <div className="printine-fulfillment__sandbox"><FlaskConical size={14} aria-hidden="true" /><span>Sandbox · simulated funds only, no real payment or DSFulfill execution</span></div>
+      {funding ? <div className="fulfillment-assignment__notice" role="status"><strong>{printineFundingLabels[funding.status]}{funding.review_required ? " · Finance review required" : ""}</strong>{["awaiting_quote", "awaiting_funds"].includes(funding.status) ? <p>Order accepted; production is blocked until a quote is approved and account funds are reserved. Do not submit a duplicate order.</p> : null}{funding.required_minor != null ? <p>Approved Sandbox fulfillment quote: {funding.currency} {(funding.required_minor / 100).toFixed(2)}</p> : null}</div> : null}
       <div className="fulfillment-assignment__items">{items.map((item, index) => <div key={index}><span>{item.title}</span><b>× {item.quantity}</b></div>)}</div>
 
       {data ? <>
