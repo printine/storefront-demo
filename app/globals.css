@@ -230,6 +230,7 @@ footer { background: #ebe7dc; padding: 60px 0 24px; margin-top: 0; }
 .footer-bottom { border-top: 1px solid #d7d1c5; padding-top: 22px; display: flex; justify-content: space-between; gap: 20px; color: #79756b; font-size: 11px; }
 .header-track { color: #625d53; font-size: 13px; font-weight: 650; white-space: nowrap; }.header-track:hover { color: var(--clay); }
 .footer-brand { max-width: 270px; flex: none; }
+.footer-demo-link { display: inline-block; margin-top: 18px; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
 .footer-links { display: grid; grid-template-columns: repeat(4, minmax(110px, 1fr)); gap: 27px; flex: 1; max-width: 690px; font-weight: 400; }
 .footer-links > div { display: flex; flex-direction: column; align-items: start; gap: 13px; }
 .footer-links h3 { margin: 0 0 8px; font: 700 11px Arial, sans-serif; letter-spacing: .13em; text-transform: uppercase; }

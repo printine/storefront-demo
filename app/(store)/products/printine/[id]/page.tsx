@@ -14,6 +14,8 @@ import { ManualProductPurchase } from "@/components/ManualProductPurchase";
 import { PrintineCustomizationPicker } from "@/components/PrintineCustomizationPicker";
 import { FullCustomProductGallery, FullCustomProductState } from "@/components/FullCustomProductState";
 import { mergeProductMedia, sourceMediaForProduct, uploadedMedia } from "@/lib/product-media";
+import { NO_INDEX, pageMetadata } from "@/lib/seo";
+import { storefrontProduct } from "@/lib/storefront-products";
 
 type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
@@ -45,14 +47,11 @@ const productForView = cache(async (key: string, preview: boolean) => {
 });
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const preview = (await searchParams).preview === "1";
+  const query = await searchParams;
+  const preview = query.preview === "1";
   const product = await productForView((await params).id, preview);
-  if (!product) notFound();
-  return {
-    title: product.seoTitle || product.title,
-    description: product.seoDescription || product.description.slice(0, 160) || `Discover ${product.title} at Canvas & Co.`,
-    ...(preview ? { robots: { index: false, follow: false } } : {}),
-  };
+  if (!product) return { title: "Product not found", robots: NO_INDEX };
+  return pageMetadata(product.seoTitle || product.title, product.seoDescription || `${product.description.slice(0, 110) || `Explore ${product.title}`}. Try this product in the Printine print on demand demo.`, `/products/printine/${product.slug}`, { image: storefrontProduct(product)?.imageUrl, noIndex: preview || query.edit === "1" || Boolean(query.draft) });
 }
 
 export default async function PrintineProductPage({ params, searchParams }: PageProps) {
