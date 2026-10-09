@@ -1,11 +1,14 @@
+import { databaseTransaction } from "./database-transaction";
 import { mkdirSync, readFileSync, chmodSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { CATEGORIES, PRODUCTS } from "../catalog";
 import { seedStoreMenus } from "./menu-defaults";
+import { databaseContext } from "./database-context";
 
 const globalDb = globalThis as typeof globalThis & { __printineDb?: DatabaseSync; __printineSchemaVersion?: number };
+const initializedDurableDatabases = new WeakSet<DatabaseSync>();
 
 export function databasePath() {
   const configured = process.env.PRINTINE_DB_PATH || "data/printine.sqlite";
@@ -13,8 +16,16 @@ export function databasePath() {
 }
 
 export function getDb(): DatabaseSync {
+  const durable = databaseContext.getStore();
+  if (durable) {
+    if (!initializedDurableDatabases.has(durable.db)) {
+      databaseTransaction(durable.db, () => initialize(durable.db));
+      initializedDurableDatabases.add(durable.db);
+    }
+    return durable.db;
+  }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 36 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 37 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -29,7 +40,7 @@ export function getDb(): DatabaseSync {
 }
 
 function initialize(db: DatabaseSync) {
-  db.exec(readFileSync(join(process.cwd(), "db/schema.sql"), "utf8"));
+  db.exec(databaseContext.getStore()?.schema ?? readFileSync(join(process.cwd(), "db/schema.sql"), "utf8"));
   // The first local draft schema indexed the Model version but omitted its ID.
   db.exec(`DROP INDEX IF EXISTS customization_drafts_owner_variant;
     CREATE UNIQUE INDEX customization_drafts_owner_variant ON customization_drafts
@@ -56,6 +67,9 @@ function initialize(db: DatabaseSync) {
   migrateDemoOrderRequestFingerprints(db);
   migrateOrderPreviews(db);
   migrateFulfillmentOrders(db);
+  if (!(db.prepare("PRAGMA table_info(printine_change_intents)").all() as { name: string }[]).some(column => column.name === "actor_name")) {
+    db.exec("ALTER TABLE printine_change_intents ADD COLUMN actor_name TEXT");
+  }
   // Populate the gallery once from existing cover images; later edits use ordered gallery rows.
   db.exec("INSERT OR IGNORE INTO store_product_images (product_id, image_id, sort_order) SELECT id, image_id, 0 FROM store_products WHERE image_id IS NOT NULL");
   db.exec(`UPDATE catalog_images SET retained = 1 WHERE retained = 0 AND id IN (
@@ -64,7 +78,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 36;
+  globalDb.__printineSchemaVersion = 37;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {
@@ -144,9 +158,7 @@ function migrateFulfillmentOrders(db: DatabaseSync) {
   if (!groupColumns.has("review_required")) db.exec("ALTER TABLE demo_fulfillment_orders ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0");
   const orders = db.prepare("SELECT id FROM demo_orders WHERE NOT EXISTS (SELECT 1 FROM demo_fulfillment_orders WHERE order_id = demo_orders.id)").all() as { id: string }[];
   for (const order of orders) {
-    db.exec("BEGIN IMMEDIATE");
-    try { allocateFulfillmentOrders(db, order.id, true); db.exec("COMMIT"); }
-    catch (cause) { db.exec("ROLLBACK"); throw cause; }
+    databaseTransaction(db, () => allocateFulfillmentOrders(db, order.id, true));
   }
 }
 
@@ -159,7 +171,7 @@ function migrateDemoOrderFulfillment(db: DatabaseSync) {
   if (!trackingColumns.has("voided_at")) db.exec("ALTER TABLE demo_order_tracking ADD COLUMN voided_at INTEGER");
   const eventSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'demo_order_fulfillment_events'").get() as { sql: string }).sql;
   if (!eventSql.includes("'delivered'")) {
-    db.exec(`BEGIN;
+    databaseTransaction(db, () => db.exec(`
       CREATE TABLE demo_order_fulfillment_events_v2 (
         id TEXT PRIMARY KEY,
         order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE,
@@ -173,7 +185,7 @@ function migrateDemoOrderFulfillment(db: DatabaseSync) {
       DROP TABLE demo_order_fulfillment_events;
       ALTER TABLE demo_order_fulfillment_events_v2 RENAME TO demo_order_fulfillment_events;
       CREATE INDEX demo_order_fulfillment_events_order ON demo_order_fulfillment_events(order_id, created_at DESC, id DESC);
-    COMMIT;`);
+    `));
   }
 }
 
@@ -248,16 +260,14 @@ function migrateProductEditor(db: DatabaseSync) {
   if (db.prepare("SELECT 1 FROM catalog_meta WHERE key = 'product_editor_v2'").get()) return;
   const missing = db.prepare(`SELECT p.id, p.source_id FROM store_products p
     WHERE p.source_kind = 'model' AND NOT EXISTS (SELECT 1 FROM store_product_variants v WHERE v.product_id = p.id)`).all() as { id: string; source_id: string }[];
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     const insert = db.prepare("INSERT INTO store_product_variants (id, product_id, title, sku, price_cents, sort_order) VALUES (?, ?, 'Default', ?, NULL, 0)");
     for (const product of missing) {
       const token = product.id.replace(/[^a-zA-Z0-9]/g, "").slice(-16).toUpperCase();
       insert.run(`var_${product.id}`, product.id, `POD-${token}`);
     }
     db.prepare("INSERT INTO catalog_meta (key, value) VALUES ('product_editor_v2', '1')").run();
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
 }
 
 function migrateConnectedProducts(db: DatabaseSync) {
@@ -265,22 +275,19 @@ function migrateConnectedProducts(db: DatabaseSync) {
   type Legacy = { id: string; source_type: "model" | "design_product"; source_id: string; title: string; description: string; source_version: number; created_at: number; updated_at: number };
   const rows = db.prepare("SELECT id, source_type, source_id, title, description, source_version, created_at, updated_at FROM printine_products").all() as Legacy[];
   const connection = db.prepare("SELECT app_id, environment FROM printine_connection WHERE id = 1").get() as { app_id: string; environment: string } | undefined;
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     const insert = db.prepare("INSERT OR IGNORE INTO store_products (id, source_kind, customization_mode, source_id, source_version, source_app_id, source_environment, title, description, slug, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)");
     for (const row of rows) {
       insert.run(row.id, row.source_type, row.source_type === "model" ? "full_custom" : "ready_to_buy", row.source_id, row.source_version, connection?.app_id ?? null, connection?.environment ?? null, row.title, row.description, `imported-${row.id}`, row.created_at, row.updated_at);
     }
     db.prepare("INSERT INTO catalog_meta (key, value) VALUES ('unified_products_v1', '1')").run();
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
 }
 
 function seedShipping(db: DatabaseSync) {
   if (db.prepare("SELECT 1 FROM shipping_meta WHERE id = 1").get()) return;
   const now = Math.floor(Date.now() / 1000);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("INSERT INTO shipping_meta (id, version, updated_at) VALUES (1, 1, ?)").run(now);
     const zone = db.prepare("INSERT INTO shipping_zones (id, name, active, sort_order) VALUES (?, ?, 1, ?)");
     const country = db.prepare("INSERT INTO shipping_zone_countries (zone_id, country_code) VALUES (?, ?)");
@@ -293,11 +300,7 @@ function seedShipping(db: DatabaseSync) {
     country.run("ship_zone_ca", "CA");
     option.run("ship_option_ca_standard", "ship_zone_ca", "Standard", "demo-standard", 1200, null, 7, 14, 0);
     option.run("ship_option_ca_express", "ship_zone_ca", "Express", "demo-express", 2400, null, 3, 7, 1);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
 function seedCatalog(db: DatabaseSync) {
@@ -306,8 +309,7 @@ function seedCatalog(db: DatabaseSync) {
   const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const categoryNames = ["Apparel", ...CATEGORIES];
   const collectionNames = [...new Set(PRODUCTS.map((product) => product.collection))];
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     const insertCategory = db.prepare("INSERT INTO catalog_categories (id, name, slug, parent_id, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
     categoryNames.forEach((name, index) => insertCategory.run(`cat_${slug(name)}`, name, slug(name), ["T-Shirts", "Hoodies"].includes(name) ? "cat_apparel" : null, index, now, now));
     const insertCollection = db.prepare("INSERT INTO catalog_collections (id, name, slug, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
@@ -320,9 +322,5 @@ function seedCatalog(db: DatabaseSync) {
       collectionLink.run(`col_${slug(product.collection)}`, product.id);
     }
     db.prepare("INSERT INTO catalog_meta (key, value) VALUES ('demo_catalog_v1', '1')").run();
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }

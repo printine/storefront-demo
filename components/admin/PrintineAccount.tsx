@@ -9,6 +9,8 @@ type Balance = {
   account_name: string;
   environment: "development";
   balance_minor: number;
+  reserved_minor: number | null;
+  available_minor: number | null;
   currency: string;
   version: number;
   updated_at: string;
@@ -62,7 +64,7 @@ export function PrintineAccount() {
 
   return <div className="box printine-account">
     <div className="printine-account__head"><div><h3>Printine fulfillment balance</h3><p className="muted">Balance for this App&apos;s bound Sandbox account, read from Printine.</p></div><button className="btn" type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" /> {loading ? "Refreshing…" : "Refresh balance"}</button></div>
-    {data ? <div className="printine-account__balance"><span>{data.balance.account_name} · Sandbox</span><strong>{formatMinor(data.balance.balance_minor, data.balance.currency)}</strong><small>Updated by Printine {formatUpdatedAt(data.balance.updated_at)} · Version {data.balance.version}</small></div> : loading ? <p className="muted" role="status">Loading balance…</p> : null}
+    {data ? <div className="printine-account__balance"><span>{data.balance.account_name} · Sandbox · available balance</span><strong>{data.balance.available_minor == null ? "Unavailable" : formatMinor(data.balance.available_minor, data.balance.currency)}</strong><small>Total {formatMinor(data.balance.balance_minor, data.balance.currency)} · Reserved {data.balance.reserved_minor == null ? "Unavailable" : formatMinor(data.balance.reserved_minor, data.balance.currency)}</small><small>Updated by Printine {formatUpdatedAt(data.balance.updated_at)} · Version {data.balance.version}</small></div> : loading ? <p className="muted" role="status">Loading balance…</p> : null}
     {error ? <p className="err" role="alert">{error}</p> : null}
     {data ? <div className="printine-account__transactions"><h4>Recent authorized transactions</h4>{data.transactions?.items.length ? <ul>{data.transactions.items.map((item) => <li key={item.id}><span>{item.description}</span><strong>{Number.isSafeInteger(item.amount_minor) ? formatMinor(item.amount_minor, item.currency) : "Amount unavailable"}</strong><small>{item.created_at}</small></li>)}</ul> : <p className="muted">{data.transactionsError || (data.transactions ? "No transactions yet." : "Transaction access is not enabled for this App key.")}</p>}</div> : null}
 

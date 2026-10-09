@@ -53,6 +53,11 @@ export function storeFulfillmentOrder(orderId: string, db: DatabaseSync = getDb(
   return listFulfillmentOrders(orderId, db).find((group) => group.provider === "store") ?? null;
 }
 
+export function countUnfulfilledOrders(db: DatabaseSync = getDb()): number {
+  const orders = db.prepare("SELECT id FROM demo_orders").all() as { id: string }[];
+  return orders.filter(order => overallFulfillmentStatus(listFulfillmentOrders(order.id, db)) === "unfulfilled").length;
+}
+
 export function overallFulfillmentStatus(groups: FulfillmentOrder[]): OrderFulfillmentStatus {
   if (!groups.length) return "unfulfilled";
   if (groups.every(group => group.status === "cancelled")) return "cancelled";

@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { timingSafeEqual } from "node:crypto";
 import { imageMime } from "./catalog-image";
 import { customizationContext, customizationPreviewViews, type CustomizationContext } from "./customization";
@@ -96,8 +97,7 @@ export async function saveCustomizationPreviewView(owner: CustomizationOwner, dr
     throw new CustomizationPreviewError("This saved design's Model version or specification is unavailable.", 409);
   const views = customizationPreviewViews(context);
   if (!views.some(view => view.viewId === viewId)) throw new CustomizationPreviewError("Design view not found.", 404);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  return databaseTransaction(db, () => {
     const current = db.prepare("SELECT revision FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
       .get(draftId, owner.kind, owner.id) as { revision: number } | undefined;
     if (current?.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
@@ -111,9 +111,8 @@ export async function saveCustomizationPreviewView(owner: CustomizationOwner, dr
     if (views[0].viewId === viewId && !previewForDraftRevision(owner, draftId, revision))
       saveCustomizationPreview(owner, draftId, revision, bytes, declaredMime);
     const primaryPreviewUrl = previewForDraftRevision(owner, draftId, revision)?.previewUrl ?? null;
-    db.exec("COMMIT");
     return { previewUrl: existing.previewUrl, primaryPreviewUrl };
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
 }
 
 export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {

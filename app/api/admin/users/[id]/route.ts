@@ -1,3 +1,4 @@
+import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicAdmin, type AdminRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
@@ -30,17 +31,12 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/ad
     if (owners.count <= 1) return error("At least one active owner is required.");
   }
   const timestamp = Math.floor(Date.now() / 1000);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("UPDATE admin_users SET name = ?, role = ?, status = ?, updated_at = ? WHERE id = ?")
       .run(name, role as string, status as string, timestamp, id);
     if (newPassword !== null) db.prepare("UPDATE admin_users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), id);
     if (status === "disabled" || newPassword !== null) db.prepare("DELETE FROM admin_sessions WHERE user_id = ?").run(id);
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   const updated = db.prepare("SELECT id, name, email, role, status, created_at, last_login_at FROM admin_users WHERE id = ?").get(id) as AdminRecord;
   return json({ user: publicAdmin(updated) });
 }

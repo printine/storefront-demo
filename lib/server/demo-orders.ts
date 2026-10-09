@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { createHash, randomUUID } from "node:crypto";
 import { freezeOrderArtworks } from "./order-artworks";
 import { countryName } from "@/lib/countries";
@@ -159,14 +160,15 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   if (typeof input.idempotencyKey !== "string" || !/^idem_[a-f0-9-]{36}$/.test(input.idempotencyKey) ||
       typeof input.accessToken !== "string" || !/^gst_[a-f0-9-]{36}$/.test(input.accessToken))
     throw new Error("Invalid checkout request.");
+  const { idempotencyKey, accessToken } = input;
   const requestFingerprint = checkoutRequestFingerprint(input);
-  const existing = db.prepare("SELECT * FROM demo_orders WHERE idempotency_key = ?").get(input.idempotencyKey) as OrderRow | undefined;
+  const existing = db.prepare("SELECT * FROM demo_orders WHERE idempotency_key = ?").get(idempotencyKey) as OrderRow | undefined;
   if (existing) {
-    if (existing.access_token_hash !== hash(input.accessToken)) throw new Error("This checkout request was already used.");
+    if (existing.access_token_hash !== hash(accessToken)) throw new Error("This checkout request was already used.");
     if (existing.request_fingerprint !== requestFingerprint) {
       throw new Error("This checkout request was already used for different order details. Check your existing order before starting a new checkout.");
     }
-    return { order: hydrate(existing), accessToken: input.accessToken };
+    return { order: hydrate(existing), accessToken };
   }
   const email = cleanEmail(input.email);
   const raw = input.address && typeof input.address === "object" && !Array.isArray(input.address) ? input.address as Record<string, unknown> : null;
@@ -196,10 +198,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   const id = `ord_${randomUUID()}`;
   const orderNo = `P${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`;
   const createdAt = Math.floor(Date.now() / 1000);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  const quoteId = input.quoteId;
+  databaseTransaction(db, () => {
     // Recheck at commit time so changes to shipping rules or product prices cannot be bypassed.
-    if (!parseCart(input.cart, db) || !validateShippingQuote(input.quoteId, cart, destination, db)) throw new Error("Shipping or product prices changed. Review your order again.");
+    if (!parseCart(input.cart, db) || !validateShippingQuote(quoteId, cart, destination, db)) throw new Error("Shipping or product prices changed. Review your order again.");
     if (customerId) {
       const savedCart = parseCart(customerCart(customerId, db), db);
       if (!savedCart || cartSignature(savedCart) !== cartSignature(cart)) throw new Error("Your bag changed on another device. Reload checkout and review it again.");
@@ -239,7 +241,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     if (podApps.size > 1) throw new Error("This store currently connects one Printine App at a time. Check out products from different Printine Apps separately.");
     db.prepare(`INSERT INTO demo_orders (id, order_no, access_token_hash, idempotency_key, request_fingerprint, customer_id, email, address_json, items_json,
       subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, orderNo, hash(input.accessToken), input.idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
+      .run(id, orderNo, hash(accessToken), idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
         quote.subtotalCents, quote.shippingCents, quote.totalCents, quote.name, createdAt);
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
@@ -249,7 +251,6 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine"))
       stageFulfillment(id, group.id);
     if (customerId) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
-  return { order: getDemoOrderForAdmin(id)!, accessToken: input.accessToken };
+  });
+  return { order: getDemoOrderForAdmin(id)!, accessToken };
 }

@@ -729,6 +729,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-btn:hover { background: #2a3a41; color: #fff; transform: translateX(2px); }
 .nav-btn.active { background: #dcd5ff; color: #332798; font-weight: 760; box-shadow: 0 3px 12px #0d151a33; }
 .nav-btn.active svg { opacity: 1; }
+.nav-count { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 23px; height: 21px; margin-left: auto; padding: 0 6px; border-radius: 7px; background: #314650; color: #e3ecee; font-size: 11px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
+.nav-btn.active .nav-count { background: #c8bcff; color: #332798; }
+@media (min-width: 851px) {
+  .app-shell.collapsed .nav-count { position: absolute; top: 2px; right: 1px; min-width: 17px; height: 17px; margin: 0; padding: 0 4px; border: 1px solid #17272d; border-radius: 6px; font-size: 9px; }
+}
 .side-bottom { display: grid; gap: 9px; padding-top: 14px; border-top: 1px solid #3b4b51; }
 .demo-note { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px 12px; color: #e8eeed; }
 .demo-note-dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #b8e1bc; box-shadow: 0 0 0 4px #b8e1bc24; }
@@ -1728,7 +1733,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .orders-page__panel-heading { display: flex; align-items: center; min-height: 69px; padding: 17px 20px 12px; }
 .orders-page__panel-heading h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
 .orders-page__panel-heading p { margin: 5px 0 0; color: #8a969b; font-size: 11px; }
-.orders-page__controls { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 12px; padding: 7px 20px 17px; border-bottom: 1px solid #e9eeec; }
+.orders-page__status-tabs { display: flex; gap: 2px; min-width: 0; max-width: 100%; padding: 0 20px; overflow-x: auto; border-bottom: 1px solid #e9eeec; }
+.orders-page__status-tabs button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 11px 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 7px 7px 0 0; background: transparent; color: #738087; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.orders-page__status-tabs button:hover { background: #f8f7fc; color: #4c3cb0; }
+.orders-page__status-tabs button.active { border-bottom-color: #6550dc; color: #4c3cb0; }
+.orders-page__status-tabs button:focus-visible { outline: 2px solid #9989ec; outline-offset: -4px; }
+.orders-page__status-count { min-width: 20px; padding: 2px 6px; border-radius: 6px; background: #eef2f0; color: #7c888e; font-size: 10px; line-height: 15px; font-variant-numeric: tabular-nums; text-align: center; }
+.orders-page__status-tabs button.active .orders-page__status-count { background: #eeeafd; color: #5743bd; }
+.orders-page__controls { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 12px; padding: 14px 20px 17px; border-bottom: 1px solid #e9eeec; }
 .orders-page__tabs { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid #e4e9e7; border-radius: 9px; background: #f6f8f7; }
 .orders-page__tabs button { padding: 7px 12px; border: 0; border-radius: 7px; background: transparent; color: #738087; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .orders-page__tabs button:hover { color: #4636a0; }
@@ -2277,12 +2289,21 @@ tbody tr:last-child td { border-bottom: 0; }
 .printine-order-changes__head h4 { margin: 0; color: #33454b; font-size: 13px; font-weight: 750; }
 .printine-order-changes__head .printine-order-changes__refresh { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 9px; border-color: transparent; background: transparent; box-shadow: none; color: #7a8990; font-size: 11px; font-weight: 500; }
 .printine-order-changes__description { margin: 10px 0 15px; color: #7e8c93; font-size: 12px; line-height: 1.65; }
+.printine-order-changes__history { display: block; width: fit-content; margin: -5px 0 15px; color: #6753b6; font-size: 11px; font-weight: 600; }
+.order-timeline { scroll-margin-top: 96px; }
 .printine-order-changes__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .printine-order-changes__active { padding: 11px 13px; border: 1px solid #e6dfc7; border-radius: 8px; background: #fffcf3; color: #806a33; font-size: 12px; line-height: 1.6; }
 .printine-change-card { margin: 12px 0; padding: 14px; border: 1px solid #e5e7eb; border-radius: 8px; overflow-wrap: anywhere; }
 .printine-change-card summary { cursor: pointer; font-weight: 600; }
+.printine-change-card--rejected { border-color: #edc9c4; background: #fffdfc; }
+.printine-change-card__rejection { margin-top: 12px; padding: 11px 13px; border-radius: 7px; background: #fff0ed; color: #a83c2e; font-size: 12px; }
+.printine-change-card__rejection strong { display: block; font-size: 11px; }
+.printine-change-card__rejection p { margin: 4px 0 0; line-height: 1.6; white-space: pre-wrap; }
+.printine-change-card__response { margin: 12px 0 0; color: #64747b; font-size: 12px; line-height: 1.6; }
+.order-timeline__event--printine .order-timeline__marker { background: #526f8a; box-shadow: 0 0 0 1px #d5e2ec; }
+.order-timeline__event-body .order-timeline__rejection { width: fit-content; max-width: 100%; padding: 7px 10px; border-radius: 6px; background: #fff0ed; color: #a83c2e; }
 .printine-change-modal .modalbox { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; }
-dialog.printine-change-modal { border: 0; padding: 0; border-radius: 14px; max-width: calc(100vw - 32px); background: transparent; }
+dialog.printine-change-modal { position: fixed; inset: 0; margin: auto; border: 0; padding: 0; border-radius: 14px; max-width: calc(100vw - 32px); background: transparent; }
 dialog.printine-change-modal::backdrop { background: rgba(15, 23, 42, .48); backdrop-filter: blur(4px); }
 .printine-change-modal form { display: grid; gap: 16px; }
 .product-media-card > video { display: block; width: 100%; height: 190px; object-fit: contain; background: #111; }

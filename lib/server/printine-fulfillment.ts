@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { getDb } from "./db";
 import { connectionStatus, printineRequest, verifySavedConnection, PrintineApiError, protectCredential, revealCredential } from "./printine";
@@ -5,6 +6,9 @@ import { normalizeCountryCode } from "@/lib/countries";
 import { ensureFrozenOrderArtworks } from "./order-artworks";
 import { syncOrderItemPrices } from "./order-prices";
 import { MAX_WEBHOOK_BYTES, recordWebhookLog, webhookLogContext } from "./webhook-logs";
+import { readPrintineFunding } from "../printine-funding";
+import { changePayloadForPrintine, recipientWithNames } from "../printine-recipient";
+import { listPrintineChangeEvents, recordPrintineChange, recordPrintineChangeWebhook } from "./printine-change-events";
 type Row = Record<string, unknown>;
 type RequestRow = {
     id: string;
@@ -63,10 +67,13 @@ export async function fulfillmentAccount() {
         account_name: row.account_name as string,
         environment: "development" as const,
         balance_minor: row.balance_minor as number,
+        reserved_minor: row.reserved_minor == null ? null : row.reserved_minor as number,
+        available_minor: row.available_minor == null ? null : row.available_minor as number,
         currency: row.currency as string,
         version: row.version as number,
         updated_at: row.updated_at as string
     };
+    if ((row.reserved_minor != null || row.available_minor != null) && (!Number.isSafeInteger(row.reserved_minor) || !Number.isSafeInteger(row.available_minor) || Number(row.reserved_minor) < 0 || Number(row.available_minor) < 0 || Number(row.balance_minor) - Number(row.reserved_minor) !== Number(row.available_minor))) throw new PrintineApiError("Printine returned an invalid available balance.", 502);
     let transactions: { items: unknown[]; page: number; size: number } | null = null;
     let transactionsError: string | null = null;
     if (connection.scopes.includes("fulfillment:transactions:read")) {
@@ -217,24 +224,39 @@ export async function queryOrderChanges(orderId: string, fulfillmentOrderId: str
         if (attempt === 2) throw new PrintineApiError("Order is changing. Reconcile again before making a new request.", 409);
     }
     saveReceipt(row, receipt);
+    for (const change of changes.items) recordPrintineChange(row.id, change);
+    const appliedChanges = new Set(changes.items.filter(change => change.type === "change_recipient" && change.status === "applied").map(change => change.id));
+    const nameCandidates = (getDb().prepare("SELECT payload_json,response_json FROM printine_change_intents WHERE request_id=? AND response_json IS NOT NULL ORDER BY created_at DESC,rowid DESC").all(row.id) as { payload_json: string; response_json: string }[])
+        .flatMap(intent => {
+            const response = JSON.parse(intent.response_json) as Row, payload = JSON.parse(intent.payload_json) as Row;
+            return appliedChanges.has(response.id) && payload.type === "change_recipient" && payload.recipient && typeof payload.recipient === "object" && !Array.isArray(payload.recipient) ? [payload.recipient as Row] : [];
+        });
+    const order = getDb().prepare("SELECT address_json FROM demo_orders WHERE id=?").get(orderId) as { address_json: string };
+    const originalAddress = JSON.parse(order.address_json) as Row;
+    nameCandidates.push({ first_name: originalAddress.firstName, last_name: originalAddress.lastName });
+    capabilities = { ...capabilities, effective_recipient: recipientWithNames(capabilities.effective_recipient as Record<string, string>, nameCandidates) };
     const pending_intents = getDb().prepare("SELECT request_key,endpoint,payload_json FROM printine_change_intents WHERE request_id=? AND response_json IS NULL ORDER BY created_at").all(row.id) as { request_key: string; endpoint: string; payload_json: string }[];
-    return { capabilities, items: changes.items, fulfillment: fulfillmentReceipt(orderId, fulfillmentOrderId), pending_intents: pending_intents.map(i => ({ key: i.request_key, action: i.endpoint.endsWith("/confirm") ? "confirm" : i.endpoint.endsWith("/withdraw") ? "withdraw" : "submit", change_id: /\/change-requests\/([^/]+)\//.exec(i.endpoint)?.[1], payload: JSON.parse(i.payload_json) as Row })) };
+    return { capabilities, items: changes.items, timeline_events: listPrintineChangeEvents(orderId), fulfillment: fulfillmentReceipt(orderId, fulfillmentOrderId), pending_intents: pending_intents.map(i => ({ key: i.request_key, action: i.endpoint.endsWith("/confirm") ? "confirm" : i.endpoint.endsWith("/withdraw") ? "withdraw" : "submit", change_id: /\/change-requests\/([^/]+)\//.exec(i.endpoint)?.[1], payload: JSON.parse(i.payload_json) as Row })) };
 }
-export async function requestOrderChange(orderId: string, fulfillmentOrderId: string, action: "submit" | "confirm" | "withdraw", body: Row, changeId?: string) {
+export async function requestOrderChange(orderId: string, fulfillmentOrderId: string, action: "submit" | "confirm" | "withdraw", body: Row, changeId?: string, actorName?: string) {
     const row = await changeOrder(orderId, fulfillmentOrderId), key = body.request_key;
     if (typeof key !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(key) || !["submit", "confirm", "withdraw"].includes(action)) throw new PrintineApiError("Invalid change request.", 422);
     if (action !== "submit" && (typeof changeId !== "string" || !/^[a-f0-9-]{36}$/.test(changeId))) throw new PrintineApiError("Choose a valid change request.", 422);
     const endpoint = "/v1/orders/" + encodeURIComponent(row.printine_order_id!) + "/change-requests" + (action === "submit" ? "" : "/" + encodeURIComponent(changeId!) + "/" + action);
+    try { changePayloadForPrintine(body); } catch (cause) { throw new PrintineApiError(cause instanceof Error ? cause.message : "Invalid recipient name.", 422); }
     const payload = JSON.stringify(body), fingerprint = hash(endpoint + ":" + payload), db = getDb();
     if (Buffer.byteLength(payload) > 24000) throw new PrintineApiError("Change request is too large.", 413);
     const prior = db.prepare("SELECT payload_hash FROM printine_change_intents WHERE request_id=? AND request_key=?").get(row.id, key) as { payload_hash: string } | undefined;
     if (prior && prior.payload_hash !== fingerprint) throw new PrintineApiError("This request key is frozen with different content. Reconcile the original request before making a new one.", 409);
-    db.prepare("INSERT OR IGNORE INTO printine_change_intents(id,request_id,request_key,endpoint,payload_json,payload_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(), row.id, key, endpoint, payload, fingerprint, now(), now());
+    db.prepare("INSERT OR IGNORE INTO printine_change_intents(id,request_id,request_key,endpoint,payload_json,payload_hash,actor_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(), row.id, key, endpoint, payload, fingerprint, actorName || null, now(), now());
     const frozen = db.prepare("SELECT endpoint,payload_json,payload_hash FROM printine_change_intents WHERE request_id=? AND request_key=?").get(row.id, key) as { endpoint: string; payload_json: string; payload_hash: string };
     if (frozen.payload_hash !== fingerprint) throw new PrintineApiError("A concurrent request has frozen this key with different content.", 409);
     try {
-        const { data } = await (await printineRequest(frozen.endpoint, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key }, body: frozen.payload_json })).json() as { data: Row };
-        db.prepare("UPDATE printine_change_intents SET response_json=?,last_error=NULL,updated_at=? WHERE request_id=? AND request_key=?").run(JSON.stringify(data), now(), row.id, key);
+        const gatewayPayload = JSON.stringify(changePayloadForPrintine(JSON.parse(frozen.payload_json) as Row));
+        const { data } = await (await printineRequest(frozen.endpoint, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key }, body: gatewayPayload })).json() as { data: Row };
+        // Keep the first accepted revision; a later idempotent replay may return a newer decision.
+        db.prepare("UPDATE printine_change_intents SET response_json=CASE WHEN json_extract(response_json,'$.id') IS NOT NULL THEN response_json ELSE ? END,last_error=NULL,updated_at=? WHERE request_id=? AND request_key=?").run(JSON.stringify(data), now(), row.id, key);
+        recordPrintineChange(row.id, data);
         // A successful mutation is not erased when a later status refresh is temporarily unavailable.
         try { const { data: receipt } = await (await printineRequest("/v1/orders/" + encodeURIComponent(row.printine_order_id!))).json() as { data: Row }; saveReceipt(row, receipt); } catch { /* Reconcile through queryOrderChanges or signed events. */ }
         return data;
@@ -325,6 +347,7 @@ export function receiveWebhook(raw: string, header: string) {
         if (event.app_id !== config.app_id || event.environment !== config.environment)
             reject("app_mismatch", "Event belongs to another App or environment.", 403);
         const data = event.data as Row;
+        if (data && data.funding !== undefined && !readPrintineFunding(data)) reject("invalid_funding", "Invalid fulfillment funding projection.", 422);
         if (typeof event.event_id !== "string" || !event.event_id || event.event_id.length > 100 || typeof event.order_id !== "string" || !event.order_id || typeof event.external_order_id !== "string" || !event.external_order_id || !Number.isSafeInteger(event.order_version) || Number(event.order_version) < 1 || !data || typeof data !== "object" || Array.isArray(data) || !["created", "production", "fulfillment", "shipped", "delivered", "exception", "cancelled"].includes(String(data.status)))
             reject("invalid_fulfillment_event", "Invalid fulfillment event.", 422);
         Object.assign(log, { externalOrderId: identifier(event.external_order_id), printineOrderId: identifier(event.order_id), orderVersion: Number(event.order_version) });
@@ -350,8 +373,7 @@ export function receiveWebhook(raw: string, header: string) {
 }
 function applyPendingEvents(requestId: string) {
     const db = getDb();
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    databaseTransaction(db, () => {
         const row = db.prepare("SELECT * FROM printine_order_requests WHERE id=?").get(requestId) as RequestRow;
         if (row.printine_order_id) {
             const events = db.prepare("SELECT event_id,order_version,payload_json FROM printine_received_events WHERE request_id=? AND applied=0 ORDER BY order_version").all(requestId) as {
@@ -363,6 +385,7 @@ function applyPendingEvents(requestId: string) {
                 const event = JSON.parse(item.payload_json) as Row;
                 if (event.order_id !== row.printine_order_id)
                     continue;
+                recordPrintineChangeWebhook(row.id, event);
                 if (item.order_version > row.remote_version) {
                     const receipt = JSON.parse(row.receipt_json || "{}") as Row;
                     Object.assign(receipt, event.data, { order_version: item.order_version });
@@ -377,10 +400,5 @@ function applyPendingEvents(requestId: string) {
                 db.prepare("UPDATE printine_received_events SET applied=1 WHERE event_id=?").run(item.event_id);
             }
         }
-        db.exec("COMMIT");
-    }
-    catch (cause) {
-        db.exec("ROLLBACK");
-        throw cause;
-    }
+    });
 }

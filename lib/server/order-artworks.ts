@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { CustomizationOwner } from "./customization-drafts";
 import { getDb } from "./db";
+import { databaseTransaction } from "./database-transaction";
 type Row = Record<string, unknown>;
 type Original = { sha256: string; source_ids: string[]; file_name: string; mime_type: string; byte_length: number; bytes: Uint8Array };
 const record = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -77,11 +78,11 @@ export function ensureFrozenOrderArtworks(orderId: string, index: number) {
   const order = db.prepare("SELECT items_json FROM demo_orders WHERE id=?").get(orderId) as { items_json: string } | undefined;
   const item = order ? (JSON.parse(order.items_json) as { designSnapshot?: { draftId?: string; designReference?: Row } }[])[index] : null;
   if (!item?.designSnapshot?.draftId || !item.designSnapshot.designReference) throw new Error("This historical order has no recoverable artwork owner.");
+  const reference = item.designSnapshot.designReference;
   const owner = db.prepare("SELECT owner_kind AS kind,owner_id AS id FROM customization_drafts WHERE id=?").get(item.designSnapshot.draftId) as CustomizationOwner | undefined;
   if (!owner) throw new Error("The original design owner is unavailable; historical artworks cannot be guessed.");
-  db.exec("SAVEPOINT freeze_order_artwork");
-  try {
-    const result = freezeOrderArtworks(db, orderId, index, item.designSnapshot.designReference, owner);
-    db.exec("RELEASE freeze_order_artwork"); return result;
-  } catch (cause) { db.exec("ROLLBACK TO freeze_order_artwork"); db.exec("RELEASE freeze_order_artwork"); throw cause; }
+  return databaseTransaction(db, () => {
+    const result = freezeOrderArtworks(db, orderId, index, reference, owner);
+    return result;
+  });
 }

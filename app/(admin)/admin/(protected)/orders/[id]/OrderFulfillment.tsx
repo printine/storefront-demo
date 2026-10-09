@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, CirclePause, PackageCheck, Plus, Trash2, Truck, X } from "lucide-react";
 import { HOLD_REASONS } from "@/lib/order-fulfillment-options";
+import { notifyOrderCountsChanged } from "@/lib/admin/order-counts";
 import type { FulfillmentAction, OrderFulfillment as FulfillmentState } from "@/lib/server/order-fulfillment";
 
 type Mode = "fulfill" | "hold" | "release" | null;
@@ -47,6 +48,7 @@ export default function OrderFulfillment({ orderId, items, initialFulfillment, r
       });
       const result = await response.json() as { fulfillment?: FulfillmentState; error?: string };
       if (!response.ok || !result.fulfillment) throw new Error(result.error || "Fulfillment could not be updated.");
+      notifyOrderCountsChanged();
       setFulfillment(result.fulfillment); setMode(null); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Fulfillment could not be updated."); }
     finally { setBusy(false); }

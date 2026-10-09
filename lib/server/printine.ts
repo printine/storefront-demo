@@ -1,6 +1,8 @@
+import { databaseTransaction } from "./database-transaction";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { getDb, databasePath } from "./db";
+import { databaseContext } from "./database-context";
 
 type ConnectionRow = { encrypted_key: string; key_suffix: string; app_id: string; workspace_id: string; environment: string; scopes_json: string; verified_at: number };
 export type ConnectionStatus = { connected: boolean; keySuffix?: string; appId?: string; workspaceId?: string; environment?: string; scopes?: string[]; verifiedAt?: number; apiBaseUrl: string };
@@ -22,6 +24,7 @@ function encryptionKey() {
     if (key.length !== 32) throw new Error("PRINTINE_CREDENTIAL_ENCRYPTION_KEY must be 32 bytes (hex or base64).");
     return key;
   }
+  if (databaseContext.getStore()) throw new Error("Configure PRINTINE_CREDENTIAL_ENCRYPTION_KEY before connecting Printine.");
   const path = `${databasePath()}.credentials.key`;
   try {
     const key = readFileSync(path);
@@ -104,16 +107,14 @@ export async function validateAndSaveConnection(apiKey: string) {
   const now = Math.floor(Date.now() / 1000);
   const previous = connectionRow();
   const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("INSERT INTO printine_connection (id, encrypted_key, key_suffix, app_id, workspace_id, environment, scopes_json, verified_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET encrypted_key=excluded.encrypted_key, key_suffix=excluded.key_suffix, app_id=excluded.app_id, workspace_id=excluded.workspace_id, environment=excluded.environment, scopes_json=excluded.scopes_json, verified_at=excluded.verified_at")
       .run(encrypt(clean), clean.slice(-4), appId, workspaceId, environment, JSON.stringify(scopes), now);
     if (previous && (previous.app_id !== appId || previous.workspace_id !== workspaceId || previous.environment !== environment)) {
       db.prepare("UPDATE printine_products SET status = 'draft', updated_at = ?").run(now);
       db.prepare("UPDATE store_products SET status = 'draft', updated_at = ? WHERE source_kind <> 'manual'").run(now);
     }
-    db.exec("COMMIT");
-  } catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  });
   return connectionStatus();
 }
 

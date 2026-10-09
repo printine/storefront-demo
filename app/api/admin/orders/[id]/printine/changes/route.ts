@@ -3,11 +3,13 @@ import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { queryOrderChanges, requestOrderChange } from "@/lib/server/printine-fulfillment";
 import { PrintineApiError } from "@/lib/server/printine";
+import { listPrintineChangeEvents } from "@/lib/server/printine-change-events";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 const groupId = (v: unknown): v is string => typeof v === "string" && /^fo_[a-f0-9-]{36}$/.test(v);
 export async function GET(request: NextRequest, context: Context) {
-  if (!adminFromRequest(request)) return error("Sign in required.", 401);
+  const actor = adminFromRequest(request);
+  if (!actor) return error("Sign in required.", 401);
   const group = request.nextUrl.searchParams.get("fulfillmentOrderId");
   if (!groupId(group)) return error("Choose a fulfillment order.", 422);
   try { return json(await queryOrderChanges((await context.params).id, group)); }
@@ -15,9 +17,14 @@ export async function GET(request: NextRequest, context: Context) {
 }
 export async function POST(request: NextRequest, context: Context) {
   if (!validMutation(request)) return error("Invalid request.", 403);
-  if (!adminFromRequest(request)) return error("Sign in required.", 401);
+  const actor = adminFromRequest(request);
+  if (!actor) return error("Sign in required.", 401);
   const body = await bodyObject(request);
   if (!body || !groupId(body.fulfillmentOrderId) || !["submit", "confirm", "withdraw"].includes(String(body.action)) || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) return error("Invalid change action.", 422);
-  try { return json({ change: await requestOrderChange((await context.params).id, body.fulfillmentOrderId, body.action as "submit" | "confirm" | "withdraw", body.payload as Record<string, unknown>, typeof body.changeId === "string" ? body.changeId : undefined) }); }
+  try {
+    const orderId = (await context.params).id;
+    const change = await requestOrderChange(orderId, body.fulfillmentOrderId, body.action as "submit" | "confirm" | "withdraw", body.payload as Record<string, unknown>, typeof body.changeId === "string" ? body.changeId : undefined, actor.name);
+    return json({ change, timeline_events: listPrintineChangeEvents(orderId) });
+  }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Result unknown. Reconcile before retrying.", cause instanceof PrintineApiError ? cause.status : 502); }
 }

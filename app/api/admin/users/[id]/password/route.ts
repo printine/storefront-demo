@@ -1,3 +1,4 @@
+import { databaseTransaction } from "../../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
@@ -15,17 +16,13 @@ export async function POST(request: NextRequest, context: RouteContext<"/api/adm
   if (id === actor.id) return error("Change your own password from Profile.");
   const body = await bodyObject(request);
   if (!validatePassword(body?.password)) return error("Password must be 12–128 characters.");
+  const password = body.password;
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM admin_users WHERE id = ?").get(id)) return error("User not found.", 404);
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?")
-      .run(hashPassword(body.password), Math.floor(Date.now() / 1000), id);
+      .run(hashPassword(password), Math.floor(Date.now() / 1000), id);
     db.prepare("DELETE FROM admin_sessions WHERE user_id = ?").run(id);
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   return json({ ok: true });
 }

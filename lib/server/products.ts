@@ -1,3 +1,4 @@
+import { databaseTransaction } from "./database-transaction";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ModelDisplayAttribute, ModelPresentation, ModelSizeRow } from "../model-presentation";
@@ -27,9 +28,7 @@ const generatedSku = (prefix: string, identity: string) => `${prefix}-${createHa
 const uniqueIds = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 100 && value.every((item) => typeof item === "string") && new Set(value).size === value.length;
 
 function transaction<T>(db: DatabaseSync, work: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try { const result = work(); db.exec("COMMIT"); return result; }
-  catch (cause) { db.exec("ROLLBACK"); throw cause; }
+  return databaseTransaction(db, work);
 }
 
 function hydrate(rows: ProductRow[], db = getDb()): StoreProduct[] {

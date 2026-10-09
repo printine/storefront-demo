@@ -9,3 +9,7 @@ out
 !.env.example
 data/
 *.tsbuildinfo
+
+.open-next/
+.wrangler/
+.dev.vars*

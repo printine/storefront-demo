@@ -1,3 +1,4 @@
+import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { clearSessionCookie, customerFromRequest } from "@/lib/server/auth";
@@ -21,16 +22,11 @@ export async function POST(request: NextRequest) {
   const row = db.prepare("SELECT password_hash FROM customers WHERE id = ?").get(customer.id) as { password_hash: string | null } | undefined;
   if (!row?.password_hash || !verifyPassword(current, row.password_hash)) return error("Current password is incorrect.", 403);
 
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  databaseTransaction(db, () => {
     db.prepare("UPDATE customers SET password_hash = ?, updated_at = ? WHERE id = ?")
       .run(hashPassword(next), Math.floor(Date.now() / 1000), customer.id);
     db.prepare("DELETE FROM customer_sessions WHERE customer_id = ?").run(customer.id);
-    db.exec("COMMIT");
-  } catch (cause) {
-    db.exec("ROLLBACK");
-    throw cause;
-  }
+  });
   const response = NextResponse.json({ ok: true, reauthenticate: true }, { headers: { "Cache-Control": "no-store" } });
   clearSessionCookie(response, "customer");
   return response;
