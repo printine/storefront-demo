@@ -38,7 +38,7 @@ No online payment, automatic recharge/debit, live orders, trusted production-fil
 
 ## Factory artwork handoff (2026-10-05)
 
-Full Custom saves now pin printable area IDs, names and millimetre dimensions with the design. Checkout copies every image used in each face (including nested groups and backgrounds) from the design owner's private image library into immutable order snapshots, alongside the preview. Source bytes are not resized or recompressed; SHA-256 links repeated originals to each face. Guest image-library expiry and later design edits no longer remove a new order's source files. Limits are 3 MiB per original, 30 originals / faces and 20 MB of originals per item.
+Full Custom saves now pin printable area IDs, names and millimetre dimensions with the design. Checkout copies every image used in each face (including nested groups and backgrounds) from the design owner's private image library into immutable order snapshots, alongside the preview. Source bytes are not resized or recompressed; SHA-256 links repeated originals to each face. Guest image-library expiry and later design edits no longer remove a new order's source files. Limits are 5 MiB per original, 30 originals / faces and 20 MB of originals per item.
 
 After Printine accepts the child fulfillment order, the server registers its frozen face/original manifest and uploads the original bytes through Gateway using the connected App's orders:write scope. The manifest is bound to the frozen design digest; retries reuse the same child order, item IDs and hashes. If artwork upload fails, the Printine order remains accepted and the admin sees the error and archive-pending state; do not create a replacement order or change its idempotency key.
 

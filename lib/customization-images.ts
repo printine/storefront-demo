@@ -1,0 +1,2 @@
+export const MAX_CUSTOMIZATION_IMAGE_BYTES = 5 * 1024 * 1024;
+

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { imageMime, MAX_CATALOG_IMAGE_BYTES } from "@/lib/server/catalog-image";
+import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "@/lib/customization-images";
+import { imageMime } from "@/lib/server/catalog-image";
 import { customizationOwner } from "@/lib/server/customization-drafts";
 import { getDb } from "@/lib/server/db";
 import { error, json, validMutation } from "@/lib/server/http";
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
   if (!owner) return error("Design session expired. Reopen the editor.", 401);
   if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) return error("Upload a JPEG, PNG, or WebP image.");
   const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > MAX_CATALOG_IMAGE_BYTES + 64 * 1024) return error("Image must be 3 MB or smaller.", 413);
+  if (Number.isFinite(contentLength) && contentLength > MAX_CUSTOMIZATION_IMAGE_BYTES + 64 * 1024) return error("Image must be 5 MB or smaller.", 413);
   if (!request.body) return error("Invalid image upload.");
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > MAX_CATALOG_IMAGE_BYTES + 64 * 1024) { await reader.cancel(); return error("Image must be 3 MB or smaller.", 413); }
+    if (length > MAX_CUSTOMIZATION_IMAGE_BYTES + 64 * 1024) { await reader.cancel(); return error("Image must be 5 MB or smaller.", 413); }
     chunks.push(value);
   }
   const upload = new Uint8Array(length);
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
     file = (await parsed.formData()).get("image");
   } catch { return error("Invalid image upload."); }
   if (!(file instanceof File) || file.size === 0) return error("Choose an image to upload.");
-  if (file.size > MAX_CATALOG_IMAGE_BYTES) return error("Image must be 3 MB or smaller.", 413);
+  if (file.size > MAX_CUSTOMIZATION_IMAGE_BYTES) return error("Image must be 5 MB or smaller.", 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mime = imageMime(bytes);
   if (!mime || file.type !== mime) return error("Use a valid JPEG, PNG, or WebP image.");
