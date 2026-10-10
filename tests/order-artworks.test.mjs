@@ -51,20 +51,20 @@ function snapshot(id) {
   };
 }
 
-test("checkout accepts an original artwork between 3 MiB and 5 MiB", (t) => {
+test("checkout accepts an original artwork between 5 MiB and 10 MiB", (t) => {
   const { db, artworks } = fixture(t);
   const id = "11111111-1111-4111-8111-111111111111";
-  insertImage(db, id, new Uint8Array(3 * 1024 * 1024 + 1));
+  insertImage(db, id, new Uint8Array(5 * 1024 * 1024 + 1));
   const manifest = artworks.freezeOrderArtworks(db, "order", 0, snapshot(id), { kind: "guest", id: "owner" });
-  assert.equal(manifest.artworks[0].byte_length, 3 * 1024 * 1024 + 1);
+  assert.equal(manifest.artworks[0].byte_length, 5 * 1024 * 1024 + 1);
 });
 
-test("checkout rejects an original artwork larger than 5 MiB", (t) => {
+test("checkout rejects an original artwork larger than 10 MiB", (t) => {
   const { db, artworks } = fixture(t);
   const id = "22222222-2222-4222-8222-222222222222";
-  insertImage(db, id, new Uint8Array(5 * 1024 * 1024 + 1));
+  insertImage(db, id, new Uint8Array(10 * 1024 * 1024 + 1));
   assert.throws(
     () => artworks.freezeOrderArtworks(db, "order", 0, snapshot(id), { kind: "guest", id: "owner" }),
-    /5 MB/,
+    /10 MB/,
   );
 });

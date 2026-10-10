@@ -40,7 +40,7 @@ export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: nu
     for (const sourceId of imageIds(layout)) {
       const source = find.get(sourceId, owner.kind, owner.id) as { id: string; file_name: string; mime_type: string; bytes: Uint8Array } | undefined;
       if (!source) throw new Error("An original artwork is missing or not owned by this design's customer. Restore it before checkout.");
-      if (!source.bytes.length || source.bytes.length > MAX_CUSTOMIZATION_IMAGE_BYTES) throw new Error("An original artwork exceeds the 5 MB file limit.");
+      if (!source.bytes.length || source.bytes.length > MAX_CUSTOMIZATION_IMAGE_BYTES) throw new Error("An original artwork exceeds the 10 MB file limit.");
       const sha256 = createHash("sha256").update(source.bytes).digest("hex");
       const previous = originals.get(sha256);
       const sourceIds = [...new Set([...(previous?.source_ids || []), source.id])];

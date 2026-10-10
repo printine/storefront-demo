@@ -4565,6 +4565,10 @@ button.filter-option:hover {
   margin-top: 30px;
 }
 
+.printine-store-detail__grid>* {
+  min-width: 0;
+}
+
 .printine-store-detail__image {
   display: grid;
   place-items: center;
@@ -4801,10 +4805,15 @@ button.filter-option:hover {
 
 .printine-store-detail__more {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 36px;
   margin-top: 52px;
   padding-top: 36px;
   border-top: 1px solid #ded8ce;
+}
+
+.printine-store-detail__more>* {
+  min-width: 0;
 }
 
 .printine-store-detail__more h2 {
@@ -5015,12 +5024,23 @@ button.filter-option:hover {
 
 .printine-store-detail__thumbs {
   display: flex;
-  flex-wrap: wrap;
   gap: 9px;
-  margin-top: 12px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbc5b9 transparent;
+  padding: 3px 2px 7px;
+  cursor: grab;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+.printine-store-detail__thumbs:active {
+  cursor: grabbing;
 }
 
 .printine-store-detail__thumbs button {
+  flex: 0 0 72px;
   width: 72px;
   height: 72px;
   padding: 3px;
@@ -5038,6 +5058,197 @@ button.filter-option:hover {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  user-select: none;
+}
+
+.product-gallery__stage {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+}
+
+.product-gallery__enlarge {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  touch-action: pan-y pinch-zoom;
+}
+
+.product-gallery__enlarge img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  object-fit: contain;
+  user-select: none;
+}
+
+.product-gallery__stage video {
+  height: 100%;
+  max-height: none;
+}
+
+.product-gallery__zoom-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid #e3ddd3;
+  border-radius: 24px;
+  background: #fffefbea;
+  color: #514e45;
+  font-size: 11px;
+}
+
+.product-gallery__arrow,
+.product-gallery__scroll {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid #ded8ce;
+  border-radius: 50%;
+  background: #fffefaed;
+  color: #373a30;
+  cursor: pointer;
+}
+
+.product-gallery__arrow {
+  position: absolute;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translateY(-50%);
+  box-shadow: 0 2px 8px #26251f0d;
+}
+
+.product-gallery__arrow--previous {
+  left: 12px;
+}
+
+.product-gallery__arrow--next {
+  right: 12px;
+}
+
+.product-gallery__count {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 7px 11px;
+  border-radius: 20px;
+  background: #25251fd9;
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.product-gallery__thumbnail-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.product-gallery__scroll {
+  width: 32px;
+  height: 44px;
+  border-radius: 8px;
+}
+
+.product-gallery__scroll:disabled {
+  opacity: .3;
+  cursor: default;
+}
+
+.product-gallery__arrow:hover,
+.product-gallery__scroll:not(:disabled):hover {
+  background: #f4f0e8;
+  border-color: #b8b3a6;
+}
+
+.printine-store-detail__gallery button:focus-visible {
+  outline: 2px solid #405f4a;
+  outline-offset: -3px;
+}
+
+@media (max-width: 760px) {
+  .printine-store-detail {
+    padding-top: 24px;
+    padding-bottom: 60px;
+  }
+
+  .printine-store-detail__grid {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 20px;
+    gap: 24px;
+  }
+
+  .printine-store-detail__summary .title {
+    font-size: clamp(30px, 7.5vw, 40px);
+    line-height: 1.15;
+  }
+
+  .product-gallery__stage {
+    min-height: 0;
+  }
+
+  .product-gallery__enlarge {
+    padding: 8px;
+  }
+
+  .product-gallery__thumbnail-row {
+    gap: 6px;
+    margin-top: 9px;
+  }
+
+  .printine-store-detail__thumbs {
+    gap: 8px;
+  }
+
+  .printine-store-detail__thumbs button {
+    flex-basis: 60px;
+    width: 60px;
+    height: 60px;
+  }
+
+  .product-gallery__scroll {
+    width: 28px;
+  }
+
+  .product-gallery__arrow {
+    width: 44px;
+    height: 44px;
+  }
+
+  .product-gallery__zoom-hint {
+    left: 10px;
+    bottom: 10px;
+    padding: 7px 9px;
+  }
+
+  .product-gallery__count {
+    right: 10px;
+    bottom: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .printine-store-detail__thumbs {
+    scroll-behavior: auto;
+  }
 }
 
 .printine-customize__option {
