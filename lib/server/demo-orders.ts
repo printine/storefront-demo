@@ -1,6 +1,7 @@
 import { databaseTransaction } from "./database-transaction";
 import { createHash, randomUUID } from "node:crypto";
 import { freezeOrderArtworks } from "./order-artworks";
+import { frozenOrderItemsMetadata } from "./frozen-order-documents";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
 import type { Address, StoreOrder } from "@/lib/types";
@@ -19,7 +20,7 @@ import { parseCart, parseDestination, validateShippingQuote, type ShippingCartLi
 type OrderRow = {
   id: string; order_no: string; access_token_hash: string; idempotency_key: string; request_fingerprint: string | null;
   customer_id: string | null;
-  email: string; address_json: string; items_json: string; subtotal_cents: number;
+  email: string; address_json: string; subtotal_cents: number;
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
   fulfillment_status: "unfulfilled" | "in_progress" | "on_hold" | "fulfilled"; delivered_at: number | null;
 };
@@ -32,6 +33,11 @@ type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   draftId: string; revision: number; modelId: string; modelVersion: number; appId: string; environment: string;
   designReference: Record<string, unknown>;
 } };
+type OrderItemMetadata = StoreOrder["items"][number] & { designSnapshot?: Omit<NonNullable<PrivateOrderItem["designSnapshot"]>, "designReference"> };
+// Reading an order for display never hydrates the private frozen design document.
+const orderSummaryColumns = `id, order_no, access_token_hash, idempotency_key, request_fingerprint,
+  customer_id, email, address_json, subtotal_cents, shipping_cents, total_cents,
+  shipping_method, status, created_at, address_updated_at, fulfillment_status, delivered_at`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((line) =>
   [line.productId, line.variantId, line.quantity, line.designSessionId ?? "", line.designReference ?? ""])
@@ -43,7 +49,7 @@ function hydrate(row: OrderRow): DemoOrder {
   const overall = overallFulfillmentStatus(groups);
   const receipts = db.prepare("SELECT fulfillment_order_id,remote_status,receipt_json FROM printine_order_requests WHERE order_id=? AND state='accepted'").all(row.id) as {fulfillment_order_id:string;remote_status:string;receipt_json:string|null}[];
   const storeTracking = db.prepare("SELECT fulfillment_order_id,carrier,tracking_number FROM demo_order_tracking WHERE order_id=? AND voided_at IS NULL").all(row.id) as {fulfillment_order_id:string;carrier:string;tracking_number:string}[];
-  const snapshots = JSON.parse(row.items_json) as PrivateOrderItem[];
+  const snapshots = frozenOrderItemsMetadata(row.id) as OrderItemMetadata[];
   const fulfillments = groups.map((group) => {
     const remote = receipts.find((receipt) => receipt.fulfillment_order_id === group.id);
     const receipt = remote?.receipt_json ? JSON.parse(remote.receipt_json) as {carrier?:string;tracking_number?:string} : null;
@@ -78,7 +84,7 @@ function hydrate(row: OrderRow): DemoOrder {
 }
 
 export function listDemoOrders(): DemoOrder[] {
-  return (getDb().prepare("SELECT * FROM demo_orders ORDER BY created_at DESC, id DESC").all() as OrderRow[]).map(hydrate);
+  return (getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders ORDER BY created_at DESC, id DESC`).all() as OrderRow[]).map(hydrate);
 }
 
 export function demoOrderClock(): number {
@@ -86,7 +92,7 @@ export function demoOrderClock(): number {
 }
 
 export function getDemoOrderForAdmin(id: string): DemoOrder | null {
-  const row = getDb().prepare("SELECT * FROM demo_orders WHERE id = ?").get(id) as OrderRow | undefined;
+  const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE id = ?`).get(id) as OrderRow | undefined;
   return row ? hydrate(row) : null;
 }
 
@@ -133,17 +139,17 @@ export function updateDemoOrderAddress(id: string, value: Record<string, unknown
 
 export function getDemoOrderForGuest(orderNo: string, token: string): DemoOrder | null {
   if (!/^P[A-Z0-9]{8,24}$/.test(orderNo) || !/^gst_[a-f0-9-]{36}$/.test(token)) return null;
-  const row = getDb().prepare("SELECT * FROM demo_orders WHERE order_no = ? AND access_token_hash = ?").get(orderNo, hash(token)) as OrderRow | undefined;
+  const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE order_no = ? AND access_token_hash = ?`).get(orderNo, hash(token)) as OrderRow | undefined;
   return row ? hydrate(row) : null;
 }
 
 export function listDemoOrdersForCustomer(customerId: string): DemoOrder[] {
-  return (getDb().prepare("SELECT * FROM demo_orders WHERE customer_id = ? ORDER BY created_at DESC, id DESC").all(customerId) as OrderRow[]).map(hydrate);
+  return (getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE customer_id = ? ORDER BY created_at DESC, id DESC`).all(customerId) as OrderRow[]).map(hydrate);
 }
 
 export function getDemoOrderForCustomer(orderNo: string, customerId: string): DemoOrder | null {
   if (!/^P[A-Z0-9]{8,24}$/.test(orderNo)) return null;
-  const row = getDb().prepare("SELECT * FROM demo_orders WHERE order_no = ? AND customer_id = ?").get(orderNo, customerId) as OrderRow | undefined;
+  const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE order_no = ? AND customer_id = ?`).get(orderNo, customerId) as OrderRow | undefined;
   return row ? hydrate(row) : null;
 }
 
@@ -162,7 +168,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     throw new Error("Invalid checkout request.");
   const { idempotencyKey, accessToken } = input;
   const requestFingerprint = checkoutRequestFingerprint(input);
-  const existing = db.prepare("SELECT * FROM demo_orders WHERE idempotency_key = ?").get(idempotencyKey) as OrderRow | undefined;
+  const existing = db.prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE idempotency_key = ?`).get(idempotencyKey) as OrderRow | undefined;
   if (existing) {
     if (existing.access_token_hash !== hash(accessToken)) throw new Error("This checkout request was already used.");
     if (existing.request_fingerprint !== requestFingerprint) {

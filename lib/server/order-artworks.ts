@@ -12,6 +12,23 @@ export function canonicalArtwork(value: unknown): string {
   if (record(value)) return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonicalArtwork(value[key])).join(",") + "}";
   return JSON.stringify(value);
 }
+/** Same canonical digest without building a second full copy of a vector document. */
+export function artworkDigest(value: unknown): string {
+  const hash = createHash("sha256"); let buffered = "";
+  function write(text: string) {
+    buffered += text;
+    if (buffered.length >= 65536) { hash.update(buffered); buffered = ""; }
+  }
+  function visit(node: unknown) {
+    if (Array.isArray(node)) {
+      write("["); node.forEach((child, index) => { if (index) write(","); visit(child); }); write("]");
+    } else if (record(node)) {
+      write("{"); Object.keys(node).sort().forEach((key, index) => { if (index) write(","); write(JSON.stringify(key) + ":"); visit(node[key]); }); write("}");
+    } else write(JSON.stringify(node));
+  }
+  visit(value); if (buffered) hash.update(buffered);
+  return hash.digest("hex");
+}
 function imageIds(value: unknown, ids = new Set<string>()): Set<string> {
   if (Array.isArray(value)) { value.forEach(child => imageIds(child, ids)); return ids; }
   if (!record(value)) return ids;
@@ -54,7 +71,7 @@ export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: nu
   const faceIds = [...new Set([...areas.map(area => String(area.id)), ...Object.keys(data)])];
   if (!faceIds.length || faceIds.length > 30) throw new Error("The design has no valid printable faces.");
   const manifest = {
-    schema_version: 1, design_sha256: createHash("sha256").update(canonicalArtwork(snapshot)).digest("hex"),
+    schema_version: 1, design_sha256: artworkDigest(snapshot),
     faces: faceIds.map(id => {
       const area = areas.find(candidate => candidate.id === id), layout = record(data[id]) ? data[id] : {};
       const objects = Array.isArray(layout.objects) ? layout.objects : [];

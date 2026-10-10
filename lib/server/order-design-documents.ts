@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { MAX_COMPRESSED_DESIGN_BYTES, MAX_DESIGN_DOCUMENT_BYTES } from "../design-payload";
 import { canonicalArtwork } from "./order-artworks";
 import { PrintineApiError } from "./printine";
+import type { StoredDesignDocument } from "./frozen-order-documents";
 
 type Row = Record<string, unknown>;
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -36,17 +37,19 @@ export function stageDesignDocuments(payload: Row, frozenDigest?: (item: Row) =>
 }
 
 /** Upload the actual frozen order document, then replace only its pending marker. */
-export async function prepareDesignDocuments(payload: Row, frozenSnapshot: (item: Row) => Row,
-  upload: (path: string, init: RequestInit) => Promise<Response>) {
+export async function prepareDesignDocuments(payload: Row, frozenSnapshot: (item: Row) => Row | Promise<StoredDesignDocument>,
+  upload: (path: string, init: RequestInit) => Promise<Response>, persist?: (prepared: Row) => void) {
   const items = (payload.items as Row[]).map(item => ({ ...item }));
   for (const item of items) {
     if (!item._design_snapshot_pending) continue;
     const pending = item._design_snapshot_pending as Row;
-    const document = canonicalArtwork(frozenSnapshot(item));
-    const sha = hash(document), byteLength = Buffer.byteLength(document);
+    const source = await frozenSnapshot(item);
+    const stored = source.compressed instanceof Blob ? source as StoredDesignDocument : null;
+    const document = stored ? null : canonicalArtwork(source);
+    const sha = stored ? stored.designSha256 : hash(document!), byteLength = stored ? stored.byteLength : Buffer.byteLength(document!);
     if (sha !== pending.design_sha256 || byteLength > MAX_DESIGN_DOCUMENT_BYTES)
       throw new PrintineApiError("The frozen order design no longer matches its staged digest.", 409);
-    const body = await new Response(new Blob([document]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    const body = stored ? stored.compressed : await new Response(new Blob([document!]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
     if (body.size > MAX_COMPRESSED_DESIGN_BYTES) throw new PrintineApiError("The compressed design exceeds Printine's 8 MB upload limit.", 422);
     const envelope = await (await upload(`/v1/orders/design-assets/${sha}`, {
       method: "PUT", headers: { "content-type": "application/json", "content-encoding": "gzip" }, body,
@@ -56,10 +59,13 @@ export async function prepareDesignDocuments(payload: Row, frozenSnapshot: (item
       receipt.design_sha256 !== sha || !Number.isSafeInteger(receipt.byte_length) || Number(receipt.byte_length) < 1 || Number(receipt.byte_length) > MAX_DESIGN_DOCUMENT_BYTES ||
       typeof receipt.file_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(receipt.file_sha256))
       throw new PrintineApiError("Printine returned an invalid frozen design receipt.", 502);
-    // First upload uses canonical bytes; a previous equivalent JSON encoding can
-    // have different file bytes. The upstream verified canonical digest is stable.
+    // Equivalent JSON encodings can have different file bytes. The upstream
+    // verified canonical digest identifies the frozen design's exact values.
     item.design_snapshot_reference = { asset_id: receipt.asset_id, design_sha256: sha };
     delete item._design_snapshot_pending;
+    // A later line can fail independently. Retain this verified reference so retry
+    // does not decode or upload already archived documents again.
+    persist?.({ ...payload, items });
   }
   const prepared = { ...payload, items };
   if (JSON.stringify(prepared).length > MAX_ORDER_CHARACTERS) throw new PrintineApiError("This order exceeds Printine's Sandbox request limit.", 422);

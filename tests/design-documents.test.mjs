@@ -24,7 +24,7 @@ function fixture(t) {
     mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
     return mod.exports;
   }
-  return { db, docs: load(resolve("lib/server/order-design-documents.ts")), clips: load(resolve("lib/server/design-cliparts.ts")), artworks: load(resolve("lib/server/order-artworks.ts")) };
+  return { db, docs: load(resolve("lib/server/order-design-documents.ts")), stored: load(resolve("lib/server/frozen-order-documents.ts")), clips: load(resolve("lib/server/design-cliparts.ts")), artworks: load(resolve("lib/server/order-artworks.ts")) };
 }
 const snapshot = () => ({ schemaVersion: 1, modelId: "shoe", modelVersion: 6, variantId: "35", sourceVariantId: "remote-35",
   print_areas: [{ id: "left", widthMm: 120, heightMm: 60 }, { id: "right", widthMm: 120, heightMm: 60 }],
@@ -72,6 +72,56 @@ test("changed frozen designs and invalid receipts fail before an order can be su
   await assert.rejects(docs.prepareDesignDocuments(staged, () => ({ ...original, modelVersion: 7 }), () => { throw Error("must not upload"); }), error => error.status === 409);
   await assert.rejects(docs.prepareDesignDocuments(staged, () => original, async () => Response.json({ data: { asset_id: assetId, design_sha256: "0".repeat(64) } })), error => error.status === 502);
   assert.ok(staged.items[0]._design_snapshot_pending); assert.equal(staged.items[0].design_snapshot_reference, undefined);
+});
+
+test("stored multi-line designs stream one frozen line losslessly without loading either object graph", async t => {
+  const { db, stored, docs, artworks } = fixture(t);
+  const references = [snapshot(), { design_data: { hat: { objects: [{ type: "text", text: '中文 😀 \ud800 \\"', left: .12345678912345678 }] } } }];
+  const items = references.map((designReference, index) => ({ title: "item"+index, quantity: index+1,
+    designSnapshot: { appId: "app", environment: "development", modelVersion: 1, designReference } }));
+  const encoded = Buffer.from(JSON.stringify(items)); let reads=0;
+  // Production-style chunk source: a full SELECT items_json must never happen.
+  db.textChunks = function* (query, orderId) { assert.equal(query,"SELECT items_json FROM demo_orders WHERE id=?"); assert.equal(orderId,"order"); reads++;
+    for(let n=0;n<encoded.length;n+=37)yield encoded.subarray(n,n+37); };
+  db.exec("INSERT INTO demo_orders(id,order_no,access_token_hash,idempotency_key,email,address_json,items_json,subtotal_cents,shipping_cents,total_cents,shipping_method,created_at) VALUES('order','ORDER','hash','key','x@example.test','{}','must-not-parse',0,0,0,'Standard',1)");
+  references.forEach((reference,index)=>db.prepare("INSERT INTO demo_order_item_artwork_manifests VALUES(?,?,?)").run("order",index,JSON.stringify({design_sha256:artworks.artworkDigest(reference)})));
+  const metadata=await stored.frozenOrderItemMetadata("order",0);
+  assert.equal(metadata.title,"item0");assert.equal(metadata.designSnapshot.appId,"app");assert.equal(metadata.designSnapshot.designReference,undefined);
+  assert.deepEqual(stored.frozenOrderItemsMetadata("order"),items.map(item=>({title:item.title,quantity:item.quantity,designSnapshot:{appId:"app",environment:"development",modelVersion:1}})));
+  const large=stored.frozenOrderDesignInfo("order",0), small=stored.frozenOrderDesignInfo("order",1);
+  assert.equal(large.inlineDesign,null);assert.equal(large.designSha256,artworks.artworkDigest(references[0]));
+  assert.deepEqual(small.inlineDesign,references[1]);assert.equal(small.designSha256,artworks.artworkDigest(references[1]));
+  const staged={items:references.map((reference,index)=>({external_item_id:String(index),_design_snapshot_pending:{design_sha256:artworks.artworkDigest(reference)}}))};
+  const persisted=[];let uploads=0;
+  const ready=await docs.prepareDesignDocuments(staged, item=>stored.frozenOrderDesignDocument("order",Number(item.external_item_id),"app","development"), async (path,init)=>{
+    const index=uploads++, text=await new Response(init.body.stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    assert.deepEqual(JSON.parse(text),references[index]);assert.equal(artworks.artworkDigest(JSON.parse(text)),artworks.artworkDigest(references[index]));
+    const digest=artworks.artworkDigest(references[index]);assert.equal(path,"/v1/orders/design-assets/"+digest);
+    return Response.json({data:{schema_version:1,asset_id:assetId,design_sha256:digest,byte_length:Buffer.byteLength(text),file_sha256:sha(text)}});
+  },partial=>persisted.push(structuredClone(partial)));
+  assert.equal(uploads,2);assert.equal(reads,8);assert.equal(persisted.length,2);
+  assert.ok(persisted[0].items[0].design_snapshot_reference);assert.ok(persisted[0].items[1]._design_snapshot_pending);
+  assert.ok(ready.items.every(item=>item.design_snapshot_reference));
+  await assert.rejects(stored.frozenOrderDesignDocument("order",0,"another-app","development"),e=>e.status===409);
+});
+
+test("partly uploaded order documents retain their verified references when a later upload fails", async t => {
+  const { docs } = fixture(t), originals = [{ text: "first" }, { text: "second" }];
+  const staged = { items: originals.map((source,index)=>({external_item_id:String(index),_design_snapshot_pending:{design_sha256:sha(JSON.stringify(source))}})) };
+  let saved, calls = 0;
+  const upload = async () => {
+    const index = calls++;
+    if (index === 1) throw Error("Synthetic interrupted second upload");
+    const text=JSON.stringify(originals[index]);
+    return Response.json({data:{schema_version:1,asset_id:assetId,design_sha256:sha(text),byte_length:Buffer.byteLength(text),file_sha256:sha(text)}});
+  };
+  await assert.rejects(docs.prepareDesignDocuments(staged,item=>originals[Number(item.external_item_id)],upload,partial=>{saved=structuredClone(partial)}),/interrupted/);
+  assert.ok(saved.items[0].design_snapshot_reference);assert.ok(saved.items[1]._design_snapshot_pending);
+  const retried=await docs.prepareDesignDocuments(saved,item=>{assert.equal(item.external_item_id,"1");return originals[1]},async()=>{
+    const text=JSON.stringify(originals[1]);
+    return Response.json({data:{schema_version:1,asset_id:assetId,design_sha256:sha(text),byte_length:Buffer.byteLength(text),file_sha256:sha(text)}});
+  });
+  assert.ok(retried.items.every(item=>item.design_snapshot_reference));
 });
 
 test("only official original raster clipart URLs are eligible for private import", t => {
