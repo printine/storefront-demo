@@ -23,7 +23,9 @@ async function ownedClipart(owner: CustomizationOwner, source: string) {
     WHERE c.source_url=? AND i.owner_kind=? AND i.owner_id=? LIMIT 1`).get(source, owner.kind, owner.id) as { id: string } | undefined;
   const saved = existing();
   if (saved) return `/api/store/customization-images/${saved.id}`;
-  const response = await fetch(source, { redirect: "error", signal: AbortSignal.timeout(12000) });
+  // Workers supports manual redirect handling, but rejects redirect: "error".
+  // A redirect is not a successful source response and must never be followed.
+  const response = await fetch(source, { redirect: "manual", signal: AbortSignal.timeout(12000) });
   if (!response.ok || !response.body) throw new Error("The original clipart could not be archived. Please try saving again.");
   if (Number(response.headers.get("content-length")) > MAX_CUSTOMIZATION_IMAGE_BYTES) throw new Error("The original clipart exceeds the 10 MB artwork limit.");
   const reader = response.body.getReader(), chunks: Uint8Array[] = [];

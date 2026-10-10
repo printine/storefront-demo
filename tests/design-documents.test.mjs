@@ -85,7 +85,7 @@ test("official PNG clipart keeps exact original bytes and geometry, deduplicates
   const originalFetch = globalThis.fetch; t.after(() => { globalThis.fetch = originalFetch; });
   const bytes = new Uint8Array(48); bytes.set([137, 80, 78, 71, 13, 10, 26, 10]); bytes[30] = 94;
   let calls = 0;
-  globalThis.fetch = async (url, init) => { calls++; assert.equal(init.redirect, "error"); return new Response(bytes); };
+  globalThis.fetch = async (url, init) => { calls++; assert.equal(init.redirect, "manual"); return new Response(bytes); };
   const image = { type: "image", src: "https://assets.printine.dev/files/cliparts/originals/clipart-20.png", left: 84.172983, angle: 45, scaleX: .714 };
   const data = { face: { objects: [{ type: "group", objects: [image] }] } };
   await clips.archiveDesignCliparts(owner, data);
@@ -102,4 +102,20 @@ test("official PNG clipart keeps exact original bytes and geometry, deduplicates
   assert.equal(manifest.design_sha256, sha(artworks.canonicalArtwork(frozen)));
   assert.equal(manifest.artworks.length, 1); assert.equal(manifest.artworks[0].sha256, sha(bytes));
   assert.throws(() => artworks.freezeOrderArtworks(db, "order", 1, frozen, { kind: "customer", id: "other" }), /not owned/);
+});
+
+test("redirected official clipart is rejected without importing bytes or changing the design", async t => {
+  const { clips, db } = fixture(t), owner = { kind: "guest", id: "owner" };
+  const originalFetch = globalThis.fetch; t.after(() => { globalThis.fetch = originalFetch; });
+  const source = "https://assets.printine.dev/files/cliparts/originals/clipart-20.png";
+  let calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls++; assert.equal(url, source); assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 302, headers: { Location: "https://other.example.test/original.png" } });
+  };
+  const data = { face: { objects: [{ type: "image", src: source, left: 12.34 }] } };
+  const before = structuredClone(data);
+  await assert.rejects(clips.archiveDesignCliparts(owner, data), /could not be archived/);
+  assert.equal(calls, 1); assert.deepEqual(data, before);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_images").get().n, 0);
 });
