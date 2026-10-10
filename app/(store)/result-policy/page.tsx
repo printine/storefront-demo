@@ -1,8 +1,8 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { InfoPage } from "@/components/InfoPage";
 
-export const metadata: Metadata = { title: "Result Policy | Canvas & Co." };
+export const metadata = pageMetadata("Demo Returns and Results Policy", "Explore the sample personalized-product results and returns policy used in the Printine POD demo.", "/result-policy");
 
 export default function ResultPolicyPage() {
   return (

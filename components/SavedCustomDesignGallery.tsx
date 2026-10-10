@@ -37,9 +37,10 @@ function SavedDesignViewRender({ render, designData, onRendered, onError }: {
   </div>;
 }
 
-export function SavedCustomDesignGallery({ images, altTexts = [], title, productId, variantId, draftId, basePlate, onPreviewChange, media }: {
+export function SavedCustomDesignGallery({ images, altTexts = [], title, productId, variantId, draftId, reuseFromDraftId, basePlate, onPreviewChange, media }: {
   images: string[]; altTexts?: string[]; title: string; productId: string; variantId: string; basePlate: BasePlate | null;
   draftId?: string;
+  reuseFromDraftId?: string;
   media?: import("@/lib/product-media").ProductMediaItem[];
   onPreviewChange?: (preview: SavedPreview | null) => void;
 }) {
@@ -54,11 +55,20 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}`, {
+    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}${reuseFromDraftId ? `&reuseFromDraftId=${encodeURIComponent(reuseFromDraftId)}` : ""}`, {
       credentials: "same-origin", cache: "no-store", signal: controller.signal,
     }).then(async (response) => {
       if (!response.ok) throw new Error("Could not load your saved design preview.");
-      return response.json() as Promise<SavedPreview>;
+      const data = await response.json() as SavedPreview & { reusableDraftId?: string };
+      if (!data.reusableDraftId || controller.signal.aborted) return data;
+      const reuse = await fetch("/api/store/customizations", {
+        method: "POST", credentials: "same-origin", signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-printine-request": "1" },
+        body: JSON.stringify({ productId, variantId, reuseFromDraftId: data.reusableDraftId }),
+      });
+      const result = await reuse.json() as { preview?: SavedPreview; error?: string };
+      if (!reuse.ok || !result.preview) throw new Error(result.error || "Could not reuse your design for this specification.");
+      return result.preview;
     }).then((data) => {
       if (controller.signal.aborted) return;
       setSaved(data.draftId ? data : null);
@@ -70,7 +80,7 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [productId, variantId, draftId, onPreviewChange]);
+  }, [productId, variantId, draftId, reuseFromDraftId, onPreviewChange]);
 
   const views = saved?.views ?? EMPTY_VIEWS;
   const pending = saved?.designData ? views.find(view => !view.previewUrl && !failedViews.includes(view.viewId)) : undefined;

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { hydrateStore, refreshAccountCart, useStore } from "@/lib/store";
 import type { StoreNavigation } from "@/lib/menus";
 import { FooterMenuItems, StoreMenuItems, StoreNavigationContext } from "./StoreMenus";
+import { SOURCE_CODE_URL } from "@/lib/seo";
 
 export function StoreShell({ children, navigation }: { children: React.ReactNode; navigation: StoreNavigation }) {
   const { cart } = useStore();
@@ -22,7 +23,7 @@ export function StoreShell({ children, navigation }: { children: React.ReactNode
 
   return (
     <StoreNavigationContext.Provider value={navigation}>
-      <div className="bar">A little more you, in everything you do <span>✳</span> Delivery options at checkout</div>
+      <div className="bar">Printine · Print on demand demo <span>✳</span> Customize, preview &amp; test</div>
       <header className="site">
         <div className="w hdr">
           <button className="link hamb" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}>
@@ -58,7 +59,7 @@ export function StoreShell({ children, navigation }: { children: React.ReactNode
       <footer>
         <div className="w">
           <div className="footer-top">
-            <div className="footer-brand"><div className="logo">canvas<span>&</span>co.</div><p>Good things are even better when they&apos;re yours.</p></div>
+            <div className="footer-brand"><div className="logo">canvas<span>&</span>co.</div><p>A print on demand storefront demo by Printine. Customize products and explore test checkout.</p>{SOURCE_CODE_URL ? <a className="footer-demo-link" href={SOURCE_CODE_URL}>View the source on GitHub ↗</a> : <Link className="footer-demo-link" href="/about">About the Printine demo ↗</Link>}</div>
             <div className="footer-links">
               <FooterMenuItems items={navigation.footer} />
             </div>

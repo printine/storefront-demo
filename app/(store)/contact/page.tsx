@@ -1,8 +1,8 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { InfoPage } from "@/components/InfoPage";
 
-export const metadata: Metadata = { title: "Contact us | Canvas & Co." };
+export const metadata = pageMetadata("Contact the Demo Team", "Find help for the Printine print on demand demo, product customization and test order tracking.", "/contact");
 
 export default function ContactPage() {
   return (

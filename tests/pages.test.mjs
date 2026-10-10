@@ -61,6 +61,14 @@ test("publication is enforced for hidden pages and on both sides of scheduled bo
   assert.equal(pages.getPublicPage(published.slug).id, hidden.id);
   assert.equal(pages.getPublicPage("missing"), null);
 });
+test("public page enumeration excludes hidden and not-yet-published sitemap entries", (t) => {
+  const { pages, db } = fixture(t);
+  pages.savePage(draft({ slug: "hidden" }), null);
+  const visible = pages.savePage(draft({ slug: "visible", visibility: "visible" }), null);
+  const scheduled = pages.savePage(draft({ slug: "scheduled", visibility: "visible", publishAt: 2000000000 }), null);
+  assert.deepEqual(pages.listPublicPages(db, 1999999999).map(page => page.id), [visible.id]);
+  assert.deepEqual(pages.listPublicPages(db, 2000000000).map(page => page.id), [scheduled.id, visible.id]);
+});
 test("HTML removes active content and remote images; library image existence is checked", (t) => {
   const { pages, db } = fixture(t);
   const imageId = "90000000-0000-4000-8000-000000000001";

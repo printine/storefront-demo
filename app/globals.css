@@ -1165,6 +1165,16 @@ footer {
   --line: #e8e4db;
 }
 
+
+.footer-demo-link {
+  display: inline-block;
+  margin-top: 18px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+
 html {
   scroll-behavior: smooth;
 }

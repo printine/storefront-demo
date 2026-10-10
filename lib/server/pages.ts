@@ -21,6 +21,9 @@ export function getPublicPage(slug: string, db = getDb(), timestamp = now()): St
   const page = getPageBySlug(slug, db);
   return page?.visibility === "visible" && (page.publishAt === null || page.publishAt <= timestamp) ? page : null;
 }
+export function listPublicPages(db = getDb(), timestamp = now()): StorePage[] {
+  return (db.prepare("SELECT * FROM store_pages WHERE visibility = 'visible' AND (publish_at IS NULL OR publish_at <= ?) ORDER BY slug").all(timestamp) as Row[]).map(hydrate);
+}
 export function listPages(params: URLSearchParams, db = getDb()): PagesResult {
   const query = (params.get("q") ?? "").trim().slice(0, 100);
   const clauses: string[] = []; const values: (string | number)[] = [];

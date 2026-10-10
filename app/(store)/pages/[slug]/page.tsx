@@ -7,6 +7,7 @@ import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { getPageBySlug, getPublicPage } from "@/lib/server/pages";
 import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description";
 import { pagePath, pageVisibility } from "@/lib/pages";
+import { pageMetadata } from "@/lib/seo";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ preview?: string }> };
@@ -18,7 +19,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const preview = (await searchParams).preview === "1";
   const page = await resolvePage((await params).slug, preview);
   if (!page) return { title: "Page not found", robots: { index: false, follow: false } };
-  return { title: `${page.seoTitle || page.title} | Canvas & Co.`, description: page.seoDescription || page.contentText.slice(0, 160), alternates: { canonical: pagePath(page.slug) }, ...(preview ? { robots: { index: false, follow: false } } : {}) };
+  return pageMetadata(page.seoTitle || page.title, page.seoDescription || page.contentText.slice(0, 160), pagePath(page.slug), { noIndex: preview });
 }
 export default async function ContentPage({ params, searchParams }: Props) {
   const preview = (await searchParams).preview === "1";

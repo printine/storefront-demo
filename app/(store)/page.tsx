@@ -5,30 +5,32 @@ import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import { listCategories, listCollections } from "@/lib/server/catalog";
 import { availablePublishedProducts } from "@/lib/server/products";
 import { storefrontProduct } from "@/lib/storefront-products";
+import { canonicalUrl, pageMetadata, SITE_DESCRIPTION, SITE_NAME, SOURCE_CODE_URL } from "@/lib/seo";
 
 const tileColors = ["peach", "sage", "butter", "lavender"] as const;
 
 export const dynamic = "force-dynamic";
+export const metadata = pageMetadata("Print on Demand Demo", SITE_DESCRIPTION, "/", { home: true });
 
 export default async function HomePage() {
   const activeCategories = listCategories().filter((item) => item.status === "active");
   const products = (await availablePublishedProducts()).map(storefrontProduct).filter((item) => item !== null);
   const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
   const homeCategories = activeCategories.filter((item) => !item.parentId).slice(0, 4);
-  const giftCategory = activeCategories.find((item) => item.slug === "gifts");
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: SITE_NAME, alternateName: "Printine Print on Demand Demo", url: canonicalUrl("/"), description: SITE_DESCRIPTION }).replace(/</g, "\\u003c") }} />
       <section className="home-hero">
         <div className="home-hero__copy">
           <div className="hero-copy-inner">
-            <span className="ey hero-ey"><span className="sparkle">✳</span> Made by you, made for you</span>
-            <h1>Everyday things.<br /><em>Extraordinary</em><br />to you.</h1>
-            <p>Your favorite moments deserve more than a camera roll. Put them on something you&apos;ll reach for every day.</p>
+            <span className="ey hero-ey"><span className="sparkle">✳</span> Printine · Live storefront demo</span>
+            <h1>Print on demand.<br /><em>Try it</em><br />your way.</h1>
+            <p>Customize a product, preview your design, and try a test checkout. Explore a Printine storefront demo built for makers and developers.</p>
             <div className="hero-actions">
-              <Link className="btn dark hero-primary" href="/shop">Explore the shop <span aria-hidden="true">↗</span></Link>
-              {giftCategory ? <Link className="hero-secondary" href={`/shop?category=${encodeURIComponent(giftCategory.slug)}`}>Find a gift <span aria-hidden="true">→</span></Link> : null}
+              <Link className="btn dark hero-primary" href="/shop">Try the demo <span aria-hidden="true">↗</span></Link>
+              {SOURCE_CODE_URL ? <a className="hero-secondary" href={SOURCE_CODE_URL}>View on GitHub <span aria-hidden="true">↗</span></a> : <Link className="hero-secondary" href="/about">About this demo <span aria-hidden="true">→</span></Link>}
             </div>
-            <div className="hero-proof"><span className="hero-proof__stars">★★★★★</span> Thoughtfully made, just for you</div>
+            <div className="hero-proof"><span className="sparkle" aria-hidden="true">✳</span> No payment · No live production</div>
           </div>
         </div>
         <div className="home-hero__visual" aria-label="Personalized T-shirt and phone case illustrations">
@@ -42,7 +44,7 @@ export default async function HomePage() {
 
       <div className="benefit-strip">
         <div className="w benefit-strip__inner">
-          <span><b>✳</b> Designed by you</span><span><b>◌</b> Made with care</span><span><b>↗</b> Delivered to your door</span>
+          <span><b>✳</b> Customize a product</span><span><b>◌</b> Preview your design</span><span><b>↗</b> Try test checkout</span>
         </div>
       </div>
 
@@ -71,11 +73,11 @@ export default async function HomePage() {
 
       <section className="how-section" aria-labelledby="how-title">
         <div className="w how-section__inner">
-          <div className="how-section__intro"><div className="ey">Simple from start to finish</div><h2 id="how-title">You dream it.<br /><em>We make it real.</em></h2><p>From a first idea to your new favorite thing in a few easy steps.</p><Link href="/shop" className="btn dark">Start creating <span aria-hidden="true">↗</span></Link></div>
+          <div className="how-section__intro"><div className="ey">Explore print on demand</div><h2 id="how-title">Try the complete<br /><em>POD journey.</em></h2><p>See how product customization, design previews and checkout fit together in one interactive storefront.</p><Link href="/shop" className="btn dark">Start creating <span aria-hidden="true">↗</span></Link></div>
           <div className="how-steps">
             <div><span>01</span><strong>Choose your canvas</strong><p>Start with a tee, cozy hoodie, mug, bag, or phone case.</p></div>
             <div><span>02</span><strong>Make it yours</strong><p>Add photos, words, or artwork and preview your design.</p></div>
-            <div><span>03</span><strong>We take it from here</strong><p>We print your piece with care and send it your way.</p></div>
+            <div><span>03</span><strong>Explore test checkout</strong><p>Choose delivery options and save a test order. No payment is collected and no real production is arranged.</p></div>
           </div>
         </div>
       </section>

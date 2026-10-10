@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { InfoPage } from "@/components/InfoPage";
 
-export const metadata: Metadata = { title: "Privacy Policy | Canvas & Co." };
+export const metadata = pageMetadata("Demo Privacy Policy", "Read the sample privacy information for accounts, saved designs and test orders in the Printine storefront demo.", "/privacy-policy");
 
 export default function PrivacyPage() {
   return (

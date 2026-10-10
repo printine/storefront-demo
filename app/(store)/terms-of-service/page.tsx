@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { InfoPage } from "@/components/InfoPage";
 
-export const metadata: Metadata = { title: "Terms of Service | Canvas & Co." };
+export const metadata = pageMetadata("Demo Terms of Service", "Read the sample terms for using the Printine POD storefront demo and its test shopping features.", "/terms-of-service");
 
 export default function TermsPage() {
   return (

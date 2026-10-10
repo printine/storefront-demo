@@ -1,4 +1,6 @@
-# Printine Shop Storefront
+# Print on Demand Demo — Printine
+
+[Try the online POD demo](https://demo.printine.dev) · [SEO and public-source setup](docs/seo.md)
 
 Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. App connection, persistent catalog, Full Custom editing and Sandbox fulfillment integration are implemented; live production orders remain future work. See [Sandbox fulfillment](docs/sandbox-fulfillment.md) for account reads, order submission and signed status callbacks.
 
