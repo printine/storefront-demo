@@ -8,6 +8,10 @@ import { getDb } from "./db";
 export const MAX_CUSTOMIZATION_PREVIEW_BYTES = 5 * 1024 * 1024;
 export const MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES = 20 * 1024 * 1024;
 
+// Cloudflare stores large documents as content-addressed chunk references.
+// Cache only small metadata, scoped to the owner and exact document content.
+const chunkMetadata = new Map<string, { sourceVariantId: string | null; hasDesignData: boolean }>();
+
 type PreviewRow = {
   draft_id: string;
   revision: number;
@@ -133,8 +137,10 @@ export function currentPreviewForProduct(owner: CustomizationOwner, context: Cus
   const { product, variant, manifest } = context;
   const db = getDb();
   const row = db.prepare(`SELECT d.id, d.revision, d.updated_at,
-    json_extract(d.design_reference_json, '$.sourceVariantId') AS source_variant_id,
-    json_type(d.design_reference_json, '$.design_data') AS design_type, p.draft_id AS preview_draft_id
+    CASE WHEN json_valid(d.design_reference_json) THEN json_extract(d.design_reference_json, '$.sourceVariantId') END AS source_variant_id,
+    CASE WHEN json_valid(d.design_reference_json) THEN json_type(d.design_reference_json, '$.design_data') END AS design_type,
+    CASE WHEN NOT json_valid(d.design_reference_json) THEN 'chunk:' || d.design_reference_json END AS design_storage_key,
+    p.draft_id AS preview_draft_id
     FROM customization_drafts d
     LEFT JOIN customization_previews p ON p.draft_id=d.id AND p.revision=d.revision
     WHERE d.owner_kind=? AND d.owner_id=? AND d.product_id=? AND d.variant_id=?
@@ -143,11 +149,41 @@ export function currentPreviewForProduct(owner: CustomizationOwner, context: Cus
     ORDER BY d.updated_at DESC LIMIT 1`)
     .get(owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
       product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id)), preferredId ?? null, preferredId ?? null) as {
-      id: string; revision: number; updated_at: number; source_variant_id: unknown; design_type: string | null; preview_draft_id: string | null;
+      id: string; revision: number; updated_at: number; source_variant_id: unknown; design_type: string | null;
+      design_storage_key: string | null; preview_draft_id: string | null;
     } | undefined;
   if (!row || row.revision < 2) return null;
+  let reference: { sourceVariantId?: unknown; design_data?: unknown } | undefined;
+  function readReference() {
+    if (reference) return reference;
+    const document = db.prepare(`SELECT design_reference_json FROM customization_drafts
+      WHERE id=? AND revision=? AND owner_kind=? AND owner_id=?`)
+      .get(row!.id, row!.revision, owner.kind, owner.id) as { design_reference_json: string } | undefined;
+    if (!document) return undefined;
+    try { reference = JSON.parse(document.design_reference_json); } catch { return undefined; }
+    return reference;
+  }
+  let sourceVariantId = row.source_variant_id;
+  let hasDesignData = row.design_type === "object";
+  if (row.design_storage_key) {
+    // Prefixing the raw reference prevents the adapter from decoding it as a
+    // returned document. SQLite JSON functions never run on a chunk pointer.
+    const key = JSON.stringify([owner.kind, owner.id, row.id, row.revision, row.design_storage_key]);
+    let metadata = chunkMetadata.get(key);
+    if (!metadata) {
+      const document = readReference();
+      if (!document || typeof document !== "object") return null;
+      const design = document.design_data;
+      metadata = { sourceVariantId: typeof document.sourceVariantId === "string" ? document.sourceVariantId : null,
+        hasDesignData: Boolean(design && typeof design === "object" && !Array.isArray(design) && Object.keys(design).length) };
+      if (chunkMetadata.size >= 128) chunkMetadata.delete(chunkMetadata.keys().next().value!);
+      chunkMetadata.set(key, metadata);
+    }
+    sourceVariantId = metadata.sourceVariantId;
+    hasDesignData = metadata.hasDesignData;
+  }
   const savedUrl = row.preview_draft_id ? previewUrl(row.id, row.revision) : null;
-  if (row.source_variant_id !== (variant.sourceVariantId || "")) return null;
+  if (sourceVariantId !== (variant.sourceVariantId || "")) return null;
   // Metadata must not materialize every image BLOB or the complete vector
   // document just to show an already saved cover.
   const readyViews = new Set((db.prepare(`SELECT view_id FROM customization_preview_views
@@ -155,14 +191,8 @@ export function currentPreviewForProduct(owner: CustomizationOwner, context: Cus
     .all(row.id, row.revision, owner.kind, owner.id) as { view_id: string }[]).map(view => view.view_id));
   const views = customizationPreviewViews(context).map((view, index) => ({ ...view,
     previewUrl: readyViews.has(view.viewId) ? `${previewUrl(row.id, row.revision)}&viewId=${encodeURIComponent(view.viewId)}` : index === 0 ? savedUrl : null }));
-  const needsRender = (!savedUrl || views.some(view => !view.previewUrl)) && row.design_type === "object";
-  let designData: unknown;
-  if (includeDesignData && needsRender) {
-    const document = db.prepare(`SELECT design_reference_json FROM customization_drafts
-      WHERE id=? AND revision=? AND owner_kind=? AND owner_id=?`)
-      .get(row.id, row.revision, owner.kind, owner.id) as { design_reference_json: string } | undefined;
-    designData = document ? JSON.parse(document.design_reference_json).design_data : undefined;
-  }
+  const needsRender = (!savedUrl || views.some(view => !view.previewUrl)) && hasDesignData;
+  const designData = includeDesignData && needsRender ? readReference()?.design_data : undefined;
   return { draftId: row.id, revision: row.revision, updatedAt: row.updated_at, previewUrl: savedUrl,
     views, needsRender,
     ...(needsRender && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length

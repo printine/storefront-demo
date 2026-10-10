@@ -5629,9 +5629,14 @@ button.filter-option:hover {
   font-size: 13px;
   line-height: 1.5;
   color: #6b685f;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
 }
 
 .saved-design-gallery-status p {
+  flex-basis: 100%;
   margin: 8px 0;
   color: #9c3d28;
 }
@@ -5643,6 +5648,11 @@ button.filter-option:hover {
   background: transparent;
   color: var(--ink);
   cursor: pointer;
+}
+
+.saved-design-gallery-status button:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .full-custom-page__editor-error {

@@ -8,9 +8,29 @@ import ts from "typescript";
 
 const owner = { kind: "customer", id: "customer-a" };
 const png = () => { const bytes = new Uint8Array(48); bytes.set([137, 80, 78, 71, 13, 10, 26, 10]); return bytes; };
-function fixture(t) {
+function fixture(t, cloudflare = false) {
   globalThis.__printineCustomizationManifests?.clear();
-  const db = new DatabaseSync(":memory:"); db.exec(readFileSync("db/schema.sql", "utf8")); t.after(() => db.close());
+  const native = new DatabaseSync(":memory:"); native.exec(readFileSync("db/schema.sql", "utf8")); t.after(() => native.close());
+  let db = native;
+  const storageQueries = [];
+  if (cloudflare) {
+    const file = resolve("cloudflare/durable-database.ts");
+    const mod = new Module(file); mod.require = createRequire(file);
+    mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
+    let transaction = 0;
+    const storage = { sql: { exec(query, ...values) {
+      storageQueries.push(query);
+      const rows = native.prepare(query).all(...values.map(value => value instanceof ArrayBuffer ? new Uint8Array(value) : value))
+        .map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key,
+          value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value])));
+      return { toArray: () => rows, [Symbol.iterator]: function* () { yield* rows; } };
+    } }, transactionSync(work) {
+      const name = "tx" + (++transaction); native.exec("SAVEPOINT " + name);
+      try { const result = work(); native.exec("RELEASE " + name); return result; }
+      catch (error) { native.exec("ROLLBACK TO " + name + "; RELEASE " + name); throw error; }
+    } };
+    db = new mod.exports.DurableDatabase(storage);
+  }
   const frame = { x: 0, y: 0, width: 100, height: 100 };
   const state = {
     product: { id: "product", status: "published", sourceKind: "model", customizationMode: "full_custom", sourceId: "model", sourceVersion: 2,
@@ -43,7 +63,7 @@ function fixture(t) {
     mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
     return mod.exports;
   }
-  return { db, state, previews: load(resolve("lib/server/customization-previews.ts")), context: load(resolve("lib/server/customization.ts")),
+  return { db, native, storageQueries, state, previews: load(resolve("lib/server/customization-previews.ts")), context: load(resolve("lib/server/customization.ts")),
     drafts: load(resolve("lib/server/customization-drafts.ts")), reuse: load(resolve("lib/server/customization-reuse.ts")),
     cart: load(resolve("lib/server/cart-design-validation.ts")) };
 }
@@ -120,6 +140,31 @@ test("fully cached gallery returns only metadata on repeat visits, including the
   assert.ok(saved.views.every(view => view.previewUrl));
   assert.ok(queries.every(sql => !/SELECT\s+(?:\*|bytes)/i.test(sql)));
   assert.ok(queries.every(sql => !sql.includes("SELECT design_reference_json")));
+});
+
+test("Cloudflare chunked designs return a small gallery summary and cache only content-scoped metadata", async t => {
+  const { previews, context, db, native, storageQueries } = fixture(t, true);
+  const designData = { placement: { objects: [{ type: "group", label: "x".repeat(18 * 1024 * 1024) }] } };
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'")
+    .run(JSON.stringify({ sourceVariantId: "remote", design_data: designData }));
+  assert.match(native.prepare("SELECT design_reference_json FROM customization_drafts").get().design_reference_json, /^PRINTINE_BLOB_V1:/);
+  previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
+  const selection = await context.customizationContext("product", "variant");
+  const summary = previews.currentPreviewForProduct(owner, selection, "draft", false);
+  assert.ok(summary.previewUrl); assert.equal(summary.needsRender, true);
+  assert.equal(summary.designData, undefined); assert.ok(Buffer.byteLength(JSON.stringify(summary)) < 1024);
+  storageQueries.length = 0;
+  assert.deepEqual(previews.currentPreviewForProduct(owner, selection, "draft", false), summary);
+  assert.ok(storageQueries.every(sql => !sql.includes("SELECT bytes FROM _printine_blob_chunks")));
+  assert.ok(storageQueries.every(sql => !sql.includes("SELECT design_reference_json")));
+  assert.equal(previews.currentPreviewForProduct({ kind: "customer", id: "other" }, selection, "draft", false), null);
+  assert.deepEqual(previews.currentPreviewForProduct(owner, selection, "draft").designData, designData);
+  // Same draft/revision but changed content must invalidate the small cache.
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'")
+    .run(JSON.stringify({ sourceVariantId: "changed", design_data: designData }));
+  assert.equal(previews.currentPreviewForProduct(owner, selection, "draft", false), null);
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'").run("malformed document");
+  assert.equal(previews.currentPreviewForProduct(owner, selection, "draft", false), null);
 });
 
 test("additional design angles are private, revision scoped, immutable, and do not replace the approved primary", async t => {

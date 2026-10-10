@@ -33,8 +33,12 @@ function SavedDesignViewRender({ render, designData, onRendered, onError }: {
     }, 60_000);
     return () => window.clearTimeout(timer);
   }, [render.id]);
+  const background = render.render_areas.find(area => area.name === "bg");
+  // These are customer-facing previews. Preserve the editable vectors while
+  // bounding the final screen image, rather than exporting production artwork.
+  const scale = background ? Math.min(0.8, 768 / Math.max(1, background.width, background.height)) : 0.8;
   return <div aria-hidden="true" className="full-custom-page__render-capture">
-    <PrintineSemiRenderer render={semiRendererView(render)} designData={designData}
+    <PrintineSemiRenderer render={semiRendererView(render)} designData={designData} scale={scale}
       onRendered={({ blob, renderId }) => {
         if (renderId === render.id && handled.current !== render.id) { handled.current = render.id; void handlers.current.onRendered(blob); }
       }}
@@ -57,6 +61,8 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   const [attempt, setAttempt] = useState(0);
   const [savingViews, setSavingViews] = useState<string[]>([]);
   const [unsavedViews, setUnsavedViews] = useState<string[]>([]);
+  const [requestedView, setRequestedView] = useState(false);
+  const [lastRender, setLastRender] = useState<BasePlate["renders"][number] | null>(null);
   const uploadRetry = useRef(new Map<string, Blob>());
   const localUrls = useRef<string[]>([]);
   const uploads = useRef<AbortController | null>(null);
@@ -99,12 +105,17 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   }, [productId, variantId, draftId, reuseFromDraftId, onPreviewChange]);
 
   const views = saved?.views ?? EMPTY_VIEWS;
-  const pending = saved?.needsRender || saved?.designData ? views.find(view => !view.previewUrl && !failedViews.includes(view.viewId)) : undefined;
-  const needsRender = Boolean(pending);
-  const render = pending && renderPlate?.renders.find(view => view.id === pending.renderId);
   const completed = views.filter(view => view.previewUrl);
   const previewImages = completed.length ? completed.map(view => view.previewUrl!) : saved?.previewUrl ? [saved.previewUrl] : [];
   const previewNames = completed.length ? completed.map(view => `${title} · your design · ${view.name}`) : [`${title} · your saved design`];
+  const nextView = views.find(view => !view.previewUrl);
+  // Entry and size changes use saved images immediately. Generate only one
+  // additional angle when requested (or a first cover for a legacy draft).
+  const pending = (saved?.needsRender || saved?.designData) && (requestedView || !previewImages.length)
+    && nextView && !failedViews.includes(nextView.viewId) ? nextView : undefined;
+  const needsRender = Boolean(pending);
+  const render = pending && renderPlate?.renders.find(view => view.id === pending.renderId);
+  const retainedRender = render || lastRender;
   const unavailableMessage = saved && !previewImages.length && !saved.designData && !saved.needsRender
     ? "Saved design preview is unavailable. Reopen the editor and select Done again." : "";
 
@@ -149,6 +160,7 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   function failed(message: string) {
     if (!pending || !active.current) return;
     setFailedViews(current => [...current, pending.viewId]);
+    setRequestedView(false);
     setError(message);
   }
 
@@ -180,27 +192,35 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     if (!saved || !pending || !active.current) return;
     const url = URL.createObjectURL(blob);
     localUrls.current.push(url);
+    setRequestedView(false);
+    setLastRender(render || null);
     setSaved(current => {
       if (!current) return current;
       const nextViews = current.views?.map(view => view.viewId === pending.viewId ? { ...view, previewUrl: url } : view);
       const complete = nextViews?.every(view => view.previewUrl);
       return { ...current, views: nextViews, ...(complete ? { designData: undefined, needsRender: false } : {}) };
     });
-    // Show the result and start the next view while this one is persisted.
+    // Show immediately; saving does not block browsing or another requested view.
     await uploadPreview(saved, pending.viewId, blob);
   }
 
   function retryMissing() {
-    setFailedViews([]); setError(""); setAttempt(value => value + 1);
+    if (failedViews.length || pending) {
+      setRequestedView(true);
+      setAttempt(value => value + 1);
+    }
+    setFailedViews([]); setError("");
     if (saved) for (const [viewId, blob] of uploadRetry.current) {
       if (!savingViews.includes(viewId)) void uploadPreview(saved, viewId, blob);
     }
   }
 
-  const statusText = pending ? `Preparing your design angles… ${completed.length} of ${views.length} ready`
-    : savingViews.length ? "Saving your design angles…"
-    : unsavedViews.length ? `${completed.length} of ${views.length} design angles ready · ${unsavedViews.length} not saved`
-    : `${completed.length} of ${views.length} design angles ready`;
+  function loadNextView() { setError(""); setFailedViews([]); setRequestedView(true); }
+
+  const statusText = pending ? "Loading another view…"
+    : savingViews.length ? "Saving preview…"
+    : unsavedViews.length ? `${completed.length} views ready · ${unsavedViews.length} not saved`
+    : `${completed.length || (saved?.previewUrl ? 1 : 0)} design views ready`;
 
   return <div>
     {previewImages.length ? <StoreProductGallery images={previewImages} altTexts={previewNames} title={`${title} · your design`} />
@@ -208,9 +228,10 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
       : <StoreProductGallery images={images} altTexts={altTexts} media={media} title={title} />}
     {saved && views.length > 1 ? <div className="saved-design-gallery-status">
       <span role="status" aria-live="polite">{statusText}</span>
-      {error ? <><p role="alert">{error}</p><button type="button" onClick={retryMissing}>Retry missing angles</button></> : null}
+      {nextView && saved.needsRender && !error ? <button type="button" disabled={Boolean(pending)} onClick={loadNextView}>Load another view</button> : null}
+      {error ? <><p role="alert">{error}</p><button type="button" onClick={retryMissing}>Retry preview</button></> : null}
     </div> : error && previewImages.length ? <p role="alert">{error}</p> : null}
-    {saved?.designData && pending && render ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${attempt}`}
-      render={render} designData={saved.designData} onRendered={storeRenderedPreview} onError={failed} /> : null}
+    {saved?.designData && retainedRender ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${attempt}`}
+      render={retainedRender} designData={saved.designData} onRendered={storeRenderedPreview} onError={failed} /> : null}
   </div>;
 }
