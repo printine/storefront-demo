@@ -1,15 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { addToCart } from "@/lib/store";
-import { FullCustomDesigner } from "./FullCustomDesigner";
 import { useFullCustomProduct } from "./FullCustomProductState";
 
 export function PrintineCustomizationPicker() {
-  const { productId, options, variants, selected, saved, loadingPreview, autoEdit, preferredDraftId, choose } = useFullCustomProduct();
+  const { productId, options, variants, selected, saved, loadingPreview, preferredDraftId, choose } = useFullCustomProduct();
   const [addedVariantId, setAddedVariantId] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const draftId = preferredDraftId || saved?.draftId;
+  const designerParams = new URLSearchParams({ variant: selected.id });
+  if (draftId) designerParams.set("draft", draftId);
+  const designerHref = `/customize/${encodeURIComponent(productId)}?${designerParams}`;
 
   async function addSavedDesign() {
     if (!saved?.draftId || !saved.previewUrl || pending) return;
@@ -35,11 +39,9 @@ export function PrintineCustomizationPicker() {
     {saved?.draftId && saved.previewUrl ? <p className="printine-customize__design-status">Your saved design is ready for this specification.</p> : null}
     <div className="printine-customize__actions">
       {saved?.draftId ? <button type="button" className="printine-customize__button" onClick={addSavedDesign} disabled={!saved.previewUrl || pending}>{pending ? "Adding…" : "Add to bag"}</button> : null}
-      <FullCustomDesigner key={selected.id} productId={productId} variantId={selected.id}
-        draftId={preferredDraftId || saved?.draftId}
-        triggerLabel={saved?.draftId ? "Edit design" : loadingPreview ? "Checking your design…" : "Customize →"}
-        triggerClassName={saved?.draftId ? "printine-customize__edit" : "printine-customize__button"}
-        triggerDisabled={loadingPreview && !autoEdit} autoOpen={autoEdit} />
+      {loadingPreview
+        ? <button type="button" className={saved?.draftId ? "printine-customize__edit" : "printine-customize__button"} disabled>Checking your design…</button>
+        : <Link className={saved?.draftId ? "printine-customize__edit" : "printine-customize__button"} href={designerHref}>{saved?.draftId ? "Edit design" : "Customize →"}</Link>}
     </div>
     {saved?.draftId && !saved.previewUrl ? <p className="printine-customize__notice" role="status">Preparing your saved design preview before it can be added to your bag.</p> : null}
     {error ? <p className="err" role="alert">{error}</p> : null}

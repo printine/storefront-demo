@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { imageMime, MAX_CATALOG_IMAGE_BYTES } from "./catalog-image";
+import { imageMime } from "./catalog-image";
+import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "../customization-images";
 import type { CustomizationOwner } from "./customization-drafts";
 import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
@@ -24,14 +25,14 @@ async function ownedClipart(owner: CustomizationOwner, source: string) {
   if (saved) return `/api/store/customization-images/${saved.id}`;
   const response = await fetch(source, { redirect: "error", signal: AbortSignal.timeout(12000) });
   if (!response.ok || !response.body) throw new Error("The original clipart could not be archived. Please try saving again.");
-  if (Number(response.headers.get("content-length")) > MAX_CATALOG_IMAGE_BYTES) throw new Error("The original clipart exceeds the 3 MB artwork limit.");
+  if (Number(response.headers.get("content-length")) > MAX_CUSTOMIZATION_IMAGE_BYTES) throw new Error("The original clipart exceeds the 10 MB artwork limit.");
   const reader = response.body.getReader(), chunks: Uint8Array[] = [];
   let length = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > MAX_CATALOG_IMAGE_BYTES) { await reader.cancel(); throw new Error("The original clipart exceeds the 3 MB artwork limit."); }
+    if (length > MAX_CUSTOMIZATION_IMAGE_BYTES) { await reader.cancel(); throw new Error("The original clipart exceeds the 10 MB artwork limit."); }
     chunks.push(value);
   }
   const bytes = new Uint8Array(length);

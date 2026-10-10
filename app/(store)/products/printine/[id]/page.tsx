@@ -93,6 +93,12 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
+  if (fullCustom && query.edit === "1") {
+    const variant = activeVariants.find((item) => item.id === query.variant) ?? activeVariants[0];
+    const editorParams = new URLSearchParams({ variant: variant.id });
+    if (query.draft) editorParams.set("draft", query.draft);
+    redirect(`/customize/${encodeURIComponent(product.id)}?${editorParams}`);
+  }
   const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title, product.imageAltTexts), sourceMediaForProduct(source, product, preview), product.mediaPreferences, product.sourceImageHidden);
   const images = media.filter((item) => item.type === "image").map((item) => item.url);
   const grid = <div className="printine-store-detail__grid">

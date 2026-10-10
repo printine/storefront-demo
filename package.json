@@ -17,9 +17,6 @@
     "preview:cloudflare": "pnpm build:cloudflare && wrangler dev --port 3030",
     "deploy:cloudflare": "pnpm build:cloudflare && opennextjs-cloudflare deploy"
   },
-  "engines": {
-    "node": ">=24.15.0"
-  },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/sortable": "10.0.0",

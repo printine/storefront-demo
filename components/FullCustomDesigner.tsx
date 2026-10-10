@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
 import { addToCart } from "@/lib/store";
 import { designRequestBody } from "@/lib/design-payload";
@@ -25,26 +26,27 @@ async function responseData<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel, triggerClassName, triggerDisabled = false, autoOpen = false }: {
-  productId: string; variantId: string; draftId?: string; triggerLabel: string; triggerClassName: string; triggerDisabled?: boolean; autoOpen?: boolean;
+export function FullCustomDesigner({ productId, variantId, draftId, returnHref }: {
+  productId: string; variantId: string; draftId?: string; returnHref: string;
 }) {
+  const router = useRouter();
   const [editorContext, setEditorContext] = useState<EditorContext | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [saveStage, setSaveStage] = useState("");
-  const [navigateAfterSave, setNavigateAfterSave] = useState(false);
+  const [navigateAfterClose, setNavigateAfterClose] = useState<string | null>(null);
   const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
   const renderResult = useRef<{ resolve: (blob: Blob) => void; reject: (error: Error) => void; timer: number } | null>(null);
   const autoStarted = useRef(false);
 
   useEffect(() => {
-    if (!navigateAfterSave || open) return;
+    if (!navigateAfterClose || open) return;
     // The editor removes its beforeunload guard when it unmounts. Only then
     // navigate to clear the preview's separate document.body React root.
-    window.location.assign(new URL("/cart", window.location.origin).toString());
-  }, [navigateAfterSave, open]);
+    window.location.replace(new URL(navigateAfterClose, window.location.origin).toString());
+  }, [navigateAfterClose, open]);
 
   const renderPreview = (designData: Record<string, Record<string, unknown>>) => new Promise<Blob>((resolve, reject) => {
     if (!editorContext?.basePlate.renders[0]) return reject(new Error("A product preview is not available for this design."));
@@ -111,10 +113,10 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
   }, [draftId, editorContext, productId, variantId]);
 
   useEffect(() => {
-    if (!autoOpen || autoStarted.current) return;
+    if (autoStarted.current) return;
     autoStarted.current = true;
     void start();
-  }, [autoOpen, start]);
+  }, [start]);
 
   const save = async (input: DesignerSaveInput) => {
     if (!draft || input.variant_id !== variantId) throw new Error("The selected specification changed. Reopen the editor.");
@@ -150,7 +152,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
       await addToCart({ productId, variantId, quantity: 1, personalizationMode: "full_custom",
         designSessionId: savedDraft.id, designReference: String(savedDraft.revision), previewUrl });
       setOpen(false);
-      setNavigateAfterSave(true);
+      setNavigateAfterClose("/cart");
     } catch (cause) {
       if (renderResult.current) completeRender(new Error("Preview cancelled after a save error."));
       setMessage(cause instanceof Error ? cause.message : "Could not save the design.");
@@ -162,11 +164,25 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
   const initialDesignData = designReference?.design_data && typeof designReference.design_data === "object" && !Array.isArray(designReference.design_data)
     ? designReference.design_data as Record<string, Record<string, unknown>> : {};
   const imageUrl = editorContext?.productInfo.imageUrl ? new URL(editorContext.productInfo.imageUrl, typeof window === "undefined" ? "http://localhost" : window.location.origin).toString() : null;
+  const close = useCallback(() => {
+    // The designer is a dedicated page entered from the product page. Keep it
+    // mounted while Next restores the previous history entry so no empty
+    // customize-page frame is exposed between confirmation and navigation.
+    router.back();
+  }, [router]);
 
   return <>
-    <button className={triggerClassName} type="button" onClick={start} disabled={busy || triggerDisabled}>{busy ? "Opening editor…" : triggerLabel}</button>
-    {message && !open ? <p className="full-custom-page__error" role="alert">{message}</p> : null}
-    {open && draft && editorContext ? <div className="full-custom-page__editor" role="dialog" aria-label="Customize product">
+    {!open && message ? <section className="full-custom-page__launch" aria-live="polite">
+      <div className="full-custom-page__launch-card">
+        <h1>Could not open the editor</h1>
+        <p className="full-custom-page__error">{message}</p>
+        <div className="full-custom-page__launch-actions">
+          <button type="button" className="full-custom-page__editor-button" onClick={() => void start()} disabled={busy}>{busy ? "Trying again…" : "Try again"}</button>
+          <a className="full-custom-page__return" href={returnHref}>Back to product</a>
+        </div>
+      </div>
+    </section> : null}
+    {open && draft && editorContext ? <div className="full-custom-page__editor">
       <PrintineDesigner
         key={draft.id}
         productId={variantId}
@@ -178,7 +194,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
         adapters={adapters}
         locale="en-US"
         onSave={save}
-        onClose={() => setOpen(false)}
+        onClose={close}
         onError={(error) => setMessage(error.message)}
       />
     </div> : null}
@@ -186,7 +202,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
       <PrintineSemiRenderer key={renderJob.id} render={semiRendererView(editorContext.basePlate.renders[0])} designData={renderJob.designData}
         onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
     </div> : null}
-    {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}
     {open && saveStage ? createPortal(<p className="full-custom-page__save-status" role="status" aria-live="polite">{saveStage}</p>, document.body) : null}
+    {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}
   </>;
 }

@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const nextConfig: NextConfig = {
   images: { unoptimized: true },
-  turbopack: { root: process.cwd() },
+  turbopack: { root: path.resolve(process.cwd()) },
   async headers() {
     const privatePaths = ["/admin/:path*", "/account/:path*", "/orders/:path*", "/cart", "/checkout", "/track-order", "/forgot-password", "/customize/:path*", "/products/:slug"];
     const headers = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
