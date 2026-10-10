@@ -129,9 +129,12 @@ export async function saveCustomizationPreviewViews(owner: CustomizationOwner, d
   });
 }
 
-export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {
+export function currentPreviewForProduct(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string, includeDesignData = true) {
   const { product, variant, manifest } = context;
-  const row = getDb().prepare(`SELECT d.id, d.revision, d.updated_at, d.design_reference_json, p.draft_id AS preview_draft_id
+  const db = getDb();
+  const row = db.prepare(`SELECT d.id, d.revision, d.updated_at,
+    json_extract(d.design_reference_json, '$.sourceVariantId') AS source_variant_id,
+    json_type(d.design_reference_json, '$.design_data') AS design_type, p.draft_id AS preview_draft_id
     FROM customization_drafts d
     LEFT JOIN customization_previews p ON p.draft_id=d.id AND p.revision=d.revision
     WHERE d.owner_kind=? AND d.owner_id=? AND d.product_id=? AND d.variant_id=?
@@ -140,17 +143,28 @@ export function currentPreviewForProduct(owner: CustomizationOwner, context: Cus
     ORDER BY d.updated_at DESC LIMIT 1`)
     .get(owner.kind, owner.id, product.id, variant.id, manifest.id, manifest.version,
       product.sourceAppId, product.sourceEnvironment, JSON.stringify(manifest.placements.map((item) => item.id)), preferredId ?? null, preferredId ?? null) as {
-      id: string; revision: number; updated_at: number; design_reference_json: string; preview_draft_id: string | null;
+      id: string; revision: number; updated_at: number; source_variant_id: unknown; design_type: string | null; preview_draft_id: string | null;
     } | undefined;
   if (!row || row.revision < 2) return null;
   const savedUrl = row.preview_draft_id ? previewUrl(row.id, row.revision) : null;
-  const reference = JSON.parse(row.design_reference_json) as { sourceVariantId?: unknown; design_data?: unknown };
-  if (reference.sourceVariantId !== (variant.sourceVariantId || "")) return null;
-  const designData = reference?.design_data;
+  if (row.source_variant_id !== (variant.sourceVariantId || "")) return null;
+  // Metadata must not materialize every image BLOB or the complete vector
+  // document just to show an already saved cover.
+  const readyViews = new Set((db.prepare(`SELECT view_id FROM customization_preview_views
+    WHERE draft_id=? AND revision=? AND owner_kind=? AND owner_id=?`)
+    .all(row.id, row.revision, owner.kind, owner.id) as { view_id: string }[]).map(view => view.view_id));
   const views = customizationPreviewViews(context).map((view, index) => ({ ...view,
-    previewUrl: previewForDraftView(owner, row.id, row.revision, view.viewId)?.previewUrl ?? (index === 0 ? savedUrl : null) }));
+    previewUrl: readyViews.has(view.viewId) ? `${previewUrl(row.id, row.revision)}&viewId=${encodeURIComponent(view.viewId)}` : index === 0 ? savedUrl : null }));
+  const needsRender = (!savedUrl || views.some(view => !view.previewUrl)) && row.design_type === "object";
+  let designData: unknown;
+  if (includeDesignData && needsRender) {
+    const document = db.prepare(`SELECT design_reference_json FROM customization_drafts
+      WHERE id=? AND revision=? AND owner_kind=? AND owner_id=?`)
+      .get(row.id, row.revision, owner.kind, owner.id) as { design_reference_json: string } | undefined;
+    designData = document ? JSON.parse(document.design_reference_json).design_data : undefined;
+  }
   return { draftId: row.id, revision: row.revision, updatedAt: row.updated_at, previewUrl: savedUrl,
-    views,
-    ...((!savedUrl || views.some(view => !view.previewUrl)) && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length
+    views, needsRender,
+    ...(needsRender && designData && typeof designData === "object" && !Array.isArray(designData) && Object.keys(designData).length
       ? { designData } : {}) };
 }

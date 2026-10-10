@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
   const variantId = request.nextUrl.searchParams.get("variantId") || "";
   const draftId = request.nextUrl.searchParams.get("draftId") || undefined;
   const reuseFromDraftId = request.nextUrl.searchParams.get("reuseFromDraftId") || undefined;
+  const includeDesignData = request.nextUrl.searchParams.get("response") !== "summary";
   if (!productId || !variantId || productId.length > 120 || variantId.length > 120) return error("Choose a product and specification.");
   if (draftId && !/^cd_[a-f0-9-]{36}$/.test(draftId)) return error("Invalid design draft.");
   if (reuseFromDraftId && !/^cd_[a-f0-9-]{36}$/.test(reuseFromDraftId)) return error("Invalid design to reuse.");
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   const context = await customizationContext(productId, variantId);
   if (!context) return json({ previewUrl: null });
   const candidates = owners
-    .map((owner) => currentPreviewForProduct(owner, context, draftId)).filter((item) => item !== null)
+    .map((owner) => currentPreviewForProduct(owner, context, draftId, includeDesignData)).filter((item) => item !== null)
     .sort((a, b) => b.updatedAt - a.updatedAt);
   if (candidates[0]) return json(candidates[0]);
   const reusable = !draftId ? reusableDraftForProduct(owners, context, reuseFromDraftId) : null;

@@ -16,24 +16,29 @@ export type SavedPreview = {
   previewUrl: string | null;
   views?: CustomizationPreviewView[];
   designData?: Record<string, Record<string, unknown>>;
+  needsRender?: boolean;
 };
 
-/** Mount one renderer at a time, releasing its canvas before the next angle. */
+/** Reuse one SDK renderer; keep its canvas and model-asset caches across angles. */
 function SavedDesignViewRender({ render, designData, onRendered, onError }: {
   render: BasePlate["renders"][number]; designData: Record<string, Record<string, unknown>>;
   onRendered: (blob: Blob) => Promise<void>; onError: (message: string) => void;
 }) {
-  const started = useRef(false);
+  const handled = useRef<number | null>(null);
   const handlers = useRef({ onRendered, onError });
   useEffect(() => { handlers.current = { onRendered, onError }; }, [onRendered, onError]);
   useEffect(() => {
-    const timer = window.setTimeout(() => { if (!started.current) handlers.current.onError("This angle took too long to render."); }, 60_000);
+    const timer = window.setTimeout(() => {
+      if (handled.current !== render.id) { handled.current = render.id; handlers.current.onError("This angle took too long to render."); }
+    }, 60_000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [render.id]);
   return <div aria-hidden="true" className="full-custom-page__render-capture">
     <PrintineSemiRenderer render={semiRendererView(render)} designData={designData}
-      onRendered={({ blob }) => { if (!started.current) { started.current = true; void handlers.current.onRendered(blob); } }}
-      onError={() => { if (!started.current) { started.current = true; handlers.current.onError("Could not render this design angle."); } }} />
+      onRendered={({ blob, renderId }) => {
+        if (renderId === render.id && handled.current !== render.id) { handled.current = render.id; void handlers.current.onRendered(blob); }
+      }}
+      onError={() => { if (handled.current !== render.id) { handled.current = render.id; handlers.current.onError("Could not render this design angle."); } }} />
   </div>;
 }
 
@@ -50,18 +55,31 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   const [renderPlate, setRenderPlate] = useState<BasePlate | null>(basePlate);
   const [failedViews, setFailedViews] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
+  const [savingViews, setSavingViews] = useState<string[]>([]);
+  const [unsavedViews, setUnsavedViews] = useState<string[]>([]);
+  const uploadRetry = useRef(new Map<string, Blob>());
+  const localUrls = useRef<string[]>([]);
+  const uploads = useRef<AbortController | null>(null);
   const active = useRef(true);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    active.current = true;
+    const controller = new AbortController();
+    uploads.current = controller;
+    const urls = localUrls.current;
+    return () => { active.current = false; controller.abort(); urls.forEach(url => URL.revokeObjectURL(url)); };
+  }, []);
+
+  useEffect(() => { if (!loading) onPreviewChange?.(saved); }, [loading, saved, onPreviewChange]);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}${reuseFromDraftId ? `&reuseFromDraftId=${encodeURIComponent(reuseFromDraftId)}` : ""}`, {
+    fetch(`/api/store/customization-preview?response=summary&productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}${reuseFromDraftId ? `&reuseFromDraftId=${encodeURIComponent(reuseFromDraftId)}` : ""}`, {
       credentials: "same-origin", cache: "no-store", signal: controller.signal,
     }).then(async (response) => {
       if (!response.ok) throw new Error("Could not load your saved design preview.");
       const data = await response.json() as SavedPreview & { reusableDraftId?: string };
       if (!data.reusableDraftId || controller.signal.aborted) return data;
-      const reuse = await fetch("/api/store/customizations", {
+      const reuse = await fetch("/api/store/customizations?response=summary", {
         method: "POST", credentials: "same-origin", signal: controller.signal,
         headers: { "Content-Type": "application/json", "x-printine-request": "1" },
         body: JSON.stringify({ productId, variantId, reuseFromDraftId: data.reusableDraftId }),
@@ -72,25 +90,45 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     }).then((data) => {
       if (controller.signal.aborted) return;
       setSaved(data.draftId ? data : null);
-      onPreviewChange?.(data.draftId ? data : null);
     }).catch((cause) => {
       if (!controller.signal.aborted) {
         setError(cause instanceof Error ? cause.message : "Could not load your saved design preview.");
-        onPreviewChange?.(null);
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [productId, variantId, draftId, reuseFromDraftId, onPreviewChange]);
 
   const views = saved?.views ?? EMPTY_VIEWS;
-  const pending = saved?.designData ? views.find(view => !view.previewUrl && !failedViews.includes(view.viewId)) : undefined;
+  const pending = saved?.needsRender || saved?.designData ? views.find(view => !view.previewUrl && !failedViews.includes(view.viewId)) : undefined;
   const needsRender = Boolean(pending);
   const render = pending && renderPlate?.renders.find(view => view.id === pending.renderId);
   const completed = views.filter(view => view.previewUrl);
   const previewImages = completed.length ? completed.map(view => view.previewUrl!) : saved?.previewUrl ? [saved.previewUrl] : [];
   const previewNames = completed.length ? completed.map(view => `${title} · your design · ${view.name}`) : [`${title} · your saved design`];
-  const unavailableMessage = saved && !previewImages.length && !saved.designData
+  const unavailableMessage = saved && !previewImages.length && !saved.designData && !saved.needsRender
     ? "Saved design preview is unavailable. Reopen the editor and select Done again." : "";
+
+  const needsDesignData = needsRender && !saved?.designData;
+  const savedDraftId = saved?.draftId;
+  const savedRevision = saved?.revision;
+  useEffect(() => {
+    if (!needsDesignData || !savedDraftId) return;
+    const controller = new AbortController();
+    // Load the large editable document only after the saved images can paint.
+    // The model context loads in parallel, rather than after this download.
+    fetch(`/api/store/customization-preview?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}&draftId=${encodeURIComponent(savedDraftId)}`, {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error("Could not load your design for the remaining angles.");
+      const data = await response.json() as SavedPreview;
+      if (data.draftId !== savedDraftId || data.revision !== savedRevision)
+        throw new Error("This design changed. Reload the product to view its current previews.");
+      if (!data.designData && !data.views?.every(view => view.previewUrl))
+        throw new Error("Could not load your design for the remaining angles.");
+      if (!controller.signal.aborted) setSaved(current => current ? data.designData ? { ...current, designData: data.designData } : data : current);
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load your saved design."); });
+    return () => controller.abort();
+  }, [needsDesignData, savedDraftId, savedRevision, productId, variantId, attempt]);
 
   useEffect(() => {
     if (!needsRender || renderPlate) return;
@@ -114,32 +152,65 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     setError(message);
   }
 
-  async function storeRenderedPreview(blob: Blob) {
-    if (!saved || !pending) return;
+  async function uploadPreview(draft: SavedPreview, viewId: string, blob: Blob) {
+    setSavingViews(current => [...current, viewId]);
     try {
-      const response = await fetch(`/api/store/customizations/${encodeURIComponent(saved.draftId)}/preview?revision=${saved.revision}&viewId=${encodeURIComponent(pending.viewId)}`, {
+      const response = await fetch(`/api/store/customizations/${encodeURIComponent(draft.draftId)}/preview?revision=${draft.revision}&viewId=${encodeURIComponent(viewId)}`, {
         method: "POST", credentials: "same-origin", body: blob,
         headers: { "Content-Type": blob.type || "image/webp", "x-printine-request": "1" },
+        signal: uploads.current?.signal,
       });
       const data = await response.json().catch(() => ({})) as { previewUrl?: string; primaryPreviewUrl?: string; error?: string };
       if (!response.ok || !data.previewUrl) throw new Error(data.error || "Could not save this design angle.");
       if (!active.current) return;
-      const next = { ...saved, previewUrl: data.primaryPreviewUrl || saved.previewUrl,
-        views: views.map(view => view.viewId === pending.viewId ? { ...view, previewUrl: data.previewUrl! } : view) };
-      setSaved(next);
-      onPreviewChange?.(next);
-    } catch (cause) { failed(cause instanceof Error ? cause.message : "Could not save this design angle."); }
+      uploadRetry.current.delete(viewId);
+      setUnsavedViews(current => current.filter(id => id !== viewId));
+      setSaved(current => current ? { ...current, previewUrl: data.primaryPreviewUrl || current.previewUrl,
+        views: current.views?.map(view => view.viewId === viewId ? { ...view, previewUrl: data.previewUrl! } : view) } : current);
+    } catch (cause) {
+      if (active.current) {
+        uploadRetry.current.set(viewId, blob);
+        setUnsavedViews(current => current.includes(viewId) ? current : [...current, viewId]);
+        setError(cause instanceof Error ? cause.message : "Could not save this design angle.");
+      }
+    } finally { if (active.current) setSavingViews(current => current.filter(id => id !== viewId)); }
   }
+
+  async function storeRenderedPreview(blob: Blob) {
+    if (!saved || !pending || !active.current) return;
+    const url = URL.createObjectURL(blob);
+    localUrls.current.push(url);
+    setSaved(current => {
+      if (!current) return current;
+      const nextViews = current.views?.map(view => view.viewId === pending.viewId ? { ...view, previewUrl: url } : view);
+      const complete = nextViews?.every(view => view.previewUrl);
+      return { ...current, views: nextViews, ...(complete ? { designData: undefined, needsRender: false } : {}) };
+    });
+    // Show the result and start the next view while this one is persisted.
+    await uploadPreview(saved, pending.viewId, blob);
+  }
+
+  function retryMissing() {
+    setFailedViews([]); setError(""); setAttempt(value => value + 1);
+    if (saved) for (const [viewId, blob] of uploadRetry.current) {
+      if (!savingViews.includes(viewId)) void uploadPreview(saved, viewId, blob);
+    }
+  }
+
+  const statusText = pending ? `Preparing your design angles… ${completed.length} of ${views.length} ready`
+    : savingViews.length ? "Saving your design angles…"
+    : unsavedViews.length ? `${completed.length} of ${views.length} design angles ready · ${unsavedViews.length} not saved`
+    : `${completed.length} of ${views.length} design angles ready`;
 
   return <div>
     {previewImages.length ? <StoreProductGallery images={previewImages} altTexts={previewNames} title={`${title} · your design`} />
       : loading || saved || error ? <div className="printine-store-detail__image" role={error || unavailableMessage ? "alert" : "status"} aria-live="polite">{error || unavailableMessage || "Preparing your design previews…"}</div>
       : <StoreProductGallery images={images} altTexts={altTexts} media={media} title={title} />}
     {saved && views.length > 1 ? <div className="saved-design-gallery-status">
-      <span role="status" aria-live="polite">{pending ? `Preparing your design angles… ${completed.length} of ${views.length} ready` : `${completed.length} of ${views.length} design angles ready`}</span>
-      {error ? <><p role="alert">{error}</p><button type="button" onClick={() => { setFailedViews([]); setError(""); setAttempt(value => value + 1); }}>Retry missing angles</button></> : null}
+      <span role="status" aria-live="polite">{statusText}</span>
+      {error ? <><p role="alert">{error}</p><button type="button" onClick={retryMissing}>Retry missing angles</button></> : null}
     </div> : error && previewImages.length ? <p role="alert">{error}</p> : null}
-    {saved?.designData && pending && render ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${pending.viewId}:${attempt}`}
+    {saved?.designData && pending && render ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${attempt}`}
       render={render} designData={saved.designData} onRendered={storeRenderedPreview} onError={failed} /> : null}
   </div>;
 }

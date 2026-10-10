@@ -21,7 +21,9 @@ export async function POST(request: NextRequest) {
   try { draft = body.reuseFromDraftId ? reuseDraftForVariant(owner, customizationOwners(request), context, body.reuseFromDraftId as string)
     : createOrLoadDraft(owner, context, body.draftId as string | undefined); }
   catch (cause) { return error(cause instanceof CustomizationDraftError ? cause.message : "Could not start the design draft.", cause instanceof CustomizationDraftError ? cause.status : 500); }
-  const response = NextResponse.json({ ...draft, ...(body.reuseFromDraftId ? { preview: currentPreviewForProduct(owner, context, draft.id) } : {}) }, { headers: { "Cache-Control": "no-store" } });
+  const summary = body.reuseFromDraftId && request.nextUrl.searchParams.get("response") === "summary";
+  const response = NextResponse.json({ ...(summary ? { id: draft.id, revision: draft.revision } : draft),
+    ...(body.reuseFromDraftId ? { preview: currentPreviewForProduct(owner, context, draft.id, !summary) } : {}) }, { headers: { "Cache-Control": "no-store" } });
   setCustomizationCookie(response, owner);
   return response;
 }

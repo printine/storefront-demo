@@ -81,6 +81,47 @@ test("legacy saved cover gains real per-view images in manifest order, skipping 
   assert.ok(state.requests.every(path => path.includes("/v1/models/model")));
 });
 
+test("gallery summary shows cached images without sending a large editable design or reading image BLOBs", async t => {
+  const { previews, context, db } = fixture(t);
+  const designData = { placement: { objects: [{ type: "group", label: "x".repeat(18 * 1024 * 1024) }] } };
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'")
+    .run(JSON.stringify({ sourceVariantId: "remote", design_data: designData }));
+  previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
+  const selection = await context.customizationContext("product", "variant");
+  const prepare = db.prepare.bind(db);
+  const queries = [];
+  db.prepare = sql => { queries.push(sql); return prepare(sql); };
+  const summary = previews.currentPreviewForProduct(owner, selection, "draft", false);
+  assert.equal(summary.needsRender, true);
+  assert.equal(summary.designData, undefined);
+  assert.ok(summary.previewUrl);
+  assert.ok(Buffer.byteLength(JSON.stringify(summary)) < 1024);
+  assert.ok(queries.every(sql => !/SELECT\s+(?:\*|bytes)/i.test(sql)));
+  assert.ok(queries.every(sql => !sql.includes("SELECT design_reference_json")));
+  const complete = previews.currentPreviewForProduct(owner, selection, "draft");
+  assert.deepEqual(complete.designData, designData);
+  assert.equal(previews.currentPreviewForProduct({ kind: "customer", id: "other" }, selection, "draft", false), null);
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'")
+    .run(JSON.stringify({ sourceVariantId: "changed", design_data: designData }));
+  assert.equal(previews.currentPreviewForProduct(owner, selection, "draft", false), null);
+});
+
+test("fully cached gallery returns only metadata on repeat visits, including the legacy read", async t => {
+  const { previews, context, db } = fixture(t);
+  previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
+  await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
+  const selection = await context.customizationContext("product", "variant");
+  const prepare = db.prepare.bind(db);
+  const queries = [];
+  db.prepare = sql => { queries.push(sql); return prepare(sql); };
+  const saved = previews.currentPreviewForProduct(owner, selection);
+  assert.equal(saved.needsRender, false);
+  assert.equal(saved.designData, undefined);
+  assert.ok(saved.views.every(view => view.previewUrl));
+  assert.ok(queries.every(sql => !/SELECT\s+(?:\*|bytes)/i.test(sql)));
+  assert.ok(queries.every(sql => !sql.includes("SELECT design_reference_json")));
+});
+
 test("additional design angles are private, revision scoped, immutable, and do not replace the approved primary", async t => {
   const { previews } = fixture(t); const original = png();
   previews.saveCustomizationPreview(owner, "draft", 3, original, "image/png");
