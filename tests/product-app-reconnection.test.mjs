@@ -29,6 +29,8 @@ function fixture(t) {
   const state = {
     connection: { connected: true, appId: "new-app", environment: "development" },
     remote: { id: "model", name: "Hat", publishedVersion: 1, variants: [{ id: "remote-variant", optionValues: { Size: "One" } }] },
+    work: null,
+    paths: [],
     afterRemote: () => {},
   };
   const cache = new Map();
@@ -43,8 +45,9 @@ function fixture(t) {
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
       if (path === resolve("lib/server/printine.ts")) return {
         connectionStatus: () => ({ ...state.connection }),
-        printineRequest: async () => {
-          const result = structuredClone(state.remote);
+        printineRequest: async (path) => {
+          state.paths.push(path);
+          const result = structuredClone(path.startsWith("/v1/design-products/") ? state.work : state.remote);
           state.afterRemote();
           return { json: async () => result };
         },
@@ -131,4 +134,109 @@ test("a later save failure rolls back source reconnection too", async (t) => {
 test("source identity cannot be supplied by the client", async (t) => {
   const { products } = fixture(t);
   await assert.rejects(products.saveProduct("product", { sourceAppId: "new-app" }), /source and mode cannot be changed/);
+});
+
+function designFixture(t) {
+  const result = fixture(t);
+  result.db.exec(`DROP TRIGGER store_products_source_kind_immutable;
+    UPDATE store_products SET source_kind='design_product', customization_mode='easy_customize', source_id='work', source_version=2, options_json='[]';
+    UPDATE store_product_variants SET source_variant_id=NULL, title='Default', option_values_json='{}'`);
+  result.state.connection.appId = "old-app";
+  result.state.work = { id: "work", title: "Designed umbrella", modelId: "model", revision: 2, mode: "easy_customize" };
+  result.state.remote = {
+    id: "model", name: "Umbrella", publishedVersion: 5,
+    specs: [{ name: "Size", values: ["ONESIZE"] }], material: "Polyester", productionProcess: "Transfer print",
+    productionDaysMin: 5, productionDaysMax: 7,
+    variants: [{ id: "model-variant", name: "ONESIZE", optionValues: { Size: "ONESIZE" }, salePrice: 54.62, saleCurrency: "CNY", costPrice: 18,
+      packaging: { lengthCm: 32, widthCm: 8, heightCm: 8, weightGrams: 370, volumeCm3: 2048 } }],
+  };
+  return result;
+}
+
+test("design works read current associated model references without manufacturing variant or version bindings", async (t) => {
+  const { db, state, products, details } = designFixture(t);
+  const before = products.getProduct("product");
+  const order = db.prepare("SELECT * FROM demo_orders").get();
+  const source = await details().getModelDetails("product");
+  assert.equal(source.scope, "design_model_reference");
+  assert.equal(source.modelId, "model");
+  assert.equal(source.modelName, "Umbrella");
+  assert.equal(source.publishedVersion, 5); // Work revision 2 is independent from current model version 5.
+  assert.ok(Number.isFinite(Date.parse(source.fetchedAt)));
+  assert.deepEqual(source.specs, state.remote.specs);
+  assert.equal(source.variants[0].salePrice, 54.62);
+  assert.equal(source.variants[0].saleCurrency, "CNY");
+  assert.deepEqual(source.variants[0].packaging, state.remote.variants[0].packaging);
+  assert.equal("costPrice" in source.variants[0], false);
+  assert.deepEqual(state.paths, ["/v1/design-products/work", "/v1/models/model"]);
+  assert.deepEqual(products.getProduct("product"), before);
+  assert.deepEqual(db.prepare("SELECT * FROM demo_orders").get(), order);
+});
+
+for (const [name, change, message, paths] of [
+  ["different App", s => { s.connection.appId = "other"; }, /original Printine App/, []],
+  ["wrong environment", s => { s.connection.environment = "live"; }, /original environment/, []],
+  ["new work revision", s => { s.work.revision = 3; }, /Design work changed/, ["/v1/design-products/work"]],
+  ["different work model", s => { s.work.modelId = "other"; }, /Design work changed/, ["/v1/design-products/work"]],
+  ["different work mode", s => { s.work.mode = "ready_to_buy"; }, /Design work changed/, ["/v1/design-products/work"]],
+  ["different work ID", s => { s.work.id = "other"; }, /Design work changed/, ["/v1/design-products/work"]],
+  ["wrong returned model", s => { s.remote.id = "other"; }, /unavailable/, ["/v1/design-products/work", "/v1/models/model"]],
+]) {
+  test(`design references reject ${name} before returning unrelated cost or packaging`, async t => {
+    const { state, products, details } = designFixture(t);
+    const before = products.getProduct("product");
+    change(state);
+    await assert.rejects(details().getModelDetails("product"), message);
+    assert.deepEqual(state.paths, paths);
+    assert.deepEqual(products.getProduct("product"), before);
+  });
+}
+
+test("missing public source prices remain unknown and private costs cannot fill the gap", async t => {
+  const { state, details } = designFixture(t);
+  state.remote.variants[0].salePrice = null;
+  state.remote.variants[0].packaging = null;
+  const source = await details().getModelDetails("product");
+  assert.equal(source.variants[0].salePrice, null);
+  assert.equal(source.variants[0].packaging, null);
+  assert.equal("costPrice" in source.variants[0], false);
+});
+
+test("saving a design's store packaging and production estimate preserves source identity, retail prices and frozen history", async t => {
+  const { db, products, details } = designFixture(t);
+  const before = products.getProduct("product"), source = await details().getModelDetails("product");
+  const order = db.prepare("SELECT * FROM demo_orders").get();
+  const draft = db.prepare("SELECT * FROM customization_drafts").get();
+  const presentation = {
+    sourceReference: { kind: source.scope, modelId: source.modelId, publishedVersion: source.publishedVersion, fetchedAt: source.fetchedAt },
+    sizeChart: [{ variantId: "variant", ...source.variants[0].packaging }], productionDaysMin: 5, productionDaysMax: 7,
+  };
+  const saved = await products.saveProduct("product", { modelPresentation: presentation, productAttributes: [{ code: "material", label: "Material", value: "Polyester" }] });
+  assert.deepEqual(saved.modelPresentation, presentation);
+  assert.deepEqual(saved.productAttributes, [{ code: "material", label: "Material", value: "Polyester" }]);
+  for (const key of ["sourceId", "sourceVersion", "sourceModelId", "sourceAppId", "sourceEnvironment"]) assert.equal(saved[key], before[key]);
+  assert.deepEqual(saved.variants, before.variants);
+  assert.equal(saved.variants[0].sourceVariantId, null);
+  assert.deepEqual(db.prepare("SELECT * FROM demo_orders").get(), order);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_drafts").get(), draft);
+});
+
+test("design packaging must match store variants and valid production estimates", async t => {
+  const { products } = designFixture(t);
+  const row = { variantId: "model-variant", lengthCm: 32, widthCm: 8, heightCm: 8, weightGrams: 370, volumeCm3: 2048 };
+  await assert.rejects(products.saveProduct("product", { modelPresentation: { sizeChart: [row] } }), /current product variants/);
+  row.variantId = "variant";
+  await assert.rejects(products.saveProduct("product", { modelPresentation: { sizeChart: [row], productionDaysMin: 8, productionDaysMax: 5 } }), /cannot exceed/);
+  row.weightGrams = -1;
+  await assert.rejects(products.saveProduct("product", { modelPresentation: { sizeChart: [row] } }), /out of range/);
+  assert.equal(products.getProduct("product").modelPresentation, null);
+});
+
+test("refreshing an approved work clears measurements tied to its replaced local SKU", async t => {
+  const { products } = designFixture(t);
+  await products.saveProduct("product", { modelPresentation: { sizeChart: [{ variantId: "variant", lengthCm: 32, widthCm: 8, heightCm: 8, weightGrams: 370, volumeCm3: 2048 }] } });
+  const refreshed = await products.refreshDesign("product");
+  assert.equal(refreshed.modelPresentation, null);
+  assert.notEqual(refreshed.variants[0].id, "variant");
+  assert.equal(refreshed.variants[0].sourceVariantId, null);
 });

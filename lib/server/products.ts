@@ -219,7 +219,7 @@ export async function refreshDesign(productId: string) {
   const db = getDb();
   transaction(db, () => {
     db.prepare("DELETE FROM store_product_variants WHERE product_id = ?").run(product.id);
-    db.prepare("UPDATE store_products SET source_version = ?, source_model_id = ?, source_app_id = ?, source_environment = ?, customization_mode = ?, title = ?, status = 'draft', updated_at = ? WHERE id = ?")
+    db.prepare("UPDATE store_products SET source_version = ?, source_model_id = ?, source_app_id = ?, source_environment = ?, customization_mode = ?, title = ?, model_presentation_json = NULL, status = 'draft', updated_at = ? WHERE id = ?")
       .run(design.revision, design.modelId, connection.appId, connection.environment, design.mode, design.title, now(), product.id);
     insertVariant(db, product.id, { title: "Default", sku: generatedSku("DSN", product.id), sortOrder: 0 });
   });
@@ -292,7 +292,7 @@ function parsePrice(value: unknown): number | null {
 }
 
 function parseModelPresentation(value: unknown, product: StoreProduct): ModelPresentation | null {
-  if (product.sourceKind !== "model") throw new ProductError("Only Model products can edit their size chart and production estimate.", 409);
+  if (product.sourceKind === "manual") throw new ProductError("Only Printine products can edit their packaging and production estimate.", 409);
   if (value === null) return null;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ProductError("Invalid Model display data.");
   const data = value as Record<string, unknown>;
@@ -330,7 +330,16 @@ function parseModelPresentation(value: unknown, product: StoreProduct): ModelPre
   if (productionDaysMin !== undefined && productionDaysMax !== undefined && productionDaysMin !== null && productionDaysMax !== null && productionDaysMin > productionDaysMax) {
     throw new ProductError("Minimum production days cannot exceed maximum production days.");
   }
-  return { sizeChart, ...(productionDaysMin !== undefined ? { productionDaysMin } : {}), ...(productionDaysMax !== undefined ? { productionDaysMax } : {}) };
+  let sourceReference = product.modelPresentation?.sourceReference;
+  if (data.sourceReference !== undefined) {
+    const reference = data.sourceReference as Record<string, unknown> | null;
+    if (product.sourceKind !== "design_product" || !reference || reference.kind !== "design_model_reference" || reference.modelId !== product.sourceModelId ||
+      !Number.isInteger(reference.publishedVersion) || Number(reference.publishedVersion) < 1 || typeof reference.fetchedAt !== "string" || !Number.isFinite(Date.parse(reference.fetchedAt))) {
+      throw new ProductError("Invalid associated Model reference.");
+    }
+    sourceReference = { kind: "design_model_reference", modelId: product.sourceModelId!, publishedVersion: Number(reference.publishedVersion), fetchedAt: new Date(reference.fetchedAt).toISOString() };
+  }
+  return { sizeChart, ...(sourceReference ? { sourceReference } : {}), ...(productionDaysMin !== undefined ? { productionDaysMin } : {}), ...(productionDaysMax !== undefined ? { productionDaysMax } : {}) };
 }
 
 function parseProductAttributes(value: unknown): ModelDisplayAttribute[] {

@@ -77,14 +77,14 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     } catch { if (!preview) notFound(); }
   }
   const sourceVariants = new Map(source.variants?.map((variant) => [variant.id, variant]) ?? []);
-  const sizeRows = product.sourceKind === "model" ? product.variants.map((variant) => {
+  const sizeRows = product.sourceKind !== "manual" ? product.variants.map((variant) => {
     const saved = product.modelPresentation?.sizeChart.find((row) => row.variantId === variant.id);
-    const published = variant.sourceVariantId ? sourceVariants.get(variant.sourceVariantId)?.packaging : null;
+    const published = product.sourceKind === "model" && variant.sourceVariantId ? sourceVariants.get(variant.sourceVariantId)?.packaging : null;
     return { id: variant.id, title: variant.title, size: saved ?? published ?? null };
   }) : [];
   const attributes = product.productAttributes ?? (product.sourceKind === "model" ? modelAttributePresets(source) : []);
-  const productionDaysMin = product.sourceKind === "model" ? product.modelPresentation?.productionDaysMin === undefined ? source.productionDaysMin ?? null : product.modelPresentation.productionDaysMin : null;
-  const productionDaysMax = product.sourceKind === "model" ? product.modelPresentation?.productionDaysMax === undefined ? source.productionDaysMax ?? null : product.modelPresentation.productionDaysMax : null;
+  const productionDaysMin = product.modelPresentation?.productionDaysMin === undefined ? product.sourceKind === "model" ? source.productionDaysMin ?? null : null : product.modelPresentation.productionDaysMin;
+  const productionDaysMax = product.modelPresentation?.productionDaysMax === undefined ? product.sourceKind === "model" ? source.productionDaysMax ?? null : null : product.modelPresentation.productionDaysMax;
   const productionTime = productionDaysMin === null && productionDaysMax === null ? null : productionDaysMin !== null && productionDaysMax !== null ? `${productionDaysMin}–${productionDaysMax} days` : `${productionDaysMin ?? productionDaysMax} days`;
   const hasMeasurements = sizeRows.some((row) => row.size && [row.size.lengthCm, row.size.widthCm, row.size.heightCm, row.size.weightGrams, row.size.volumeCm3].some((value) => value !== null));
   const categories = listCategories().filter((item) => item.status === "active" && product.categoryIds.includes(item.id));

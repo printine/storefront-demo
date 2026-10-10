@@ -7,7 +7,7 @@ import { ChevronDown, CircleAlert, CircleCheck, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { ProductOption, StoreProduct, StoreVariant } from "@/lib/server/products";
 import type { ModelDisplayAttribute, ModelPresentation } from "@/lib/model-presentation";
-import type { ModelDetails } from "@/lib/server/model-details";
+import type { ModelDetails, ModelPackaging } from "@/lib/server/model-details";
 import { ProductModelPicker } from "./ProductModelPicker";
 import { ProductAttributesEditor, ProductModelDetails } from "./ProductModelDetails";
 import { ProductCategory, ProductOrganization } from "./ProductOrganization";
@@ -17,13 +17,12 @@ import { ProductDescriptionEditor, plainDescriptionHtml } from "./ProductDescrip
 import { ProductSearchListing } from "./ProductSearchListing";
 import { Tag } from "./ui";
 import { ProductVariantBulkEditor } from "./ProductVariantBulkEditor";
+import { DesignModelReference, printineCost as sourceCost } from "./DesignModelReference";
 import { applyVariantBulkEdit, variantMeasurementFields as measurementFields, variantPriceCents as centsFromText, type VariantBulkEdit, type VariantMeasurementKey as MeasurementKey } from "@/lib/variant-bulk";
 
 type Taxonomy = { id: string; name: string };
 const modeLabel = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Standard" };
 const moneyText = (cents: number | null) => cents === null ? "" : (cents / 100).toFixed(2);
-const sourceCost = (amount: number | null, currency: string) => amount === null ? "Not supplied" :
-  currency === "CNY" ? `¥${amount.toFixed(2)}` : `${currency} ${amount.toFixed(2)}`;
 function newVariant(title: string, sku: string, index: number): StoreVariant {
   return { id: `new_${crypto.randomUUID()}`, sourceVariantId: null, title, optionValues: {}, sku, priceCents: null, compareAtCents: null, status: "active", sortOrder: index };
 }
@@ -56,6 +55,7 @@ export function StoreProductEditor({ id }: { id: string }) {
   const selectAllVariants = useRef<HTMLInputElement>(null);
   const [modelPresentation, setModelPresentation] = useState<ModelPresentation<number | string | null> | null>(null);
   const [modelDetails, setModelDetails] = useState<ModelDetails | null>(null);
+  const [modelDetailsError, setModelDetailsError] = useState("");
   const [expandedVariantIds, setExpandedVariantIds] = useState<string[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [comparePrices, setComparePrices] = useState<Record<string, string>>({});
@@ -73,10 +73,10 @@ export function StoreProductEditor({ id }: { id: string }) {
     setProduct(value); setTitle(value.title); setDescription(value.description); setDescriptionHtml(value.descriptionHtml); setDescriptionEditorVersion((version) => version + 1); setSlug(value.slug); setSeoTitle(value.seoTitle); setSeoDescription(value.seoDescription);
     setProductAttributes(value.productAttributes); setImageIds(value.imageIds); setSourceImageHidden(value.sourceImageHidden); setOptions(value.options);
     setMediaPreferences(value.mediaPreferences ?? { order: [], hidden: [] });
-    setVariants(value.variants); setSelectedVariantIds([]); setVariantBulkNotice(""); setModelPresentation(value.modelPresentation); setModelDetails(null);
+    setVariants(value.variants); setSelectedVariantIds([]); setVariantBulkNotice(""); setModelPresentation(value.modelPresentation); setModelDetails(null); setModelDetailsError("");
     setExpandedVariantIds((current) => {
       const existing = current.filter((variantId) => value.variants.some((variant) => variant.id === variantId));
-      return existing;
+      return value.sourceKind === "design_product" ? value.variants.map(variant => variant.id) : existing;
     });
     setPrices(Object.fromEntries(value.variants.map((item) => [item.id, moneyText(item.priceCents)])));
     setComparePrices(Object.fromEntries(value.variants.map((item) => [item.id, moneyText(item.compareAtCents)])));
@@ -129,6 +129,16 @@ export function StoreProductEditor({ id }: { id: string }) {
   function toggleVariantDetails(variantId: string) {
     setExpandedVariantIds((current) => current.includes(variantId) ? current.filter((item) => item !== variantId) : [...current, variantId]);
   }
+  function copyDesignPackaging(packaging: ModelPackaging, name: string) {
+    if (!modelDetails || product?.sourceKind !== "design_product" || variants.length !== 1) return;
+    setModelPresentation(current => ({
+      ...current,
+      sourceReference: { kind: "design_model_reference", modelId: modelDetails.modelId, publishedVersion: modelDetails.publishedVersion, fetchedAt: modelDetails.fetchedAt },
+      sizeChart: [{ variantId: variants[0].id, ...packaging }],
+    }));
+    setExpandedVariantIds([variants[0].id]);
+    setVariantBulkNotice(`Copied package measurements from ${name}. Review them, then Save to keep these changes.`);
+  }
   function applyManualOptions(next: ProductOption[]) {
     setOptions(next); setError("");
     if (next.some((option) => !option.values.length)) return;
@@ -173,7 +183,7 @@ export function StoreProductEditor({ id }: { id: string }) {
     setBusy(true); setError(""); setMessage("");
     try {
       const variantPayload = variants.map((item) => ({ id: item.id, title: item.title, sku: item.sku, status: item.status, priceCents: centsFromText(prices[item.id] ?? ""), compareAtCents: centsFromText(comparePrices[item.id] ?? "") }));
-      const result = await adminRequest<{ product: StoreProduct }>(`/products/${id}`, { method: "PATCH", body: JSON.stringify({ title, description, descriptionHtml, slug, seoTitle, seoDescription, ...(productAttributes !== null ? { productAttributes } : {}), tags, imageIds, sourceImageHidden, mediaPreferences, options, status, categoryIds, collectionIds, variants: variantPayload, ...(product?.sourceKind === "model" && modelPresentation ? { modelPresentation } : {}) }) });
+      const result = await adminRequest<{ product: StoreProduct }>(`/products/${id}`, { method: "PATCH", body: JSON.stringify({ title, description, descriptionHtml, slug, seoTitle, seoDescription, ...(productAttributes !== null ? { productAttributes } : {}), tags, imageIds, sourceImageHidden, mediaPreferences, options, status, categoryIds, collectionIds, variants: variantPayload, ...(product?.sourceKind !== "manual" && modelPresentation ? { modelPresentation } : {}) }) });
       const reconnected = product?.sourceKind === "model" && product.sourceAppId !== result.product.sourceAppId;
       load(result.product); setMessage(status === "published" ? reconnected ? "Product published and connected to the current Printine App." : "Product published." : "Draft saved."); return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save product."); return false; }
@@ -185,7 +195,7 @@ export function StoreProductEditor({ id }: { id: string }) {
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not delete product."); setBusy(false); }
   }
   async function refreshDesignSource() {
-    if (!window.confirm("Refreshing this design resets its SKU price and returns the product to draft. Continue?")) return;
+    if (!window.confirm("Refreshing this design resets its SKU price, packaging and production estimate, and returns the product to draft. Continue?")) return;
     setBusy(true); setError("");
     try { const result = await adminRequest<{ product: StoreProduct }>(`/products/${id}/refresh-design`, { method: "POST" }); load(result.product); setMessage("Design work refreshed. Review the price before publishing."); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not refresh design work."); }
@@ -194,6 +204,7 @@ export function StoreProductEditor({ id }: { id: string }) {
   if (!product) return <section className="products-page">{error ? <p className="err" role="alert">{error}</p> : <p className="muted">Loading product…</p>}</section>;
   const sourceImage = product.sourceKind === "model" ? `/api/admin/printine/images/model/${encodeURIComponent(product.sourceId!)}` : product.sourceKind === "design_product" ? `/api/admin/printine/images/design_product/${encodeURIComponent(product.sourceId!)}` : null;
   const sourceHasVariants = product.sourceKind === "model" && variants.some((item) => item.sourceVariantId !== null);
+  const hasPrintineDetails = product.sourceKind !== "manual";
   const modelSourceVariants = new Map(modelDetails?.variants.map((variant) => [variant.id, variant]) ?? []);
   const selectedIds = variants.filter(variant => selectedVariantIds.includes(variant.id)).map(variant => variant.id);
   const mediaLoading = product.sourceKind !== "manual" && mediaLoadedKey !== `${id}:${product.sourceId}:${product.sourceVersion}:${product.sourceAppId}:${product.sourceEnvironment}:${mediaRetry}`;
@@ -213,49 +224,50 @@ export function StoreProductEditor({ id }: { id: string }) {
       <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
       <ProductMediaEditor sourceMedia={mediaLoading || product.sourceKind === "manual" ? [] : sourceMedia} loadingSource={mediaLoading} sourceError={mediaLoading ? "" : mediaError} onRefreshSource={product.sourceKind !== "manual" ? () => setMediaRetry(current => current + 1) : undefined} mediaPreferences={mediaPreferences} onMediaPreferencesChange={setMediaPreferences} title={title} imageIds={imageIds} sourceImage={sourceImage} sourceImageHidden={sourceImageHidden} busy={busy} onImagesChange={setImageIds} onSourceImageHiddenChange={setSourceImageHidden} onUpload={uploadImages} />
       <ProductCategory categories={categories} categoryIds={categoryIds} onCategoriesChange={setCategoryIds} />
-      <div className={`box product-variants-card${product.sourceKind === "model" ? " product-variants-card--model" : ""}`}>
+      <div className={`box product-variants-card${hasPrintineDetails ? " product-variants-card--model" : ""}`}>
         <div className="product-variants-card__head"><h3>Variants</h3><span>{variants.length} variant{variants.length === 1 ? "" : "s"}</span></div>
         {options.length ? product.sourceKind === "manual" ? options.map((option, optionIndex) => <div className="option-card" key={`${optionIndex}-${option.name}`}><div className="field"><label>Option name</label>{product.sourceKind === "manual" ? <input className="input" value={option.name} onChange={(event) => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, name: event.target.value } : item))} /> : <div className="product-readonly-field">{option.name}</div>}</div><div className="field"><label>Option values{option.name.toLowerCase() === "color" ? " · Color Hex on Color values" : ""}</label><div className="product-option-values">{option.values.map((value, valueIndex) => <span className="product-option-chip" key={`${valueIndex}-${value.value}`}>{value.colorHex ? <span className="product-color-dot" style={{ background: value.colorHex }} /> : null}{value.value}{product.sourceKind === "manual" && option.name.toLowerCase() === "color" ? <input type="color" aria-label={`Color for ${value.value}`} value={value.colorHex || "#888888"} onChange={(event) => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, values: item.values.map((entry, i) => i === valueIndex ? { ...entry, colorHex: event.target.value } : entry) } : item))} /> : null}{product.sourceKind === "manual" ? <button type="button" aria-label={`Remove ${value.value}`} onClick={() => applyManualOptions(options.map((item, index) => index === optionIndex ? { ...item, values: item.values.filter((_, i) => i !== valueIndex) } : item))}>×</button> : null}</span>)}{product.sourceKind === "manual" ? <><input className="input" aria-label={`New value for ${option.name}`} placeholder="+ Add value" value={optionDrafts[optionIndex] || ""} onChange={(event) => setOptionDrafts((current) => ({ ...current, [optionIndex]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addOptionValue(optionIndex); } }} /><button className="btn" type="button" onClick={() => addOptionValue(optionIndex)}>+ Add value</button></> : null}</div></div>{product.sourceKind === "manual" ? <button className="btn" type="button" onClick={() => applyManualOptions(options.filter((_, i) => i !== optionIndex))}>Remove option</button> : null}</div>) : <div className="product-variant-source-options">{options.map(option => <div key={option.name}><strong>{option.name}</strong><div className="product-option-values">{option.values.map(value => <span className="product-option-chip" key={value.value}>{value.colorHex ? <span className="product-color-dot" style={{ background: value.colorHex }} /> : null}{value.value}</span>)}</div></div>)}</div> : <p className="muted">{product.sourceKind === "model" ? "Printine has not supplied option values for this Model." : product.sourceKind === "design_product" ? "This approved design work has one store SKU." : "No options yet. Add an option to generate combinations, or keep one Default SKU."}</p>}
         {product.sourceKind === "manual" ? <button className="btn" type="button" onClick={() => applyManualOptions([...options, { name: "Option", values: [] }])}>+ Add another option</button> : null}
-        <ProductVariantBulkEditor selectedIds={selectedIds} total={variants.length} packaging={product.sourceKind === "model" && modelPresentation !== null} busy={busy} notice={variantBulkNotice} onSelectAll={() => setSelectedVariantIds(variants.map(variant => variant.id))} onClear={() => setSelectedVariantIds([])} onApply={applyVariantEdit} />
+        <ProductVariantBulkEditor selectedIds={selectedIds} total={variants.length} packaging={hasPrintineDetails && modelPresentation !== null} busy={busy} notice={variantBulkNotice} onSelectAll={() => setSelectedVariantIds(variants.map(variant => variant.id))} onClear={() => setSelectedVariantIds([])} onApply={applyVariantEdit} />
         <div className="product-variants-scroll">
-          <div className={`product-variant-grid product-variant-grid--selectable product-variant-heading${product.sourceKind === "model" ? " product-variant-grid--with-details" : ""}`}>
+          <div className={`product-variant-grid product-variant-grid--selectable product-variant-heading${hasPrintineDetails ? " product-variant-grid--with-details" : ""}`}>
             <input ref={selectAllVariants} className="product-variant-checkbox" type="checkbox" aria-label="Select all variants" disabled={busy || !variants.length} checked={variants.length > 0 && selectedIds.length === variants.length} onChange={event => setSelectedVariantIds(event.target.checked ? variants.map(variant => variant.id) : [])} />
-            <b>Variant</b><b>Store SKU</b><b>Price <span>USD</span></b><b>Compare-at <span>USD</span></b><b>Status</b>{product.sourceKind === "model" ? <span className="product-variant-details-heading">Details</span> : null}
+            <b>Variant</b><b>Store SKU</b><b>Price <span>USD</span></b><b>Compare-at <span>USD</span></b><b>Status</b>{hasPrintineDetails ? <span className="product-variant-details-heading">Details</span> : null}
           </div>
           {variants.map((variant, index) => {
             const sizeRow = modelPresentation?.sizeChart.find((row) => row.variantId === variant.id);
             const sourceVariant = variant.sourceVariantId ? modelSourceVariants.get(variant.sourceVariantId) : null;
             const expanded = expandedVariantIds.includes(variant.id);
             return <div className={`product-variant-entry${selectedIds.includes(variant.id) ? " product-variant-entry--selected" : ""}`} key={variant.id}>
-              <div className={`product-variant-grid product-variant-grid--selectable${product.sourceKind === "model" ? " product-variant-grid--with-details" : ""}`}>
+              <div className={`product-variant-grid product-variant-grid--selectable${hasPrintineDetails ? " product-variant-grid--with-details" : ""}`}>
                 <input className="product-variant-checkbox" type="checkbox" aria-label={`Select variant ${index + 1}: ${variant.title}`} checked={selectedIds.includes(variant.id)} disabled={busy} onChange={event => setSelectedVariantIds(current => event.target.checked ? [...current, variant.id] : current.filter(item => item !== variant.id))} />
                 <div>{product.sourceKind === "manual" && options.length ? <span>{variant.title}</span> : <input className="input" aria-label={`Store display name for variant ${index + 1}`} maxLength={120} value={variant.title} onChange={(event) => setVariant(index, { title: event.target.value })} />}</div>
                 <input className="input" aria-label={`SKU ${index + 1}`} title={variant.sku} value={variant.sku} onChange={(event) => setVariant(index, { sku: event.target.value })} />
                 <input className="input" aria-label={`Price ${index + 1}`} inputMode="decimal" placeholder="—" value={prices[variant.id] ?? ""} onChange={(event) => setPrices((current) => ({ ...current, [variant.id]: event.target.value }))} />
                 <input className="input" aria-label={`Compare-at price ${index + 1}`} inputMode="decimal" placeholder="—" value={comparePrices[variant.id] ?? ""} onChange={(event) => setComparePrices((current) => ({ ...current, [variant.id]: event.target.value }))} />
                 <select aria-label={`Variant status ${index + 1}`} value={variant.status} onChange={(event) => setVariant(index, { status: event.target.value as "active" | "draft" })}><option value="active">Active</option><option value="draft">Draft</option></select>
-                {product.sourceKind === "model" ? <button className="product-variant-details-toggle" type="button" aria-label={`Packaging and Printine details for ${variant.title}`} title="Packaging and Printine details" aria-expanded={expanded} aria-controls={`variant-measurements-${variant.id}`} onClick={() => toggleVariantDetails(variant.id)}><ChevronDown size={17} aria-hidden="true" /></button> : null}
+                {hasPrintineDetails ? <button className="product-variant-details-toggle" type="button" aria-label={`Packaging and Printine details for ${variant.title}`} title="Packaging and Printine details" aria-expanded={expanded} aria-controls={`variant-measurements-${variant.id}`} onClick={() => toggleVariantDetails(variant.id)}><ChevronDown size={17} aria-hidden="true" /></button> : null}
               </div>
-              {product.sourceKind === "model" && expanded ? <div className="product-variant-measurements" id={`variant-measurements-${variant.id}`}>
-                <div className="product-variant-measurements__head"><h4>Packaging measurements</h4><span>Printine cost <b>{modelDetails ? sourceCost(sourceVariant?.salePrice ?? null, sourceVariant?.saleCurrency ?? "CNY") : "Source unavailable"}</b></span></div>
+              {hasPrintineDetails && expanded ? <div className="product-variant-measurements" id={`variant-measurements-${variant.id}`}>
+                <div className="product-variant-measurements__head"><h4>Packaging measurements</h4>{product.sourceKind === "model" ? <span>Printine cost <b>{modelDetails ? sourceCost(sourceVariant?.salePrice ?? null, sourceVariant?.saleCurrency ?? "CNY") : "Source unavailable"}</b></span> : <span>Store values</span>}</div>
                 <div className="product-model-size-fields">{measurementFields.map((field) => <label key={field.key}><span>{field.label} ({field.unit})</span><input className="input" inputMode="decimal" aria-label={`${field.label} in ${field.unit} for ${variant.title}`} value={sizeRow?.[field.key] ?? ""} placeholder="—" disabled={!modelPresentation} onChange={(event) => setMeasurement(variant.id, field.key, event.target.value)} /></label>)}</div>
-                <p className="muted">Blank measurements mean unknown. Printine cost is read-only.</p>
+                <p className="muted">{product.sourceKind === "design_product" ? "Enter confirmed package measurements, or copy a model reference below. Blank means unknown." : "Blank measurements mean unknown. Printine cost is read-only."}</p>
                 {variant.sourceVariantId ? <div className="product-variant-source-link"><span>Printine variant</span><b>{Object.values(variant.optionValues).join(" / ") || "—"}</b><code>{variant.sourceVariantId}</code></div> : null}
               </div> : null}
             </div>;
           })}
           {!variants.length ? <p className="muted">Add values to generate variants.</p> : null}
         </div>
-        <div className="product-variants-card__footer"><p className="muted">{product.sourceKind === "model" && !sourceHasVariants ? "This Model has no Printine variants. Default is a local store SKU with no remote variant ID." : product.sourceKind === "manual" ? "Variants follow the option combinations. Save the product to keep your changes." : "Changing store SKUs keeps the Printine connection."}{product.sourceKind === "model" ? " Open row details for packaging and Printine information." : ""}</p>{product.sourceKind === "model" && modelDetails ? <button className="btn" type="button" onClick={resetMeasurements}>Reset measurements</button> : null}</div>
+        <div className="product-variants-card__footer"><p className="muted">{product.sourceKind === "model" && !sourceHasVariants ? "This Model has no Printine variants. Default is a local store SKU with no remote variant ID." : product.sourceKind === "manual" ? "Variants follow the option combinations. Save the product to keep your changes." : "Changing store SKUs keeps the Printine connection."}{hasPrintineDetails ? " Open row details for packaging and Printine information." : ""}</p>{product.sourceKind === "model" && modelDetails ? <button className="btn" type="button" onClick={resetMeasurements}>Reset measurements</button> : null}</div>
         {product.sourceKind === "model" && modelDetails?.variants.some((variant) => variant.salePrice === null) ? <p className="muted product-model-missing-price">Printine has not published a source price for one or more variants. Add it in Mockup Studio, publish a new Model version, then replace this Model here.</p> : null}
       </div>
+      {product.sourceKind === "design_product" ? <DesignModelReference details={modelDetails} error={modelDetailsError} busy={busy || variants.length !== 1} onCopyPackaging={copyDesignPackaging} /> : null}
       <ProductAttributesEditor sourceKind={product.sourceKind} value={productAttributes} onChange={setProductAttributes} sourceDetails={modelDetails} onSave={save} busy={busy} saveError={error} />
-      <div className="box"><h3>Print-on-Demand {product.sourceKind === "manual" ? <Tag>Off</Tag> : <Tag tone="green">Enabled</Tag>}</h3>{product.sourceKind === "manual" ? <p className="muted">This is a regular store product with no Printine source.</p> : <><p className="muted">{product.sourceKind === "model" ? "One published Printine Model is connected to this product." : "This product is linked to an approved design work."}</p><div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={(event) => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : "No Printine variants"}</div></div>{product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}</div></>}</div>
+      <div className="box"><h3>Print-on-Demand {product.sourceKind === "manual" ? <Tag>Off</Tag> : <Tag tone="green">Enabled</Tag>}</h3>{product.sourceKind === "manual" ? <p className="muted">This is a regular store product with no Printine source.</p> : <><p className="muted">{product.sourceKind === "model" ? "One published Printine Model is connected to this product." : "This product is linked to an approved design work."}</p><div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={(event) => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : product.sourceKind === "design_product" ? "1 store SKU · model reference below" : "No Printine variants"}</div></div>{product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}</div></>}</div>
       <ProductSearchListing title={title} description={description} slug={slug} seoTitle={seoTitle} seoDescription={seoDescription} busy={busy} onSlugChange={setSlug} onSeoTitleChange={setSeoTitle} onSeoDescriptionChange={setSeoDescription} onSave={save} />
     </div><aside className="product-edit-side">
       <div className="box"><h3>Status</h3><select aria-label="Product status" value={status} onChange={(event) => setStatus(event.target.value as "draft" | "published")}><option value="draft">Draft</option><option value="published">Published</option></select><p className="muted">Active variants need prices before publishing.</p></div>
-      {product.sourceKind === "model" ? <ProductModelDetails key={`${product.sourceAppId}:${product.sourceEnvironment}:${product.sourceId}:${product.sourceVersion}:${product.variants.map((variant) => variant.id).join(":")}`} product={product} value={modelPresentation} onChange={setModelPresentation} onDetailsChange={setModelDetails} onAttributesPreset={setProductAttributes} /> : null}
+      {hasPrintineDetails ? <ProductModelDetails key={`${product.sourceAppId}:${product.sourceEnvironment}:${product.sourceId}:${product.sourceVersion}:${product.variants.map((variant) => variant.id).join(":")}`} product={product} value={modelPresentation} onChange={setModelPresentation} onDetailsChange={setModelDetails} onDetailsError={setModelDetailsError} onAttributesPreset={setProductAttributes} /> : null}
       <ProductOrganization collections={collections} collectionIds={collectionIds} onCollectionsChange={setCollectionIds} onCreateCollection={createCollection} tags={tags} onTagsChange={setTags} />
     </aside></div>
     {showDelete ? <div className="product-delete-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setShowDelete(false); }}><div className="product-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="product-delete-title" onKeyDown={(event) => { if (event.key === "Escape" && !busy) setShowDelete(false); }}><h2 id="product-delete-title">Delete product?</h2><p>This permanently deletes <b>{product.title}</b>. Type its exact name to confirm.</p><label htmlFor="product-delete-confirm">Product name</label><input id="product-delete-confirm" className="input" autoFocus value={deleteName} onChange={(event) => setDeleteName(event.target.value)} /><div className="product-delete-dialog__actions"><button className="btn" type="button" disabled={busy} onClick={() => setShowDelete(false)}>Cancel</button><button className="btn product-delete-dialog__confirm" type="button" disabled={busy || deleteName !== product.title} onClick={remove}>{busy ? "Deleting…" : "Delete permanently"}</button></div></div></div> : null}

@@ -1552,6 +1552,31 @@ tbody tr:last-child td { border-bottom: 0; }
 .product-media-source-label { align-self: end; margin-bottom: 10px; font-size: 11px; }
 .product-model-production__actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .product-model-production__actions .btn { font-size: 11px; }
+
+.design-model-reference__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.product-edit-page .design-model-reference__head h4 { margin: 0; font-size: 16px; letter-spacing: 0; }
+.design-model-reference__head > span { color: #6754c6; background: #f1edff; border-radius: 6px; padding: 4px 8px; font-size: 11px; }
+.design-model-reference__name { margin: 16px 0 8px; font-weight: 600; }
+.design-model-reference__name > span { color: #74858d; font-size: 12px; font-weight: 400; }
+.design-model-reference > .muted { font-size: 12px; line-height: 1.6; }
+.design-model-reference__specs { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 16px 0; }
+.design-model-reference__specs > div { display: flex; gap: 8px; align-items: baseline; }
+.design-model-reference__specs dt { color: #71828a; font-size: 12px; }
+.design-model-reference__specs dd { margin: 0; font-size: 13px; font-weight: 600; }
+.design-model-reference__variants { display: grid; gap: 12px; }
+.design-model-reference__variants article { padding: 16px; border: 1px solid #e2e7e5; border-radius: 8px; background: #f8faf9; }
+.design-model-reference__variants header { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; }
+.design-model-reference__variants header > div { display: flex; align-items: center; gap: 8px; }
+.design-model-reference__variants header span, .design-model-reference__metrics dt { color: #71828a; font-size: 11px; }
+.design-model-reference__metrics { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; margin: 16px 0; }
+.design-model-reference__metrics dd { margin: 6px 0 0; font-size: 13px; }
+.design-model-reference .btn { font-size: 11px; padding: 8px 10px; }
+.design-model-reference > .design-model-reference__footnote { margin-bottom: 0; }
+@media (max-width: 600px) {
+  .design-model-reference__variants header > div { display: grid; gap: 4px; text-align: right; }
+  .design-model-reference__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .design-model-reference__metrics > div:first-child { grid-column: 1 / -1; }
+}
 .product-edit-side .product-model-details__head .muted { margin: 4px 0 14px; font-size: 12px; }
 @media (max-width: 640px) { .product-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .product-media-card.is-cover { grid-column: span 2; } }
 

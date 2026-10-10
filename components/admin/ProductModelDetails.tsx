@@ -14,6 +14,7 @@ type ModelProps = {
   value: Draft | null;
   onChange: Dispatch<SetStateAction<Draft | null>>;
   onDetailsChange: (details: ModelDetails | null) => void;
+  onDetailsError: (error: string) => void;
   onAttributesPreset: Dispatch<SetStateAction<ModelDisplayAttribute[] | null>>;
 };
 type AttributesProps = {
@@ -42,10 +43,11 @@ function presetFromPrintine(details: ModelDetails | null, variants: StoreProduct
     }),
     productionDaysMin: details?.productionDaysMin ?? null,
     productionDaysMax: details?.productionDaysMax ?? null,
+    ...(details?.scope === "design_model_reference" ? { sourceReference: { kind: details.scope, modelId: details.modelId, publishedVersion: details.publishedVersion, fetchedAt: details.fetchedAt } } : {}),
   };
 }
 
-export function ProductModelDetails({ product, value, onChange, onDetailsChange, onAttributesPreset }: ModelProps) {
+export function ProductModelDetails({ product, value, onChange, onDetailsChange, onDetailsError, onAttributesPreset }: ModelProps) {
   const [details, setDetails] = useState<ModelDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,6 +55,7 @@ export function ProductModelDetails({ product, value, onChange, onDetailsChange,
 
   useEffect(() => {
     let current = true;
+    onDetailsError("");
     adminRequest<{ details: ModelDetails }>(`/products/${product.id}/model-details`)
       .then((result) => {
         if (!current) return;
@@ -60,6 +63,7 @@ export function ProductModelDetails({ product, value, onChange, onDetailsChange,
         onDetailsChange(result.details);
         onAttributesPreset((draft) => draft ?? modelAttributePresets(result.details));
         setError("");
+        onDetailsError("");
         setLoading(false);
         onChange((draft) => draft ? {
           ...draft,
@@ -73,11 +77,13 @@ export function ProductModelDetails({ product, value, onChange, onDetailsChange,
         onDetailsChange(null);
         onAttributesPreset((draft) => draft ?? []);
         onChange((draft) => draft ?? presetFromPrintine(null, product.variants));
-        setError(cause instanceof Error ? cause.message : "Model details are unavailable.");
+        const message = cause instanceof Error ? cause.message : "Model details are unavailable.";
+        setError(message);
+        onDetailsError(message);
         setLoading(false);
       });
     return () => { current = false; };
-  }, [product.id, product.sourceId, product.sourceVersion, retry, onChange, onDetailsChange, onAttributesPreset, product.variants]);
+  }, [product.id, product.sourceId, product.sourceVersion, retry, onChange, onDetailsChange, onDetailsError, onAttributesPreset, product.variants]);
 
   const presentation = value ?? presetFromPrintine(details, product.variants);
   function setDay(key: "productionDaysMin" | "productionDaysMax", text: string) {
@@ -87,6 +93,7 @@ export function ProductModelDetails({ product, value, onChange, onDetailsChange,
     <div className="product-model-details__head"><div><h3>Production time</h3><p className="muted">Estimated making time before shipping.</p></div></div>
     {loading ? <p className="muted" role="status">Loading Printine preset…</p> : null}
     {error ? <p className="err" role="alert">{error} Saved store values remain editable.</p> : null}
+    {details?.scope === "design_model_reference" ? <p className="muted">Preset from the associated model’s current production estimate. Review it for this design work.</p> : null}
     {(!loading || value !== null) ? <div className="product-model-section product-model-production">
       <div className="product-model-production__fields">
         <label><span>Minimum days</span><input className="input" inputMode="numeric" aria-label="Minimum production days" value={presentation.productionDaysMin ?? ""} placeholder="—" onChange={(event) => setDay("productionDaysMin", event.target.value)} /></label>
@@ -100,7 +107,7 @@ export function ProductModelDetails({ product, value, onChange, onDetailsChange,
 
 export function ProductAttributesEditor({ sourceKind, value, onChange, sourceDetails, onSave, busy, saveError }: AttributesProps) {
   const [saveAttempt, setSaveAttempt] = useState<"idle" | "success" | "error">("idle");
-  const isModel = sourceKind === "model";
+  const isModel = sourceKind !== "manual";
   const attributes = value ?? [];
   function changeAttributes(next: ModelDisplayAttribute[]) { setSaveAttempt("idle"); onChange(next); }
   function setAttribute(index: number, patch: Partial<ModelDisplayAttribute>) {
