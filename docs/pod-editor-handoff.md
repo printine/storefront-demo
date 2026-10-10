@@ -10,6 +10,18 @@ Checkout freezes the actual owned design and original image bytes. Large designs
 
 Focused checks: `node --test tests/design-request.test.mjs tests/design-documents.test.mjs tests/customization-gallery.test.mjs tests/cloudflare-database.test.mjs`; actual workerd/SQLite document persistence: `node scripts/smoke-design-save.workerd.mjs`. The cross-service checkout, exact original bytes, staff/factory hydration and isolation checks live in Fulfillment Center's `tests/platform-integration.test.ts`.
 
+### Joint release verification
+
+Released on 2026-10-10 in Fulfillment → Gateway → Storefront order:
+
+- Storefront application commit `6ccaba3`, active 100% Worker version `0cc61104-368a-4c0a-8eb7-394fe759097c` at `https://demo.printine.dev`. Its bindings match the preceding version, including the existing SQLite Durable Object identity. The official clipart fetch uses Worker-supported manual redirect handling and rejects non-success responses.
+- Gateway active 100% version `ec703968-ee27-4989-84a1-72a91ee1d94e`; its bindings are unchanged. Canonical health returns 200; unauthenticated key-info, Models and design upload remain protected with 401.
+- Fulfillment Sandbox active 100% version `c1a6312c-8f57-48e7-b3da-8d96d31df666`; Live entry version `151c1398-76db-4908-a22a-33fef6d8782f`. Both databases applied `0019` and `0020` after backup, preserving every existing row/column fingerprint across 54 original tables. Existing service bindings, Access protection and production execution gates remain intact.
+
+The actual previously failed 17,898,495-byte production draft was restored into its existing, empty owner-scoped revision. Its compressed restoration upload was 2,881,771 bytes and returned 200 with a 61-byte receipt. The official SDK then reopened that design and completed Next → Done → Bag: draft PUT 200 in 7.275 seconds, PNG preview POST 201, and the cart HTML response 9.371 seconds after clicking Done. Readback after the editor save retained all 15,709 vector paths and each path's geometry, transforms and colours. These are one observed production sample, not a general latency guarantee.
+
+Production verification restored the existing shopper draft and added it to that browser's bag; it did not check out or create a Fulfillment asset/order. Large frozen-asset upload, order submission, original bytes, private staff/factory hydration and isolation were verified with the real Workers in an isolated local runtime. Production endpoint activation and authentication were checked separately.
+
 
 For the near-term checkout scope and later service ownership, see [Full Custom order milestone](full-custom-order-milestone.md).
 
