@@ -1,5 +1,16 @@
 # POD editor handoff
 
+## Large design saves (2026-10-10)
+
+The storefront uses the official `@printine/designer@0.1.11` package. Its `DesignerSaveInput.previewBlob` supplies the already composed cover; the host uploads that image directly rather than creating a second hidden Fabric renderer. The renderer remains a fallback if a valid SDK preview is unavailable. No package patch is required. Other saved design angles continue through the existing per-view gallery flow.
+
+Large draft PUTs use native gzip, with an 8 MiB encoded limit and a 32 MiB editable document limit. The server also bounds decompression, keeps every vector path and transform, validates the owner, revision, App/environment, pinned Model and placements, and imports only official raster clipart originals into the owner's private library without recompression. `?response=summary` returns only the saved ID/revision; older callers retain their full response. Draft and preview preparation run concurrently, with visible saving progress.
+
+Checkout freezes the actual owned design and original image bytes. Large designs are staged locally by digest, then uploaded through the unified Gateway's `PUT /v1/orders/design-assets/{sha256}` before the order POST. Each order item contains either the inline design or `{asset_id, design_sha256}` in `design_snapshot_reference`. The upload uses the frozen order snapshot, never a later draft. Retries preserve the same order key, digest and private asset receipt. Original artwork manifests use that same digest. Sandbox/Live, funding and production approval gates are unchanged.
+
+Focused checks: `node --test tests/design-request.test.mjs tests/design-documents.test.mjs tests/customization-gallery.test.mjs tests/cloudflare-database.test.mjs`; actual workerd/SQLite document persistence: `node scripts/smoke-design-save.workerd.mjs`. The cross-service checkout, exact original bytes, staff/factory hydration and isolation checks live in Fulfillment Center's `tests/platform-integration.test.ts`.
+
+
 For the near-term checkout scope and later service ownership, see [Full Custom order milestone](full-custom-order-milestone.md).
 
 **Shop integration status, 2026-10-03:** Full Custom customers can choose a priced variant, open the same `@printine/designer@0.1.6` package used by Designer Center, edit the published Model's printable areas, upload private images, save a local draft, and reopen it. This does **not** create a Gateway Design Session, submit a production render, put a POD item in the cart, or create a Printine order.

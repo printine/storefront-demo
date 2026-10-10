@@ -142,6 +142,11 @@ CREATE TABLE IF NOT EXISTS customization_images (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS customization_images_owner ON customization_images(owner_kind, owner_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS customization_clipart_imports (
+  image_id TEXT PRIMARY KEY REFERENCES customization_images(id) ON DELETE CASCADE,
+  source_url TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customization_clipart_imports_source ON customization_clipart_imports(source_url);
 
 CREATE TABLE IF NOT EXISTS customer_addresses (
   id TEXT PRIMARY KEY,

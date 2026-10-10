@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { customizationOwners } from "@/lib/server/customization-drafts";
 import {
-  CustomizationPreviewError, MAX_CUSTOMIZATION_PREVIEW_BYTES, previewForDraftRevision, previewForDraftView, saveCustomizationPreview, saveCustomizationPreviewView,
+  CustomizationPreviewError, MAX_CUSTOMIZATION_PREVIEW_BYTES, MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES, previewForDraftRevision, previewForDraftView, saveCustomizationPreview, saveCustomizationPreviewView, saveCustomizationPreviewViews,
 } from "@/lib/server/customization-previews";
 import { error, json, validMutation } from "@/lib/server/http";
 
@@ -37,9 +37,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (viewId !== null && (!viewId || viewId.length > 200)) return error("Invalid design view.");
   if (!Number.isSafeInteger(revision) || revision < 2) return error("Invalid design revision.");
   const mime = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
-  if (mime !== "image/png" && mime !== "image/webp") return error("Upload a PNG or WebP design preview.");
+  const batch = mime === "multipart/form-data";
+  if (!batch && mime !== "image/png" && mime !== "image/webp") return error("Upload a PNG or WebP design preview.");
+  const maxBytes = batch ? MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES + 64 * 1024 : MAX_CUSTOMIZATION_PREVIEW_BYTES;
   const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > MAX_CUSTOMIZATION_PREVIEW_BYTES) return error("Design preview exceeds 5 MB.", 413);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return error("Design preview upload is too large.", 413);
   if (!request.body) return error("Design preview is empty.");
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -48,15 +50,26 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > MAX_CUSTOMIZATION_PREVIEW_BYTES) { await reader.cancel(); return error("Design preview exceeds 5 MB.", 413); }
+    if (length > maxBytes) { await reader.cancel(); return error("Design preview upload is too large.", 413); }
     chunks.push(value);
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const images: { viewId: string; bytes: Uint8Array; mimeType: string }[] = [];
+  if (batch) {
+    try {
+      const form = await new Request(request.url, { method: "POST", headers: { "Content-Type": request.headers.get("content-type")! }, body: bytes }).formData();
+      if (Array.from(form.keys()).length > 30) return error("Too many design preview views.");
+      for (const [viewId, file] of form.entries()) {
+        if (!viewId || viewId.length > 200 || !(file instanceof File)) return error("Invalid design preview view.");
+        images.push({ viewId, bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type });
+      }
+    } catch { return error("Invalid design preview collection."); }
+  }
   const { id } = await context.params;
   for (const owner of owners) {
-    try { return json(viewId ? await saveCustomizationPreviewView(owner, id, revision, viewId, bytes, mime) : saveCustomizationPreview(owner, id, revision, bytes, mime), 201); }
+    try { return json(batch ? await saveCustomizationPreviewViews(owner, id, revision, images) : viewId ? await saveCustomizationPreviewView(owner, id, revision, viewId, bytes, mime) : saveCustomizationPreview(owner, id, revision, bytes, mime), 201); }
     catch (cause) {
       if (cause instanceof CustomizationPreviewError && cause.status === 404) continue;
       return error(cause instanceof CustomizationPreviewError ? cause.message : "Could not save the design preview.",

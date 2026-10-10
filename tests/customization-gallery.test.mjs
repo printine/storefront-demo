@@ -194,3 +194,33 @@ test("an owned guest design can be cloned into a signed-in account without shari
   assert.ok(previews.previewForDraftRevision(owner, result.id, result.revision));
   assert.equal(previews.previewForDraftRevision(guest, result.id, result.revision), null);
 });
+
+test("one SDK preview collection saves every angle atomically and checks the current model only once", async t => {
+  const { previews, state, db } = fixture(t);
+  const result = await previews.saveCustomizationPreviewViews(owner, "draft", 3, [
+    { viewId: "front", bytes: png(), mimeType: "image/png" }, { viewId: "back", bytes: png(), mimeType: "image/png" },
+  ]);
+  assert.equal(result.previewUrl, "/api/store/customizations/draft/preview?revision=3");
+  assert.deepEqual(result.views.map(item => item.viewId), ["front", "back"]);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 2);
+  assert.equal(state.requests.length, 2);
+  const different = png(); different[40] = 1;
+  db.exec("DELETE FROM customization_preview_views WHERE view_id='front'; DELETE FROM customization_previews");
+  await assert.rejects(previews.saveCustomizationPreviewViews(owner, "draft", 3, [
+    { viewId: "front", bytes: png(), mimeType: "image/png" }, { viewId: "back", bytes: different, mimeType: "image/png" },
+  ]), error => error.status === 409);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views WHERE view_id='front'").get().n, 0);
+  assert.equal(previews.previewForDraftRevision(owner, "draft", 3), null);
+});
+
+test("complex editable draft saves full vectors while stale revisions and foreign owners remain rejected", async t => {
+  const { drafts, db } = fixture(t);
+  const objects = Array.from({ length: 7821 }, (_, n) => ({ type: "path", path: [["M", n / 17, .781237981], ["L", n, 75]], fill: "#26b600" }));
+  const data = { placement: { objects: [{ type: "group", objects, scaleX: .14378921, angle: 187.2 }] } };
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) > 512000);
+  const result = await drafts.saveDraft(owner, "draft", 3, "variant", data, { placement: "#abcdef" }, 1);
+  assert.equal(result.revision, 4); assert.deepEqual(result.designReference.design_data, data);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT design_reference_json FROM customization_drafts WHERE id='draft'").get().design_reference_json).design_data, data);
+  await assert.rejects(drafts.saveDraft(owner, "draft", 3, "variant", data, {}, 1), error => error.status === 409);
+  await assert.rejects(drafts.saveDraft({ kind: "customer", id: "other" }, "draft", 4, "variant", data, {}, 1), error => error.status === 404);
+});

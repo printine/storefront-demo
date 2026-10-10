@@ -3,9 +3,10 @@ import type { NextRequest, NextResponse } from "next/server";
 import { customerFromRequest } from "./auth";
 import { getDb } from "./db";
 import { customizationContext, type CustomizationContext } from "./customization";
+import { MAX_DESIGN_DOCUMENT_BYTES } from "../design-payload";
+import { archiveDesignCliparts } from "./design-cliparts";
 
 const COOKIE = "printine_customization_guest";
-const MAX_DRAFT_BYTES = 512 * 1024;
 const now = () => Math.floor(Date.now() / 1000);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -86,6 +87,7 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   const row = db.prepare("SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
     .get(id, owner.kind, owner.id) as DraftRow | undefined;
   if (!row) throw new CustomizationDraftError("Design draft not found.", 404);
+  if (row.revision !== baseRevision) throw new CustomizationDraftError("The design changed in another tab. Reload before saving.", 409);
   const context = await customizationContext(row.product_id, row.variant_id, true);
   if (!context || context.manifest.id !== row.model_id || context.manifest.version !== row.model_version ||
     context.product.sourceAppId !== row.app_id || context.product.sourceEnvironment !== row.environment ||
@@ -110,6 +112,8 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   if (hasTemporaryImage(designData)) throw new CustomizationDraftError("An image has not finished uploading. Wait and save again.");
   if (backgroundCustomized !== undefined && !isRecord(backgroundCustomized)) throw new CustomizationDraftError("Invalid background settings.");
   if (isPartiallyCustomized !== undefined && isPartiallyCustomized !== 1) throw new CustomizationDraftError("Invalid customization settings.");
+  try { await archiveDesignCliparts(owner, designData); }
+  catch (cause) { throw new CustomizationDraftError(cause instanceof Error ? cause.message : "Could not archive the original clipart.", 422); }
   const reference = {
     schemaVersion: 1, modelId: row.model_id, modelVersion: row.model_version, variantId: row.variant_id,
     sourceVariantId: context.variant.sourceVariantId || "",
@@ -119,7 +123,7 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
     ...(isPartiallyCustomized === 1 ? { is_partially_customized: 1 } : {}),
   };
   const encoded = JSON.stringify(reference);
-  if (Buffer.byteLength(encoded) > MAX_DRAFT_BYTES) throw new CustomizationDraftError("Design draft exceeds 512 KB.", 413);
+  if (Buffer.byteLength(encoded) > MAX_DESIGN_DOCUMENT_BYTES) throw new CustomizationDraftError("Design draft exceeds the 32 MB editable document limit.", 413);
   const result = db.prepare(`UPDATE customization_drafts SET design_reference_json=?, revision=revision+1, updated_at=?
     WHERE id=? AND owner_kind=? AND owner_id=? AND revision=?`)
     .run(encoded, now(), id, owner.kind, owner.id, baseRevision);

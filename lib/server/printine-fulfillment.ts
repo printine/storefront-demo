@@ -8,6 +8,7 @@ import { syncOrderItemPrices } from "./order-prices";
 import { MAX_WEBHOOK_BYTES, recordWebhookLog, webhookLogContext } from "./webhook-logs";
 import { readPrintineFunding } from "../printine-funding";
 import { changePayloadForPrintine, recipientWithNames } from "../printine-recipient";
+import { stageDesignDocuments, prepareDesignDocuments } from "./order-design-documents";
 import { listPrintineChangeEvents, recordPrintineChange, recordPrintineChangeWebhook } from "./printine-change-events";
 type Row = Record<string, unknown>;
 type RequestRow = {
@@ -133,8 +134,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
             throw new PrintineApiError("This POD line has no Printine variant mapping.", 422);
         if (!Number.isSafeInteger(design.modelVersion) || design.modelVersion < 1 ||
             !Number.isSafeInteger(design.revision) || design.revision < 1 ||
-            !design.designReference || typeof design.designReference !== "object" || Array.isArray(design.designReference) ||
-            JSON.stringify(design.designReference).length > 512000)
+            !design.designReference || typeof design.designReference !== "object" || Array.isArray(design.designReference))
             throw new PrintineApiError("This Full Custom design snapshot is not ready for Printine. Reopen the editor and save it again.", 422);
         const preview = db.prepare("SELECT mime_type,bytes FROM demo_order_item_previews WHERE order_id=? AND item_index=?").get(orderId, index) as {
             mime_type: string;
@@ -148,7 +148,8 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
     });
     if (!items.length)
         throw new PrintineApiError("This order has no Printine POD lines. Manual products stay in the shop.", 422);
-    return { external_order_id: fulfillmentOrder.external_order_id, recipient: { name: address.firstName + " " + address.lastName, country_code: country, address1: address.address1, address2: address.address2 || "", city: address.city, province: address.state || "", postal_code: address.postal || "", phone: address.phone || "", email: row.email }, items };
+    return stageDesignDocuments({ external_order_id: fulfillmentOrder.external_order_id, recipient: { name: address.firstName + " " + address.lastName, country_code: country, address1: address.address1, address2: address.address2 || "", city: address.city, province: address.state || "", postal_code: address.postal || "", phone: address.phone || "", email: row.email }, items },
+      item => String(ensureFrozenOrderArtworks(orderId, Number(item.external_item_id)).design_sha256));
 }
 export function stageFulfillment(orderId: string, fulfillmentOrderId: string) {
     const db = getDb();
@@ -185,6 +186,19 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
             throw new PrintineApiError(`This order belongs to Printine App ${row.app_id} (${row.environment}), but the connected App is ${connection.appId ?? "unknown"} (${connection.environment ?? "unknown"}). Reconnect the original App on this Gateway to retry this frozen order.`, 409);
         if (!connection.scopes?.includes("orders:write"))
             throw new PrintineApiError("The connected Printine App needs orders:write permission to submit this fulfillment order.", 403);
+        const staged = JSON.parse(row.payload_json) as Row;
+        if ((staged.items as Row[]).some(item => item._design_snapshot_pending)) {
+            const frozen = db.prepare("SELECT items_json FROM demo_orders WHERE id=?").get(row.order_id) as { items_json: string };
+            const items = JSON.parse(frozen.items_json) as { designSnapshot?: { appId: string; environment: string; designReference: Row } }[];
+            const prepared = await prepareDesignDocuments(staged, item => {
+                const source = items[Number(item.external_item_id)]?.designSnapshot;
+                if (!source || source.appId !== row!.app_id || source.environment !== row!.environment)
+                    throw new PrintineApiError("The frozen design belongs to another App or environment.", 409);
+                return source.designReference;
+            }, printineRequest);
+            row.payload_json = JSON.stringify(prepared);
+            db.prepare("UPDATE printine_order_requests SET payload_json=?,updated_at=? WHERE id=? AND printine_order_id IS NULL").run(row.payload_json, now(), row.id);
+        }
         const response = await printineRequest("/v1/orders", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": row.idempotency_key }, body: row.payload_json });
         const { data } = await response.json() as {
             data: Row;

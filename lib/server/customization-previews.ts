@@ -6,6 +6,7 @@ import type { CustomizationOwner } from "./customization-drafts";
 import { getDb } from "./db";
 
 export const MAX_CUSTOMIZATION_PREVIEW_BYTES = 5 * 1024 * 1024;
+export const MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES = 20 * 1024 * 1024;
 
 type PreviewRow = {
   draft_id: string;
@@ -81,7 +82,17 @@ export function saveCustomizationPreview(owner: CustomizationOwner, draftId: str
 }
 
 export async function saveCustomizationPreviewView(owner: CustomizationOwner, draftId: string, revision: number, viewId: string, bytes: Uint8Array, declaredMime: string) {
-  const mimeType = validatedMime(revision, bytes, declaredMime);
+  const result = await saveCustomizationPreviewViews(owner, draftId, revision, [{ viewId, bytes, mimeType: declaredMime }]);
+  return { previewUrl: result.views[0].previewUrl, primaryPreviewUrl: result.previewUrl };
+}
+
+/** All SDK previews belong to one fixed revision; validate once and save atomically. */
+export async function saveCustomizationPreviewViews(owner: CustomizationOwner, draftId: string, revision: number,
+  input: { viewId: string; bytes: Uint8Array; mimeType: string }[]) {
+  if (!input.length || input.length > 30 || new Set(input.map(item => item.viewId)).size !== input.length ||
+    input.reduce((total, item) => total + item.bytes.byteLength, 0) > MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES)
+    throw new CustomizationPreviewError("Invalid design preview collection.");
+  const images = input.map(item => ({ ...item, mimeType: validatedMime(revision, item.bytes, item.mimeType) }));
   const db = getDb();
   const draft = db.prepare(`SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?`)
     .get(draftId, owner.kind, owner.id) as { product_id: string; variant_id: string; model_id: string; model_version: number;
@@ -96,12 +107,13 @@ export async function saveCustomizationPreviewView(owner: CustomizationOwner, dr
     reference.sourceVariantId !== (context.variant.sourceVariantId || "") || !reference.design_data || !Object.keys(reference.design_data).length)
     throw new CustomizationPreviewError("This saved design's Model version or specification is unavailable.", 409);
   const views = customizationPreviewViews(context);
-  if (!views.some(view => view.viewId === viewId)) throw new CustomizationPreviewError("Design view not found.", 404);
+  if (images.some(item => !views.some(view => view.viewId === item.viewId))) throw new CustomizationPreviewError("Design view not found.", 404);
   return databaseTransaction(db, () => {
     const current = db.prepare("SELECT revision FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
       .get(draftId, owner.kind, owner.id) as { revision: number } | undefined;
     if (current?.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
-    db.prepare(`INSERT OR IGNORE INTO customization_preview_views
+    const saved = images.map(({ viewId, bytes, mimeType }) => {
+      db.prepare(`INSERT OR IGNORE INTO customization_preview_views
       (draft_id, revision, view_id, owner_kind, owner_id, mime_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(draftId, revision, viewId, owner.kind, owner.id, mimeType, bytes, Math.floor(Date.now() / 1000));
     const existing = previewForDraftView(owner, draftId, revision, viewId);
@@ -109,9 +121,11 @@ export async function saveCustomizationPreviewView(owner: CustomizationOwner, dr
       !timingSafeEqual(Buffer.from(existing.bytes), Buffer.from(bytes)))
       throw new CustomizationPreviewError("A preview is already saved for this design revision and view.", 409);
     if (views[0].viewId === viewId && !previewForDraftRevision(owner, draftId, revision))
-      saveCustomizationPreview(owner, draftId, revision, bytes, declaredMime);
+      saveCustomizationPreview(owner, draftId, revision, bytes, mimeType);
+    return { viewId, previewUrl: existing.previewUrl };
+    });
     const primaryPreviewUrl = previewForDraftRevision(owner, draftId, revision)?.previewUrl ?? null;
-    return { previewUrl: existing.previewUrl, primaryPreviewUrl };
+    return { previewUrl: primaryPreviewUrl, views: saved };
   });
 }
 

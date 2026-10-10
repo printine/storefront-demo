@@ -43,9 +43,12 @@ export async function customizationContext(productId: string, variantId: string,
     let read = fresh ? undefined : manifestReads.get(key);
     if (!read) {
       const pending = (async () => {
-        const source = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}`)).json() as { id: string; publishedVersion: number };
+        const [source, snapshot] = await Promise.all([
+          printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}`).then(response => response.json() as Promise<{ id: string; publishedVersion: number }>),
+          printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}/manifest?version=${product.sourceVersion}`).then(response => response.json() as Promise<Manifest>),
+        ]);
         if (source.id !== product.sourceId || source.publishedVersion !== product.sourceVersion) throw new Error("Model publication changed.");
-        return (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}/manifest?version=${product.sourceVersion}`)).json() as Promise<Manifest>;
+        return snapshot;
       })();
       read = { expiresAt: now + 15_000, pending };
       if (manifestReads.size >= 128) manifestReads.delete(manifestReads.keys().next().value!);

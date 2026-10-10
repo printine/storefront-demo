@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
 import { addToCart } from "@/lib/store";
+import { designRequestBody } from "@/lib/design-payload";
 import { semiRendererView } from "@/lib/semi-renderer-view";
 import "@printine/designer/styles.css";
 
@@ -32,6 +33,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [saveStage, setSaveStage] = useState("");
   const [navigateAfterSave, setNavigateAfterSave] = useState(false);
   const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
   const renderResult = useRef<{ resolve: (blob: Blob) => void; reject: (error: Error) => void; timer: number } | null>(null);
@@ -117,28 +119,43 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
   const save = async (input: DesignerSaveInput) => {
     if (!draft || input.variant_id !== variantId) throw new Error("The selected specification changed. Reopen the editor.");
     setMessage("");
+    setSaveStage("Preparing your design…");
     try {
-      const previewBlob = await renderPreview(input.design_data as Record<string, Record<string, unknown>>);
-      const response = await fetch(`/api/store/customizations/${encodeURIComponent(draft.id)}`, {
+      const payload = await designRequestBody({ baseRevision: draft.revision, variantId, designData: input.design_data,
+        backgroundCustomized: input.background_customized, isPartiallyCustomized: input.is_partially_customized });
+      // The official SDK composes the current cover from its completed preview
+      // layers. Persist it directly instead of rebuilding every SVG path.
+      const previewPromise = (async (): Promise<{ body: Blob; headers: Record<string, string> }> => {
+        const ready = input.previewBlob;
+        const blob = ready && ["image/png", "image/webp"].includes(ready.type) && ready.size > 0 && ready.size <= 5 * 1024 * 1024
+          ? ready : await renderPreview(input.design_data as Record<string, Record<string, unknown>>);
+        return { body: blob, headers: { "Content-Type": blob.type || "image/webp" } };
+      })();
+      setSaveStage("Saving your design…");
+      const draftPromise = fetch(`/api/store/customizations/${encodeURIComponent(draft.id)}?response=summary`, {
         method: "PUT", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "x-printine-request": "1" },
-        body: JSON.stringify({ baseRevision: draft.revision, variantId, designData: input.design_data,
-          backgroundCustomized: input.background_customized, isPartiallyCustomized: input.is_partially_customized }),
+        headers: { ...payload.headers, "x-printine-request": "1" }, body: payload.body,
+      }).then(responseData<Pick<Draft, "id" | "revision">>).then(result => {
+        setDraft({ ...draft, ...result, designReference: { ...draft.designReference, design_data: input.design_data,
+          background_customized: input.background_customized, is_partially_customized: input.is_partially_customized } });
+        return result;
       });
-      const savedDraft = await responseData<Draft>(response);
-      setDraft(savedDraft);
+      const [savedDraft, previewUpload] = await Promise.all([draftPromise, previewPromise]);
+      setSaveStage("Saving your preview…");
       const previewResponse = await fetch(`/api/store/customizations/${encodeURIComponent(savedDraft.id)}/preview?revision=${savedDraft.revision}`, {
-        method: "POST", credentials: "same-origin", headers: { "Content-Type": previewBlob.type || "image/webp", "x-printine-request": "1" }, body: previewBlob,
+        method: "POST", credentials: "same-origin", headers: { ...previewUpload.headers, "x-printine-request": "1" }, body: previewUpload.body,
       });
       const { previewUrl } = await responseData<PreviewResponse>(previewResponse);
+      setSaveStage("Updating your bag…");
       await addToCart({ productId, variantId, quantity: 1, personalizationMode: "full_custom",
         designSessionId: savedDraft.id, designReference: String(savedDraft.revision), previewUrl });
       setOpen(false);
       setNavigateAfterSave(true);
     } catch (cause) {
+      if (renderResult.current) completeRender(new Error("Preview cancelled after a save error."));
       setMessage(cause instanceof Error ? cause.message : "Could not save the design.");
       throw cause;
-    }
+    } finally { setSaveStage(""); }
   };
 
   const designReference = draft?.designReference;
@@ -170,5 +187,6 @@ export function FullCustomDesigner({ productId, variantId, draftId, triggerLabel
         onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
     </div> : null}
     {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}
+    {open && saveStage ? createPortal(<p className="full-custom-page__save-status" role="status" aria-live="polite">{saveStage}</p>, document.body) : null}
   </>;
 }
