@@ -22,6 +22,15 @@ test('large images and documents retain bytes, sizes and deduplicate across refe
  assert.equal(db.prepare('SELECT SUM(length(bytes)) AS size FROM files').get().size,bytes.length*2);
  assert.equal(native.prepare('SELECT COUNT(*) AS n FROM _printine_blob_chunks').get().n,24);
 });
+test('server-side preview copies retain shared chunks after the source reference is removed',t=>{
+ const {db,native}=fixture(t);const bytes=Buffer.alloc(3*1024*1024,42);
+ db.prepare('INSERT INTO files VALUES(?,?,?)').run('size-35',bytes,'saved design');
+ db.transactionSync(()=>db.prepare('INSERT INTO files(id,bytes,description) SELECT ?,bytes,description FROM files WHERE id=?').run('size-36','size-35'));
+ assert.deepEqual(db.prepare('SELECT bytes FROM files WHERE id=?').get('size-36').bytes,bytes);
+ db.prepare('DELETE FROM files WHERE id=?').run('size-35');db.collectGarbage();
+ assert.deepEqual(db.prepare('SELECT bytes FROM files WHERE id=?').get('size-36').bytes,bytes);
+ assert.equal(native.prepare('SELECT COUNT(*) AS n FROM _printine_blob_chunks').get().n,24);
+});
 test('transactions roll back metadata and file chunks together, including nested writes',t=>{
  const {db,native}=fixture(t);
  assert.throws(()=>db.transactionSync(()=>{db.prepare('INSERT INTO files VALUES(?,?,?)').run('one',Buffer.alloc(300000),'test');db.transactionSync(()=>{throw new Error('rollback')})}),/rollback/);

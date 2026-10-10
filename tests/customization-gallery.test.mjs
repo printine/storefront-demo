@@ -34,6 +34,7 @@ function fixture(t) {
       if (!id.startsWith(".")) return require(id);
       const path = resolve(dirname(file), `${id}.ts`);
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
+      if (path === resolve("lib/server/auth.ts")) return { customerFromRequest: () => null };
       if (path === resolve("lib/server/products.ts")) return { getProduct: id => id === state.product.id ? state.product : null };
       if (path === resolve("lib/server/printine.ts")) return { connectionStatus: () => state.connection,
         printineRequest: async path => { state.requests.push(path); return Response.json(path.includes("/manifest?") ? state.manifest : { id: "model", publishedVersion: state.version }); } };
@@ -42,7 +43,25 @@ function fixture(t) {
     mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
     return mod.exports;
   }
-  return { db, state, previews: load(resolve("lib/server/customization-previews.ts")), context: load(resolve("lib/server/customization.ts")) };
+  return { db, state, previews: load(resolve("lib/server/customization-previews.ts")), context: load(resolve("lib/server/customization.ts")),
+    drafts: load(resolve("lib/server/customization-drafts.ts")), reuse: load(resolve("lib/server/customization-reuse.ts")),
+    cart: load(resolve("lib/server/cart-design-validation.ts")) };
+}
+
+function reuseFixture(t) {
+  const fixtureData = fixture(t);
+  const { db, state, previews } = fixtureData;
+  state.product.variants.push({ id: "variant-36", sourceVariantId: "remote-36", status: "active", priceCents: 2700 });
+  state.manifest.variants.push({ id: "remote-36" });
+  db.exec("INSERT INTO store_product_variants(id,product_id,title,sku,source_variant_id,status,price_cents) VALUES('variant-36','product','36','DIFFERENT-SKU','remote-36','active',2700)");
+  db.exec("UPDATE store_products SET status='published', source_app_id='app', source_environment='development' WHERE id='product'");
+  const reference = { schemaVersion: 1, modelId: "model", modelVersion: 2, variantId: "variant", sourceVariantId: "remote",
+    print_areas: state.manifest.placements.map(area => ({ ...area, maskAssetId: null })),
+    design_data: { placement: { objects: [{ type: "text", text: "My shoe design" }] } },
+    background_customized: { placement: "#eeeeee" }, is_partially_customized: 1 };
+  db.prepare("UPDATE customization_drafts SET design_reference_json=? WHERE id='draft'").run(JSON.stringify(reference));
+  previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
+  return { ...fixtureData, reference };
 }
 
 test("legacy saved cover gains real per-view images in manifest order, skipping unrenderable views", async t => {
@@ -102,4 +121,76 @@ test("context reads coalesce canvas-asset requests while source and App changes 
   assert.equal(await context.customizationContext("product", "variant", true), null);
   state.connection.appId = "another";
   assert.equal(await context.customizationContext("product", "variant"), null);
+});
+
+test("a compatible size gets an independent design, all preview angles, and the correct fulfillment variant", async t => {
+  const { context, reuse, previews, cart, db, reference } = reuseFixture(t);
+  await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
+  const targetContext = await context.customizationContext("product", "variant-36");
+  assert.equal(reuse.reusableDraftForProduct([owner], targetContext).id, "draft");
+  const result = reuse.reuseDraftForVariant(owner, [owner], targetContext, "draft");
+  assert.notEqual(result.id, "draft"); assert.equal(result.revision, 2);
+  assert.deepEqual(result.designReference.design_data, reference.design_data);
+  assert.deepEqual(result.designReference.background_customized, reference.background_customized);
+  assert.equal(result.designReference.is_partially_customized, 1);
+  assert.equal(result.designReference.variantId, "variant-36"); assert.equal(result.designReference.sourceVariantId, "remote-36");
+  const saved = previews.currentPreviewForProduct(owner, targetContext, result.id);
+  assert.ok(saved.previewUrl.includes(result.id)); assert.ok(saved.views.every(view => view.previewUrl));
+  assert.deepEqual(previews.previewForDraftRevision(owner, result.id, 2).bytes, png());
+  const line = { productId: "product", variantId: "variant-36", personalizationMode: "full_custom", designSessionId: result.id, designReference: "2" };
+  assert.equal(cart.validCartDesigns([line], [owner]), true);
+  assert.equal(cart.validCartDesigns([{ ...line, variantId: "variant" }], [owner]), false);
+  const original = db.prepare("SELECT revision, variant_id, design_reference_json FROM customization_drafts WHERE id='draft'").get();
+  assert.equal(original.revision, 3); assert.equal(original.variant_id, "variant");
+  assert.deepEqual(JSON.parse(original.design_reference_json), reference);
+});
+
+test("reuse fills an empty size draft and repeated requests preserve a separately edited target", async t => {
+  const { context, reuse, drafts, db } = reuseFixture(t);
+  const selection = await context.customizationContext("product", "variant-36");
+  const empty = drafts.createOrLoadDraft(owner, selection);
+  const first = reuse.reuseDraftForVariant(owner, [owner], selection, "draft");
+  assert.equal(first.id, empty.id);
+  const edited = { ...first.designReference, design_data: { placement: { objects: [{ type: "text", text: "Size 36 only" }] } } };
+  db.prepare("UPDATE customization_drafts SET design_reference_json=?, revision=3 WHERE id=?").run(JSON.stringify(edited), first.id);
+  const again = reuse.reuseDraftForVariant(owner, [owner], selection, "draft");
+  assert.equal(again.id, first.id); assert.equal(again.revision, 3); assert.deepEqual(again.designReference, edited);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_drafts").get().n, 2);
+});
+
+test("reuse rejects foreign owners, a different model/version/App/environment/geometry, and changed source mappings", async t => {
+  const { context, reuse, state, db } = reuseFixture(t);
+  const selection = await context.customizationContext("product", "variant-36");
+  assert.equal(reuse.reusableDraftForProduct([{ kind: "customer", id: "other" }], selection), null);
+  assert.throws(() => reuse.reuseDraftForVariant(owner, [{ kind: "customer", id: "other" }], selection, "draft"), error => error.status === 409);
+  for (const changed of [
+    { ...selection, manifest: { ...selection.manifest, id: "other-model" } },
+    { ...selection, manifest: { ...selection.manifest, version: 3 } },
+    { ...selection, product: { ...selection.product, sourceAppId: "other-app" } },
+    { ...selection, product: { ...selection.product, sourceEnvironment: "live" } },
+    { ...selection, manifest: { ...selection.manifest, placements: [{ ...selection.manifest.placements[0], widthMm: 30 }] } },
+    { ...selection, manifest: { ...selection.manifest, placements: [{ ...selection.manifest.placements[0], maskAssetId: "different-mask" }] } },
+  ]) assert.equal(reuse.reusableDraftForProduct([owner], changed), null);
+  state.product.variants[0].sourceVariantId = "replaced-variant";
+  assert.equal(reuse.reusableDraftForProduct([owner], selection), null);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_drafts").get().n, 1);
+});
+
+test("a saved preview is required and an explicit source never falls back to another shopper design", async t => {
+  const { context, reuse, db } = reuseFixture(t);
+  const selection = await context.customizationContext("product", "variant-36");
+  assert.equal(reuse.reusableDraftForProduct([owner], selection, "missing"), null);
+  db.exec("DELETE FROM customization_previews");
+  assert.equal(reuse.reusableDraftForProduct([owner], selection), null);
+});
+
+test("an owned guest design can be cloned into a signed-in account without sharing the new preview", async t => {
+  const { context, reuse, previews, db } = reuseFixture(t);
+  const guest = { kind: "guest", id: "guest-token-hash" };
+  db.prepare("UPDATE customization_drafts SET owner_kind=?,owner_id=? WHERE id='draft'").run(guest.kind, guest.id);
+  db.prepare("UPDATE customization_previews SET owner_kind=?,owner_id=? WHERE draft_id='draft'").run(guest.kind, guest.id);
+  const selection = await context.customizationContext("product", "variant-36");
+  const result = reuse.reuseDraftForVariant(owner, [owner, guest], selection, "draft");
+  assert.ok(previews.previewForDraftRevision(owner, result.id, result.revision));
+  assert.equal(previews.previewForDraftRevision(guest, result.id, result.revision), null);
 });

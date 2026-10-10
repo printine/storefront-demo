@@ -15,6 +15,7 @@ type ProductState = {
   loadingPreview: boolean;
   autoEdit: boolean;
   preferredDraftId?: string;
+  reuseFromDraftId?: string;
   choose: (name: string, value: string) => void;
   previewLoaded: (preview: SavedPreview | null) => void;
 };
@@ -36,6 +37,7 @@ export function FullCustomProductState({ productId, options, variants, initialVa
   const [loadingPreview, setLoadingPreview] = useState(true);
   const [shouldAutoEdit, setShouldAutoEdit] = useState(Boolean(autoEdit));
   const [preferredDraftId, setPreferredDraftId] = useState(initialDraftId);
+  const [reuseFromDraftId, setReuseFromDraftId] = useState<string>();
   const selected = variants.find((item) => item.id === variantId) ?? variants[0];
 
   const previewLoaded = useCallback((preview: SavedPreview | null) => {
@@ -50,16 +52,17 @@ export function FullCustomProductState({ productId, options, variants, initialVa
       ?? variants.find((variant) => variant.optionValues[name] === value);
     if (!matching || matching.id === selected.id) return;
     setVariantId(matching.id);
+    setReuseFromDraftId(saved?.draftId || reuseFromDraftId);
     setSaved(null);
     setLoadingPreview(true);
     setShouldAutoEdit(false);
     setPreferredDraftId(undefined);
   };
 
-  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, choose, previewLoaded }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, reuseFromDraftId, choose, previewLoaded }}>{children}</Context.Provider>;
 }
 
 export function FullCustomProductGallery({ images, title, altTexts, media }: { images: string[]; title: string; altTexts?: string[]; media?: import("@/lib/product-media").ProductMediaItem[] }) {
-  const { productId, selected, preferredDraftId, previewLoaded } = useFullCustomProduct();
-  return <SavedCustomDesignGallery key={selected.id} images={images} altTexts={altTexts} media={media} title={title} productId={productId} variantId={selected.id} draftId={preferredDraftId} basePlate={null} onPreviewChange={previewLoaded} />;
+  const { productId, selected, preferredDraftId, reuseFromDraftId, previewLoaded } = useFullCustomProduct();
+  return <SavedCustomDesignGallery key={selected.id} images={images} altTexts={altTexts} media={media} title={title} productId={productId} variantId={selected.id} draftId={preferredDraftId} reuseFromDraftId={reuseFromDraftId} basePlate={null} onPreviewChange={previewLoaded} />;
 }
