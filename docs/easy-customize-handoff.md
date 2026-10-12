@@ -109,3 +109,27 @@ rejection, protected image streaming, store overrides and lightweight detail
 props. The paired Designer distribution tests cover approved revisions, field
 matching, source ownership and grants. These checks do not establish that the
 POD team's interactive editor, saving or Easy checkout is implemented.
+
+## Release verification — 2026-10-12
+
+Storefront implementation `57b77ee` is active at 100% as Cloudflare version
+`4f47d54b-8d61-4829-b28b-d0253b99db53`. Designer distribution implementation
+`dcffbaa` is active at 100% as `380506a8-522b-45a7-b60a-fd97fa6f4b89`; its verified
+previous Worker baseline, author frontend and existing email features were
+retained. Gateway routes, database identities, secrets and financial/production
+gates were not changed.
+
+The actual published umbrella product returned HTTP 200 through the storefront
+and unified Gateway, with 8 design areas, 7 render views, fixed Model v1, 97
+controlled resource references and the store price USD 26. Its context was
+473,808 bytes and took about 5.0 seconds in one observed request. An Artwork PNG
+working preview, an approved image-option PNG display rendition and a Model SVG
+each returned 200 through the shop proxy; no original image was requested.
+The original two approved rule IDs remain unmatched, so `editable=false`,
+`customization.fields=[]` and two diagnostics are returned. No production work,
+consumer draft, order or publication revision was modified for verification.
+
+All 166 store tests, the production build and actual HTTP integration smoke
+passed; Designer's 19 focused checks and build passed. At a 390 px browser
+viewport, body/document width remained 390 px. This verifies the data handoff,
+not the POD team's future interactive editor or a general latency guarantee.
