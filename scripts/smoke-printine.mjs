@@ -21,6 +21,11 @@ const model = { id: 'model-smoke', name: 'Real Catalog Model', description: 'A m
 const replacement = { ...model, id: 'model-replacement', name: 'Replacement Model', publishedVersion: 4, variants: [{ id: 'new-variant', name: 'New', optionValues: { Size: 'New' } }] };
 const zeroVariantModel = { ...model, id: 'model-zero-variants', name: 'Model Without Variants', publishedVersion: 5, variants: [] };
 const design = { id: 'design-smoke', modelId: 'model-smoke', title: 'Designer Sample', revision: 2, mode: 'ready_to_buy', designer: { name: 'Ada' }, previewUrl: '/v1/design-products/design-smoke/preview' };
+const easyDesign = { ...design, id: 'design-easy-smoke', title: 'Personalized Sample', mode: 'easy_customize', customization: { fields: [
+  { layer_id: 'name', type: 'text', label: 'Your name', max_length: 24, permissions: { edit: true, color: true, font: false, move: false, resize: false } },
+  { layer_id: 'photo', type: 'image', label: 'Your photo', permissions: { replace: true, move: false, resize: false, rotate: false, delete: false } },
+  { layer_id: 'locked', type: 'text', label: 'Locked caption', max_length: 50, permissions: { edit: false, font: false, color: false, move: false, resize: false } },
+] } };
 const image = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 const gateway = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -28,11 +33,12 @@ const gateway = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/v1/key-info') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ data: { appId: 'app_smoke', workspaceId: 'ws_smoke', environment: 'development', scopes: ['models:read', 'designs:read'], keyStatus: 'active' }, error: null })); return; }
   if (url.pathname === '/v1/models') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ items: available ? [model, zeroVariantModel] : [], pagination: { page: 1, limit: 24, total: available ? 2 : 0, totalPages: 1 } })); return; }
-  if (url.pathname === '/v1/design-products') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ items: [design], pagination: { page: 1, limit: 24, total: 1, totalPages: 1 } })); return; }
+  if (url.pathname === '/v1/design-products') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ items: [design, easyDesign], pagination: { page: 1, limit: 24, total: 2, totalPages: 1 } })); return; }
   if (url.pathname === '/v1/models/model-replacement' && available) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(replacement)); return; }
   if (url.pathname === '/v1/models/model-zero-variants' && available) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(zeroVariantModel)); return; }
   if (url.pathname === '/v1/models/model-smoke' && available) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(model)); return; }
   if (url.pathname === '/v1/design-products/design-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(design)); return; }
+  if (url.pathname === '/v1/design-products/design-easy-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(easyDesign)); return; }
   if (url.pathname.endsWith('/cover') || url.pathname.endsWith('/preview')) { res.setHeader('Content-Type', 'image/webp'); res.end(image); return; }
   res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Not found' } }));
 });
@@ -78,6 +84,48 @@ try {
   assert.equal(importedDesign.data.product.customizationMode, 'ready_to_buy');
   assert.equal(importedDesign.data.product.variants.length, 1);
   assert.equal((await call('/api/admin/printine/images/design_product/design-smoke')).status, 200);
+  const easyImported = await call('/api/admin/products', 'POST', { sourceKind: 'design_product', sourceId: easyDesign.id });
+  assert.equal(easyImported.status, 201, JSON.stringify(easyImported.data));
+  assert.equal(easyImported.data.product.customizationMode, 'easy_customize');
+  assert.equal((await call(`/api/admin/products/${easyImported.data.product.id}`, 'PATCH', { status: 'published', variants: easyImported.data.product.variants.map(variant => ({ id: variant.id, title: variant.title, sku: variant.sku, priceCents: 1900 })) })).status, 200);
+  const easyPage = await fetch(`${base}/products/printine/${easyImported.data.product.id}`);
+  assert.equal(easyPage.status, 200);
+  const easyHtml = await easyPage.text();
+  assert.ok(easyHtml.includes('Personalize this design'));
+  assert.ok(easyHtml.includes('Your name'));
+  assert.ok(easyHtml.includes('maxLength="24"'));
+  assert.ok(easyHtml.includes('Your photo'));
+  assert.ok(easyHtml.includes('Locked'));
+  assert.ok(easyHtml.includes('Preview unavailable. Changes are not saved.'));
+  assert.equal((easyHtml.match(/<textarea\b/g) ?? []).length, 1);
+  assert.ok(!easyHtml.includes(key));
+  easyDesign.revision++;
+  assert.equal((await fetch(`${base}/products/printine/${easyImported.data.product.id}`)).status, 404);
+  easyDesign.revision--;
+
+  // A detail-page guest has no Full Custom draft: upload issues private ownership.
+  const photoUpload = async (headers = {}) => {
+    const form = new FormData(); form.append('image', new Blob([image], { type: 'image/webp' }), 'photo.webp');
+    return fetch(`${base}/api/store/customization-images`, { method: 'POST', headers, body: form });
+  };
+  assert.equal((await photoUpload()).status, 403);
+  assert.equal((await photoUpload({ 'x-printine-request': '1', Origin: 'https://untrusted.example' })).status, 403);
+  const uploadedPhoto = await photoUpload({ 'x-printine-request': '1' });
+  assert.equal(uploadedPhoto.status, 201);
+  const ownership = uploadedPhoto.headers.get('set-cookie');
+  assert.ok(ownership?.includes('HttpOnly'));
+  assert.ok(ownership.includes('SameSite=lax'));
+  const cookie = ownership.split(';')[0];
+  const photo = await uploadedPhoto.json();
+  assert.equal((await fetch(base + photo.url)).status, 404);
+  const ownedPhoto = await fetch(base + photo.url, { headers: { Cookie: cookie } });
+  assert.equal(ownedPhoto.status, 200);
+  assert.deepEqual(Buffer.from(await ownedPhoto.arrayBuffer()), image);
+  const otherGuest = await photoUpload({ 'x-printine-request': '1' });
+  assert.equal(otherGuest.status, 201);
+  assert.equal((await fetch(base + photo.url, { headers: { Cookie: otherGuest.headers.get('set-cookie').split(';')[0] } })).status, 404);
+  const imageLibrary = await fetch(`${base}/api/store/customization-images`, { headers: { Cookie: cookie } });
+  assert.equal((await imageLibrary.json()).total, 1);
   const imported = await call('/api/admin/products', 'POST', { sourceKind: 'model', sourceId: model.id });
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   assert.equal(imported.data.product.status, 'draft');
@@ -202,6 +250,6 @@ try {
   assert.equal((await fetch(`${base}/products/printine/${imported.data.product.id}`)).status, 404);
   assert.equal((await fetch(`${base}/api/store/printine-images/${imported.data.product.id}`)).status, 404);
   assert.ok(!(await (await fetch(base + '/shop')).text()).includes('Replacement Model'));
-  console.log('Printine integration smoke passed: key, editor fields, zero-variant fallback, migration, model presentation overrides and reset, source CNY cost, manual/design flows, revocation.');
+  console.log('Printine integration smoke passed: key, Easy Customize permissions and revision pinning, private guest photo ownership, editor fields, zero-variant fallback, migration, model presentation overrides and reset, source CNY cost, manual/design flows, revocation.');
 } catch (error) { console.error(error); console.error(serverLog.slice(-3000)); process.exitCode = 1; }
 finally { child.kill('SIGTERM'); gateway.close(); rmSync(temp, { recursive: true, force: true }); }

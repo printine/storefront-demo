@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "@/lib/customization-images";
 import { imageMime } from "@/lib/server/catalog-image";
-import { customizationOwner } from "@/lib/server/customization-drafts";
+import { customizationOwner, setCustomizationCookie } from "@/lib/server/customization-drafts";
+import { NextResponse } from "next/server";
 import { getDb } from "@/lib/server/db";
 import { error, json, validMutation } from "@/lib/server/http";
 
@@ -24,8 +25,9 @@ export function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
-  const owner = customizationOwner(request);
-  if (!owner) return error("Design session expired. Reopen the editor.", 401);
+  // Product-detail personalization uploads do not start a Full Custom draft.
+  // Give a first-time guest the same private image-library ownership cookie.
+  const owner = customizationOwner(request, true)!;
   if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) return error("Upload a JPEG, PNG, or WebP image.");
   const contentLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > MAX_CUSTOMIZATION_IMAGE_BYTES + 64 * 1024) return error("Image must be 10 MB or smaller.", 413);
@@ -65,5 +67,7 @@ export async function POST(request: NextRequest) {
   const id = randomUUID();
   db.prepare(`INSERT INTO customization_images (id, owner_kind, owner_id, mime_type, file_name, bytes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, owner.kind, owner.id, mime, file.name.slice(0, 255), bytes, Math.floor(Date.now() / 1000));
-  return json({ id, url: `/api/store/customization-images/${id}` }, 201);
+  const response = NextResponse.json({ id, url: `/api/store/customization-images/${id}` }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  setCustomizationCookie(response, owner);
+  return response;
 }

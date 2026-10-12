@@ -16,10 +16,13 @@ import { FullCustomProductGallery, FullCustomProductState } from "@/components/F
 import { mergeProductMedia, sourceMediaForProduct, uploadedMedia } from "@/lib/product-media";
 import { NO_INDEX, pageMetadata } from "@/lib/seo";
 import { storefrontProduct } from "@/lib/storefront-products";
+import { EasyCustomProductOptions } from "@/components/EasyCustomProductOptions";
+import { easyCustomizationFields } from "@/lib/easy-customization";
 
 type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
 type ProductSource = {
+  id?: string;
   media?: unknown;
   publishedVersion?: number;
   revision?: number;
@@ -31,6 +34,7 @@ type ProductSource = {
   productionDaysMax?: number | null;
   designer?: { name: string };
   mode?: string;
+  customization?: unknown;
 };
 const measure = (value: number | null | undefined, unit: string) => value === null || value === undefined ? "—" : `${value.toLocaleString()} ${unit}`;
 
@@ -74,6 +78,8 @@ export default async function PrintineProductPage({ params, searchParams }: Page
       const connection = connectionStatus();
       if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
       source = await (await printineRequest(sourcePath)).json() as ProductSource;
+      if (!preview && product.sourceKind === "design_product" &&
+        (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
     } catch { if (!preview) notFound(); }
   }
   const sourceVariants = new Map(source.variants?.map((variant) => [variant.id, variant]) ?? []);
@@ -93,6 +99,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
+  const easyCustom = product.sourceKind === "design_product" && product.customizationMode === "easy_customize" && !preview && activeVariants.length > 0;
   if (fullCustom && query.edit === "1") {
     const variant = activeVariants.find((item) => item.id === query.variant) ?? activeVariants[0];
     const editorParams = new URLSearchParams({ variant: variant.id });
@@ -106,7 +113,9 @@ export default async function PrintineProductPage({ params, searchParams }: Page
       <div className="printine-store-detail__summary">
         <div className="ey">{product.sourceKind === "manual" ? "Store product" : `Printine · ${product.sourceKind === "model" ? "Model Catalog" : "Designer Collection"}`}</div>
         <h1 className="title">{product.title}</h1>
-        {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : <>
+        {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : easyCustom ? <EasyCustomProductOptions
+          key={`${product.id}:${source.revision}`} fields={easyCustomizationFields(source.customization)} initialVariantId={query.variant}
+          variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : <>
           <p className="printine-store-detail__price">{startingPrice === null ? "Price pending" : `${activeVariants.length > 1 ? "From " : ""}$${(startingPrice / 100).toFixed(2)}`}</p>
           <div className="integration-callout">{preview ? "This is an admin preview. Open the published product to purchase it." : "Customization and checkout for Printine products will be connected in the next phase."}</div>
         </>}
