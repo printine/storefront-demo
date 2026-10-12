@@ -1,5 +1,31 @@
 # Sandbox Printine fulfillment
 
+## Confirmed order design transfer
+
+Editable drafts remain owned and stored by the shop. Only an accepted checkout's
+frozen design is transferred to Printine; this does not synchronize all drafts.
+Initial fulfillment staging and order display read bounded metadata, without
+assembling every line's vector object graph. Transfer selects one frozen design
+at a time. Each verified asset reference is saved before preparing the next line, so
+retries reuse completed uploads and the existing order idempotency key. Original
+artwork files are also loaded and uploaded individually. This transfer does not
+request a Render job or generate factory print files.
+
+`node scripts/smoke-order-documents.workerd.mjs` exercises the real SQLite Durable
+Object adapter and actual initial fulfillment staging with two synthetic 23.5 MB
+designs, verifies every design value at the mock upload receiver, and checks that
+retry sends no completed document again.
+The receiver is local; this test does not establish production Gateway latency or
+prove the original failed order's exact allocation. The matching Fulfillment
+release verifies archive ownership, compressed file length and wire digest during
+order ingress, without decompressing and parsing the complete design again.
+Upload and later source reads retain full document verification.
+
+Historical orders missing a frozen artwork manifest still use the existing full
+document recovery path and require their original files. Current checkout freezes
+the manifest in advance. Metadata reads are memory bounded but still scan the
+stored order; a separate stored metadata projection is not part of this release.
+
 ## Large design document handoff — 2026-10-10
 
 Large frozen designs use `PUT /v1/orders/design-assets/{canonical_sha256}` through the configured unified Gateway, authorized by the original connected App's `orders:write`. Fulfillment stores an immutable private asset scoped to App, Workspace, environment and bound customer. A compact `design_snapshot_reference` replaces the large inline document in the order request. Existing small inline orders, request size limits and order idempotency keys remain compatible. Original artwork manifests, staff source downloads and factory render inputs resolve the exact frozen document and verify the same canonical digest. Upload receipts retain the first file's actual byte length/file hash; equivalent JSON key ordering still yields the same canonical design digest. No public design-document download is introduced. Requires Fulfillment migration `0019_design_assets.sql` and matching Gateway/Worker release. The 10 MiB original-image limit also requires `0020_original_artworks_10m.sql` on both Fulfillment databases; back up and compare existing records before and after its constraint upgrade. The per-item 20,000,000-byte original budget and 30-file limit remain unchanged. See [editor integration](pod-editor-handoff.md).

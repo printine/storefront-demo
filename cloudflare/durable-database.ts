@@ -25,6 +25,28 @@ export class DurableDatabase {
     });
   }
   exec(sql: string) { this.storage.sql.exec(sql).toArray(); }
+  /** Read a stored JSON document without materializing its chunks or object graph. */
+  *textChunks(query: string, ...bindings: unknown[]): Generator<Uint8Array> {
+    const row = this.storage.sql.exec(query, ...bindings.map(value => this.encode(value)))[Symbol.iterator]().next().value;
+    if (!row) throw new Error("Stored document not found.");
+    const value = Object.values(row)[0];
+    if (typeof value !== "string") throw new Error("Stored document is not text.");
+    const match = /^PRINTINE_BLOB_V1:([a-f0-9]{64}):(\d+)$/.exec(value);
+    if (!match) {
+      const bytes = Buffer.from(value);
+      for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) yield bytes.subarray(offset, offset + CHUNK_BYTES);
+      return;
+    }
+    const hash = createHash("sha256"); let length = 0;
+    for (let part = 0; length < Number(match[2]) || part === 0; part++) {
+      const chunk = this.storage.sql.exec("SELECT bytes FROM _printine_blob_chunks WHERE hash=? AND part=?", match[1], part)[Symbol.iterator]().next().value;
+      if (!chunk || !(chunk.bytes instanceof ArrayBuffer)) throw new Error("Stored file integrity check failed.");
+      const bytes = new Uint8Array(chunk.bytes); hash.update(bytes); length += bytes.length;
+      if (length > Number(match[2]) || !bytes.length && Number(match[2]) > 0) throw new Error("Stored file integrity check failed.");
+      yield bytes;
+    }
+    if (length !== Number(match[2]) || hash.digest("hex") !== match[1]) throw new Error("Stored file integrity check failed.");
+  }
   prepare(query: string) {
     // File quotas and file-list sizes must count original bytes, not chunk references.
     const sql = query.replace(/length\(bytes\)/gi, `(CASE WHEN substr(CAST(bytes AS TEXT),1,${PREFIX.length})='${PREFIX}'
@@ -78,9 +100,14 @@ export class DurableDatabase {
       if (typeof reference !== "string" || !reference.startsWith(PREFIX)) return [key, binary ? Buffer.from(value) : value];
       const match = /^PRINTINE_BLOB_V1:([a-f0-9]{64}):(\d+)$/.exec(reference);
       if (!match) return [key, value];
-      const chunks = this.storage.sql.exec("SELECT bytes FROM _printine_blob_chunks WHERE hash=? ORDER BY part", match[1]).toArray();
-      const bytes = Buffer.concat(chunks.map(chunk => Buffer.from(chunk.bytes as ArrayBuffer)));
-      if (!chunks.length || bytes.length !== Number(match[2]) || createHash("sha256").update(bytes).digest("hex") !== match[1])
+      const bytes = Buffer.alloc(Number(match[2])); let offset = 0, count = 0;
+      const hash = createHash("sha256");
+      for (const chunk of this.storage.sql.exec("SELECT bytes FROM _printine_blob_chunks WHERE hash=? ORDER BY part", match[1])) {
+        const part = new Uint8Array(chunk.bytes as ArrayBuffer); hash.update(part); count++;
+        if (offset + part.length > bytes.length) throw new Error("Stored file integrity check failed.");
+        bytes.set(part, offset); offset += part.length;
+      }
+      if (!count || offset !== bytes.length || hash.digest("hex") !== match[1])
         throw new Error("Stored file integrity check failed.");
       return [key, binary ? bytes : bytes.toString()];
     }));

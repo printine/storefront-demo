@@ -53,3 +53,11 @@ test('large text and empty files survive reads; garbage collection retains share
  assert.equal(native.prepare('SELECT COUNT(DISTINCT hash) AS n FROM _printine_blob_chunks').get().n,1);
  assert.equal(db.prepare('SELECT bytes FROM files WHERE id=?').get('c').bytes.toString(),'keep');
 });
+test('text iteration is bounded and verifies the full stored digest without hydrating the document',t=>{
+ const {db,native}=fixture(t);const text='中文😀'.repeat(180000);
+ db.prepare('INSERT INTO files VALUES(?,?,?)').run('doc',Buffer.alloc(0),text);
+ const chunks=[...db.textChunks('SELECT description FROM files WHERE id=?','doc')];
+ assert.ok(chunks.every(chunk=>chunk.length<=128*1024));assert.equal(Buffer.concat(chunks).toString(),text);
+ native.prepare('UPDATE _printine_blob_chunks SET bytes=? WHERE part=2 AND length(bytes)>0').run(Buffer.from('tampered'));
+ assert.throws(()=>[...db.textChunks('SELECT description FROM files WHERE id=?','doc')],/integrity/);
+});

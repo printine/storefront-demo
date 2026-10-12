@@ -1,4 +1,4 @@
-import { getDb } from "./db";
+import { frozenOrderItemsMetadata } from "./frozen-order-documents";
 import { printineRequest } from "./printine";
 type Row = Record<string, unknown>;
 export function catalogPriceMinor(value: unknown): number | null {
@@ -10,9 +10,7 @@ export function catalogPriceMinor(value: unknown): number | null {
 }
 /** Retail is the frozen shop order price; catalog quote is informational, not a charged price. */
 export async function syncOrderItemPrices(orderId: string, remote: Row) {
-  const row = getDb().prepare("SELECT items_json FROM demo_orders WHERE id=?").get(orderId) as { items_json: string } | undefined;
-  if (!row) throw new Error("The frozen shop order is unavailable.");
-  const source = JSON.parse(row.items_json) as { unitPrice: number; designSnapshot?: { modelId: string; modelVersion: number; sourceVariantId: string } }[];
+  const source = frozenOrderItemsMetadata(orderId) as { unitPrice: number; designSnapshot?: { modelId: string; modelVersion: number; sourceVariantId: string } }[];
   for (const item of (Array.isArray(remote.items) ? remote.items : []) as Row[]) {
     if (!/^\d+$/.test(String(item.external_item_id))) throw new Error("Invalid Printine price line.");
     const index = Number(item.external_item_id), line = source[index], design = line?.designSnapshot;
