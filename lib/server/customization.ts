@@ -83,24 +83,25 @@ function workspaceOverlay(width: number, height: number) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-export function customizationBasePlate(context: CustomizationContext): BasePlate {
+export function customizationBasePlate(context: CustomizationContext, assetUrl?: (assetId: string) => string): BasePlate {
+  const imageFor = (assetId: string | null) => assetId ? assetUrl?.(assetId) ?? modelAssetUrl(context, assetId) : "";
   const areas: BasePlate["areas"] = context.manifest.placements.map((placement, index) => {
     const scale = 1600 / Math.max(placement.widthMm, placement.heightMm);
     const width = Math.max(1, Math.round(placement.widthMm * scale));
     const height = Math.max(1, Math.round(placement.heightMm * scale));
     return {
       id: placement.id, name: placement.id, display_name: placement.name || placement.code,
-      image: modelAssetUrl(context, placement.maskAssetId) || workspaceOverlay(width, height),
+      image: imageFor(placement.maskAssetId) || workspaceOverlay(width, height),
       width, height, is_default: index === 0 ? 1 : 0,
     };
   });
   const renders: BasePlate["renders"] = context.manifest.views.flatMap((view, viewIndex) => {
     const layers = [...view.layers].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
-    const background = layers.find((layer) => layer.role === "background" && modelAssetUrl(context, layer.assetId));
+    const background = layers.find((layer) => layer.role === "background" && imageFor(layer.assetId));
     if (!background) return [];
     const renderAreas: BasePlate["renders"][number]["render_areas"] = [];
     layers.forEach((layer, layerIndex) => {
-      const image = modelAssetUrl(context, layer.assetId);
+      const image = imageFor(layer.assetId);
       if (!image || layer.role === "thumbnail") return;
       const frame = layer.frame || { x: 0, y: 0, width: 0, height: 0 };
       const common = { id: viewIndex * 1000 + layerIndex, name: layer.name || layer.role, image,
@@ -115,7 +116,7 @@ export function customizationBasePlate(context: CustomizationContext): BasePlate
         renderAreas.push({ ...common, design: 0, export: { blend: layer.blendMode || "normal", opacity: layer.opacity ?? 1 } });
       }
     });
-    const image = modelAssetUrl(context, view.sourceAssetId) || modelAssetUrl(context, background.assetId);
+    const image = imageFor(view.sourceAssetId) || imageFor(background.assetId);
     return [{ id: viewIndex + 1, image, preview_image: image, render_areas: renderAreas }];
   });
   return { id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,

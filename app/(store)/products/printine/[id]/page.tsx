@@ -6,7 +6,6 @@ import { notFound, redirect } from "next/navigation";
 import { connectionStatus, printineRequest } from "@/lib/server/printine";
 import { availablePublishedProducts, getProduct } from "@/lib/server/products";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
-import { modelAttributePresets } from "@/lib/model-attributes";
 import { StoreProductGallery } from "@/components/StoreProductGallery";
 import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description";
 import { listCategories, listCollections } from "@/lib/server/catalog";
@@ -18,24 +17,8 @@ import { NO_INDEX, pageMetadata } from "@/lib/seo";
 import { storefrontProduct } from "@/lib/storefront-products";
 import { EasyCustomProductOptions } from "@/components/EasyCustomProductOptions";
 import { easyCustomizationFields } from "@/lib/easy-customization";
+import { hasPackageMeasurements, productDetailPresentation, type ProductDetailSource } from "@/lib/easy-product-details";
 
-type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
-type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
-type ProductSource = {
-  id?: string;
-  media?: unknown;
-  publishedVersion?: number;
-  revision?: number;
-  variants?: { id: string; packaging?: SourcePackaging | null }[];
-  attributes?: SourceAttribute[];
-  material?: string;
-  productionProcess?: string;
-  productionDaysMin?: number | null;
-  productionDaysMax?: number | null;
-  designer?: { name: string };
-  mode?: string;
-  customization?: unknown;
-};
 const measure = (value: number | null | undefined, unit: string) => value === null || value === undefined ? "—" : `${value.toLocaleString()} ${unit}`;
 
 export const dynamic = "force-dynamic";
@@ -72,27 +55,20 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     redirect(`/products/printine/${product.slug}${selectedQuery.size ? `?${selectedQuery}` : ""}`);
   }
   const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
-  let source: ProductSource = {};
+  let source: ProductDetailSource = {};
   if (product.sourceKind !== "manual") {
     try {
       const connection = connectionStatus();
       if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
-      source = await (await printineRequest(sourcePath)).json() as ProductSource;
+      source = await (await printineRequest(sourcePath)).json() as ProductDetailSource;
       if (!preview && product.sourceKind === "design_product" &&
         (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
     } catch { if (!preview) notFound(); }
   }
-  const sourceVariants = new Map(source.variants?.map((variant) => [variant.id, variant]) ?? []);
-  const sizeRows = product.sourceKind !== "manual" ? product.variants.map((variant) => {
-    const saved = product.modelPresentation?.sizeChart.find((row) => row.variantId === variant.id);
-    const published = product.sourceKind === "model" && variant.sourceVariantId ? sourceVariants.get(variant.sourceVariantId)?.packaging : null;
-    return { id: variant.id, title: variant.title, size: saved ?? published ?? null };
-  }) : [];
-  const attributes = product.productAttributes ?? (product.sourceKind === "model" ? modelAttributePresets(source) : []);
-  const productionDaysMin = product.modelPresentation?.productionDaysMin === undefined ? product.sourceKind === "model" ? source.productionDaysMin ?? null : null : product.modelPresentation.productionDaysMin;
-  const productionDaysMax = product.modelPresentation?.productionDaysMax === undefined ? product.sourceKind === "model" ? source.productionDaysMax ?? null : null : product.modelPresentation.productionDaysMax;
-  const productionTime = productionDaysMin === null && productionDaysMax === null ? null : productionDaysMin !== null && productionDaysMax !== null ? `${productionDaysMin}–${productionDaysMax} days` : `${productionDaysMin ?? productionDaysMax} days`;
-  const hasMeasurements = sizeRows.some((row) => row.size && [row.size.lengthCm, row.size.widthCm, row.size.heightCm, row.size.weightGrams, row.size.volumeCm3].some((value) => value !== null));
+  const { sizeRows, attributes, productionTime, specifications, modelPackageRows, frozenModel } = productDetailPresentation(product, source);
+  const hasMeasurements = hasPackageMeasurements(sizeRows);
+  const packageRows = hasMeasurements ? sizeRows : modelPackageRows;
+  const hasModelMeasurements = !hasMeasurements && hasPackageMeasurements(modelPackageRows);
   const categories = listCategories().filter((item) => item.status === "active" && product.categoryIds.includes(item.id));
   const collections = listCollections().filter((item) => item.status === "active" && product.collectionIds.includes(item.id));
   const activeVariants = product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null);
@@ -115,6 +91,10 @@ export default async function PrintineProductPage({ params, searchParams }: Page
         <h1 className="title">{product.title}</h1>
         {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : easyCustom ? <EasyCustomProductOptions
           key={`${product.id}:${source.revision}`} fields={easyCustomizationFields(source.customization)} initialVariantId={query.variant}
+          productId={product.id} workId={product.sourceId!} workRevision={product.sourceVersion!}
+          modelId={frozenModel?.id} modelVersion={frozenModel?.version} specifications={specifications}
+          contextAvailable={Boolean(frozenModel && source.customizationContext?.available)}
+          contextEditable={Boolean(frozenModel && source.customizationContext?.available && source.customizationContext?.editable === true)}
           variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : <>
           <p className="printine-store-detail__price">{startingPrice === null ? "Price pending" : `${activeVariants.length > 1 ? "From " : ""}$${(startingPrice / 100).toFixed(2)}`}</p>
           <div className="integration-callout">{preview ? "This is an admin preview. Open the published product to purchase it." : "Customization and checkout for Printine products will be connected in the next phase."}</div>
@@ -152,6 +132,6 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     {fullCustom ? <FullCustomProductState productId={product.id} options={product.options}
       variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))}
       initialVariantId={query.variant} initialDraftId={query.draft} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : grid}
-    {hasMeasurements ? <section className="printine-store-detail__more"><div><h2>Size &amp; package details</h2><p>Package measurements for each variant.</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>Variant</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{sizeRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
+    {hasMeasurements || hasModelMeasurements ? <section className="printine-store-detail__more"><div><h2>{hasModelMeasurements ? "Model size & package reference" : "Size & package details"}</h2><p>{hasModelMeasurements ? "Package measurements from this design's fixed model. Model configurations are shown for reference." : "Package measurements for each variant."}</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>{hasModelMeasurements ? "Model configuration" : "Variant"}</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{packageRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
   </main>;
 }

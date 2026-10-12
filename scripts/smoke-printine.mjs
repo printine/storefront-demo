@@ -26,6 +26,24 @@ const easyDesign = { ...design, id: 'design-easy-smoke', title: 'Personalized Sa
   { layer_id: 'photo', type: 'image', label: 'Your photo', permissions: { replace: true, move: false, resize: false, rotate: false, delete: false } },
   { layer_id: 'locked', type: 'text', label: 'Locked caption', max_length: 50, permissions: { edit: false, font: false, color: false, move: false, resize: false } },
 ] } };
+easyDesign.modelVersion = 3;
+easyDesign.model = { id: model.id, frozenVersion: 3, name: model.name, specifications: model.specs,
+  material: model.material, productionProcess: model.productionProcess, attributes: model.attributes,
+  productionDaysMin: 2, productionDaysMax: 4,
+  variants: model.variants.map(({ id, name, optionValues, packaging }) => ({ id, name, optionValues, packaging })) };
+easyDesign.customizationContext = { available: true, editable: true,
+  url: `/v1/design-products/${easyDesign.id}/customization-context?revision=2` };
+const easyAsset = id => `/v1/design-products/${easyDesign.id}/customization-assets/${id}.webp?revision=2`;
+const easyContext = { schemaVersion: 1, workId: easyDesign.id, revision: 2, mode: 'easy_customize', modelId: model.id, modelVersion: 3,
+  model: easyDesign.model, editable: true, customization: easyDesign.customization, approvedCustomization: easyDesign.customization, permissionIssues: [],
+  manifest: { id: model.id, version: 3, variants: model.variants.map(({ id }) => ({ id })),
+    placements: [{ id: 'front', widthMm: 200, heightMm: 300, maskAssetId: null }], assetFiles: { background: { fileName: 'background.webp' } },
+    views: [{ id: 'studio', name: 'Studio', sourceAssetId: 'background', sourceUrl: easyAsset('background'), layers: [
+      { id: 'bg', role: 'background', assetId: 'background', assetUrl: easyAsset('background'), frame: { x: 0, y: 0, width: 500, height: 500 } }] }] },
+  designReference: { schemaVersion: 1, modelId: model.id, modelVersion: 3, design_data: { front: { objects: [
+    { id: 'name', type: 'textbox', text: 'Approved 🌈 name', left: 1.23456789 },
+    { id: 'photo', type: 'image', src: easyAsset('photo') }, { id: 'locked', type: 'textbox', text: 'Keep this caption' }] } }, is_partially_customized: 1 },
+  assets: [{ id: 'photo', role: 'artwork', mime: 'image/webp', url: easyAsset('photo') }] };
 const image = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 const gateway = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -39,6 +57,12 @@ const gateway = createServer((req, res) => {
   if (url.pathname === '/v1/models/model-smoke' && available) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(model)); return; }
   if (url.pathname === '/v1/design-products/design-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(design)); return; }
   if (url.pathname === '/v1/design-products/design-easy-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(easyDesign)); return; }
+  if (url.pathname === '/v1/design-products/design-easy-smoke/customization-context' && url.searchParams.get('revision') === '2') {
+    res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(easyContext)); return;
+  }
+  if (url.pathname.startsWith('/v1/design-products/design-easy-smoke/customization-assets/') && url.searchParams.get('revision') === '2') {
+    res.setHeader('Content-Type', 'image/webp'); res.end(image); return;
+  }
   if (url.pathname.endsWith('/cover') || url.pathname.endsWith('/preview')) { res.setHeader('Content-Type', 'image/webp'); res.end(image); return; }
   res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Not found' } }));
 });
@@ -99,6 +123,25 @@ try {
   assert.ok(easyHtml.includes('Preview unavailable. Changes are not saved.'));
   assert.equal((easyHtml.match(/<textarea\b/g) ?? []).length, 1);
   assert.ok(!easyHtml.includes(key));
+  assert.ok(easyHtml.includes('Model specifications'));
+  assert.ok(!easyHtml.includes('Approved 🌈 name')); // The template is not a product-page prop.
+  const contextUrl = `/api/store/customization-context?productId=${easyImported.data.product.id}&variantId=${easyImported.data.product.variants[0].id}`;
+  const editor = await call(contextUrl, 'GET', undefined, false);
+  assert.equal(editor.status, 200, JSON.stringify(editor.data));
+  assert.equal(editor.data.modelVersion, 3);
+  assert.equal(editor.data.productInfo.price, 19);
+  assert.equal(editor.data.store.sourceVariantId, null);
+  assert.equal(editor.data.designReference.design_data.front.objects[0].left, 1.23456789);
+  assert.equal(editor.data.designReference.design_data.front.objects[0].text, 'Approved 🌈 name');
+  assert.equal(editor.data.capabilities.checkout, false);
+  const approvedPhoto = await fetch(base + editor.data.designReference.design_data.front.objects[1].src);
+  assert.equal(approvedPhoto.status, 200);
+  assert.deepEqual(Buffer.from(await approvedPhoto.arrayBuffer()), image);
+  easyDesign.customizationContext.editable = false;
+  const readonlyPage = await (await fetch(`${base}/products/printine/${easyImported.data.product.id}`)).text();
+  assert.ok(readonlyPage.includes('Personalization settings need review.'));
+  assert.equal((readonlyPage.match(/<textarea\b/g) ?? []).length, 0);
+  easyDesign.customizationContext.editable = true;
   easyDesign.revision++;
   assert.equal((await fetch(`${base}/products/printine/${easyImported.data.product.id}`)).status, 404);
   easyDesign.revision--;
@@ -209,7 +252,7 @@ try {
   assert.ok(detailHtml.includes('21.5 cm'));
   assert.ok(detailHtml.includes('3–6 days'));
   assert.ok(detailHtml.includes('Shop Small'));
-  assert.ok(detailHtml.includes('<title>Live Model SEO</title>'));
+  assert.ok(detailHtml.includes('<title>Live Model SEO | Printine Demo</title>'));
   assert.ok(detailHtml.includes('<meta name="description" content="Printed cap with custom options."'));
   assert.ok(detailHtml.includes(`/api/store/catalog-images/${firstImage}`));
   assert.ok(detailHtml.includes(`/api/store/catalog-images/${secondImage}`));
@@ -219,7 +262,8 @@ try {
   assert.deepEqual(reordered.data.product.imageIds, [secondImage, firstImage]);
   assert.equal((await call(`/api/admin/products/${id}`, 'PATCH', { imageIds: [secondImage, secondImage] })).status, 400);
   assert.equal((await call(`/api/admin/products/${id}`, 'PATCH', { imageIds: [secondImage] })).status, 200);
-  assert.equal((await fetch(`${base}/api/store/catalog-images/${firstImage}`)).status, 404);
+  // Removing a gallery association retains the file in the shared Files library.
+  assert.equal((await fetch(`${base}/api/store/catalog-images/${firstImage}`)).status, 200);
   assert.equal((await fetch(`${base}/api/store/printine-images/${id}`)).status, 200);
   assert.equal((await call(`/api/admin/products/${id}/replace-model`, 'POST', { modelId: replacement.id, confirmReset: false })).status, 400);
   const replaced = await call(`/api/admin/products/${id}/replace-model`, 'POST', { modelId: replacement.id, confirmReset: true });

@@ -1,5 +1,13 @@
 # POD editor handoff
 
+## Easy Customize data handoff
+
+See [Easy Customize product and editor data](easy-customize-handoff.md) for the
+approved-template read contract, shared BasePlate mapping, fixed model facts,
+shop resource proxy and the distinction between readable templates and valid
+editable fields. The POD team owns mounting the Easy editor; saving and buying
+Easy works are not enabled by this data-only handoff.
+
 ## Large design saves (2026-10-10)
 
 The storefront uses the official `@printine/designer@0.1.11` package. Its `DesignerSaveInput.previewBlob` supplies the already composed cover; the host uploads that image directly rather than creating a second hidden Fabric renderer. The renderer remains a fallback if a valid SDK preview is unavailable. No package patch is required. Other saved design angles continue through the existing per-view gallery flow.

@@ -3,12 +3,16 @@
 import { useId, useRef, useState } from "react";
 import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "@/lib/customization-images";
 import { validateEasyCustomization, type EasyCustomizationField, type EasyCustomizationValue, type EasyCustomizationValues } from "@/lib/easy-customization";
+import { easyCustomizationContextUrl, type SourceSpecification } from "@/lib/easy-product-details";
 
 type Variant = { id: string; title: string; priceCents: number };
 
 /** Product-detail controls, not the full Fabric editor and not a synthetic preview. */
-export function EasyCustomProductOptions({ fields, variants, initialVariantId }: {
+export function EasyCustomProductOptions({ fields, variants, initialVariantId, specifications = [], contextAvailable,
+  contextEditable, productId, workId, workRevision, modelId, modelVersion }: {
   fields: EasyCustomizationField[]; variants: Variant[]; initialVariantId?: string;
+  specifications?: SourceSpecification[]; contextAvailable?: boolean; contextEditable?: boolean;
+  productId?: string; workId?: string; workRevision?: number; modelId?: string; modelVersion?: number;
 }) {
   const [variantId, setVariantId] = useState(() => variants.find((item) => item.id === initialVariantId)?.id ?? variants[0]?.id ?? "");
   const [valuesByVariant, setValuesByVariant] = useState<Record<string, EasyCustomizationValues>>({});
@@ -18,6 +22,10 @@ export function EasyCustomProductOptions({ fields, variants, initialVariantId }:
   const prefix = useId();
   const selected = variants.find((item) => item.id === variantId);
   const values = valuesByVariant[variantId] ?? {};
+  // Existing isolated form callers retain their contract. Integrated product pages
+  // must explicitly establish both readable data and valid edit permissions.
+  const controlsAvailable = contextAvailable === undefined && contextEditable === undefined
+    ? true : contextAvailable === true && contextEditable === true;
   if (!selected) return <p role="status">No specification is currently available.</p>;
 
   function patch(id: string, changes: EasyCustomizationValue) {
@@ -53,18 +61,30 @@ export function EasyCustomProductOptions({ fields, variants, initialVariantId }:
     setValuesByVariant((previous) => ({ ...previous, [variantId]: {} })); setError("");
   }
 
-  return <section className="easy-custom-product" aria-label="Easy Customize">
+  return <section className="easy-custom-product" aria-label="Easy Customize"
+    data-product-id={productId} data-variant-id={selected.id} data-work-id={workId} data-work-revision={workRevision}
+    data-model-id={modelId} data-model-version={modelVersion} data-customization-mode="easy_customize"
+    data-customization-context-url={productId ? easyCustomizationContextUrl(productId, selected.id) : undefined}
+    data-customization-available={contextAvailable === undefined ? undefined : String(contextAvailable)}
+    data-customization-editable={contextEditable === undefined ? undefined : String(contextEditable)}>
     <p className="printine-store-detail__price">${(selected.priceCents / 100).toFixed(2)}</p>
-    <div className="printine-customize__option">
+    {variants.length > 1 || selected.title !== "Default" || !specifications.length ? <div className="printine-customize__option">
       <div className="printine-customize__label"><strong>Specification</strong></div>
       <div className="printine-customize__values">{variants.map((variant) => <button key={variant.id} type="button"
         aria-pressed={variant.id === variantId} className={variant.id === variantId ? "is-selected" : ""}
         disabled={Boolean(pendingId)} onClick={() => { setVariantId(variant.id); setError(""); }}>{variant.title}</button>)}</div>
-    </div>
+    </div> : null}
+    {specifications.length ? <div className="printine-customize__option" aria-label="Model specifications">
+      <div className="printine-customize__label"><strong>Model specifications</strong><span>Reference</span></div>
+      <dl className="printine-store-detail__attributes">{specifications.map((spec, index) => <div key={`${spec.name}:${index}`}>
+        <dt>{spec.name}</dt><dd>{spec.values.join(" / ") || "Not supplied"}</dd>
+      </div>)}</dl>
+    </div> : null}
     <header className="easy-custom-product__heading"><h2>Personalize this design</h2><span>Easy Customize</span></header>
     <div className="easy-custom-product__panel">
       <span className="easy-custom-product__free">Free Personalization</span>
-      {!fields.length ? <p role="status">No personalization options.</p> : fields.map((field, index) => {
+      {!controlsAvailable ? <p role="status">{contextAvailable ? "Personalization settings need review." : "Personalization data is unavailable for this design. The approved template needs to be supplied before customization can start."}</p>
+        : !fields.length ? <p role="status">No personalization options.</p> : fields.map((field, index) => {
         const value = values[field.id] ?? {};
         const inputId = `${prefix}-field-${index}`;
         return <div className="easy-custom-product__field" key={field.id}>
@@ -97,9 +117,9 @@ export function EasyCustomProductOptions({ fields, variants, initialVariantId }:
           </div>}
         </div>;
       })}
-      {Object.keys(values).length ? <button className="easy-custom-product__reset" type="button" onClick={reset} disabled={Boolean(pendingId)}>Reset this specification</button> : null}
+      {controlsAvailable && Object.keys(values).length ? <button className="easy-custom-product__reset" type="button" onClick={reset} disabled={Boolean(pendingId)}>Reset this specification</button> : null}
     </div>
-    {error || validateEasyCustomization(fields, values) ? <p className="err" role="alert">{error || validateEasyCustomization(fields, values)}</p> : null}
+    {controlsAvailable && (error || validateEasyCustomization(fields, values)) ? <p className="err" role="alert">{error || validateEasyCustomization(fields, values)}</p> : null}
     <p className="easy-custom-product__notice" role="status">Preview unavailable. Changes are not saved.</p>
   </section>;
 }
