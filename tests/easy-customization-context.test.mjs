@@ -73,7 +73,8 @@ test("approved Easy template preserves real Fabric values and separates store SK
   assert.equal(result.basePlate.renders.length, 1);
   assert.equal(result.customization.fields[0].placementId, "front");
   assert.equal(result.capabilities.draftSave, false);
-  assert.equal(result.capabilities.checkout, false);
+  assert.equal(result.capabilities.checkout, true);
+  assert.deepEqual(result.printAreas, [{ id: "front", name: "front", widthMm: 100, heightMm: 200, maskAssetId: "mask" }]);
   assert.equal("initialDesignData" in result, false); // Do not serialize a second copy of the template.
   assert.ok(!JSON.stringify(result).includes("/api/editor/"));
   assert.equal("salePrice" in result.model.variants[0], false);

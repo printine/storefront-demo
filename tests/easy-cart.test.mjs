@@ -105,12 +105,12 @@ test("synced original differences remain valid, but changed values must match al
   assert.throws(()=>check(data),/Synchronized/); data.empty.objects[0].text="Alice"; check(data);
 });
 
-test("Easy cart supports account merge and quantity, but cannot pass existing checkout parser", async t => {
+test("Easy cart supports checkout parsing, account merge and quantity", async t => {
   const { api, owner, body, png, load, db }=fixture(t);
   const snapshot=await api.saveEasyCartSnapshot(owner,[owner],body(),"https://shop.invalid"); await api.saveEasyCartPreview(snapshot.id,[owner],png,"image/png");
   const line={productId:"product",variantId:"variant",quantity:1,personalizationMode:"easy_customize",designSessionId:snapshot.id,designReference:"1"};
   const {parseCart}=load(resolve("lib/server/shipping.ts"));
-  assert.equal(parseCart([line],db),null); assert.equal(parseCart([line],db,true)[0].designSessionId,snapshot.id);
+  assert.equal(parseCart([line],db,false),null); assert.equal(parseCart([line],db)[0].designSessionId,snapshot.id);
   assert.equal(parseCart([{...line,designReference:"2"}],db,true),null);
   const {mutateCustomerCart}=load(resolve("lib/server/customer-cart.ts"));
   const mutation=()=>`cm_${crypto.randomUUID()}`;

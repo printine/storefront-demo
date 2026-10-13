@@ -75,10 +75,13 @@ export default function CheckoutPage() {
 
   const lines = cartLines(cart, products);
   const unavailable = !productsLoading && lines.some(({ item, product, variant }) => !product || !variant ||
-    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)));
+    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)) ||
+    (product.sourceKind === "design_product" && (product.customizationMode === "easy_customize"
+      ? item.personalizationMode !== "easy_customize" || !item.designSessionId || !item.designReference || !item.previewUrl
+      : product.customizationMode !== "ready_to_buy" || item.personalizationMode !== undefined)));
   const subtotalCents = cartSubtotalCents(cart, products);
   const shippingCart = cart.map((item) => ({ productId: item.productId, variantId: item.variantId, quantity: item.quantity,
-    ...(item.personalizationMode === "full_custom" ? { personalizationMode: "full_custom" as const,
+    ...(item.personalizationMode === "full_custom" || item.personalizationMode === "easy_customize" ? { personalizationMode: item.personalizationMode,
       designSessionId: item.designSessionId, designReference: item.designReference } : {}) }));
   const shippingCartKey = JSON.stringify(shippingCart);
   const requestKey = JSON.stringify([shippingCartKey, addr.country, addr.state, addr.postal, quoteRefresh]);
@@ -239,21 +242,22 @@ export default function CheckoutPage() {
               <b>{option.priceCents === 0 ? "Free" : money(option.priceCents / 100)}</b>
             </label>)}</div><p className="checkout-delivery__footnote">Transit time begins after the product is made. Production time is not included.</p></> : null}
           </section>
-          <div className="checkout-demo-note"><strong>Demo checkout</strong><p>No payment details are needed. Placing this order saves a test order in the shop admin; no charge or fulfillment request is made.</p></div>
+          <div className="checkout-demo-note"><strong>Demo checkout</strong><p>No payment details are needed. Placing this order saves a test order in the shop admin and submits customized products to Printine Sandbox. No payment is collected.</p></div>
         </div>
         <aside className="summary">
           <h2>Your order</h2>
           {productsLoading ? <p className="muted">Loading products…</p> : null}
           {lines.map((line) => {
-            const imageUrl = line.item.personalizationMode === "full_custom" ? line.item.previewUrl : line.product?.imageUrl;
+            const imageUrl = line.item.personalizationMode ? line.item.previewUrl : line.product?.imageUrl;
             return <div className="checkout-summary-line" key={line.item.id}>
               <div className="checkout-summary-line__image" aria-hidden="true">
                 {imageUrl ? <img src={imageUrl} alt="" /> : <span>{line.product?.title.charAt(0) ?? "?"}</span>}
               </div>
               <div className="checkout-summary-line__details">
                 <strong>{line.product?.title ?? "Product unavailable"}</strong>
-                <span>{line.variant?.title ?? "Remove from bag"} · Qty {line.item.quantity}</span>
+                <span>{line.item.specificationTitle || line.variant?.title || "Remove from bag"} · Qty {line.item.quantity}</span>
                 {line.item.personalizationMode === "full_custom" ? <small>Full Custom · Your design</small> : null}
+                {line.item.personalizationMode === "easy_customize" ? <small>Easy Customize · Your design</small> : null}
               </div>
               <b>{line.variant ? money(line.variant.priceCents * line.item.quantity / 100) : "—"}</b>
             </div>;

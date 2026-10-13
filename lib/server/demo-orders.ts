@@ -1,6 +1,8 @@
 import { databaseTransaction } from "./database-transaction";
 import { createHash, randomUUID } from "node:crypto";
-import { freezeOrderArtworks } from "./order-artworks";
+import { freezeOrderArtworks, type PreparedArtwork } from "./order-artworks";
+import { validEasyCartSnapshot, readEasyCartPreview } from "./easy-cart-snapshots";
+import type { PreparedEasyOrderDesign } from "./easy-order-designs";
 import { frozenOrderItemsMetadata } from "./frozen-order-documents";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
@@ -32,6 +34,7 @@ type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   productId: string; variantId: string; sku: string; currency: "USD"; sourceVariantId: string;
   draftId: string; revision: number; modelId: string; modelVersion: number; appId: string; environment: string;
   designReference: Record<string, unknown>;
+  workId?: string; workRevision?: number;
 } };
 type OrderItemMetadata = StoreOrder["items"][number] & { designSnapshot?: Omit<NonNullable<PrivateOrderItem["designSnapshot"]>, "designReference"> };
 // Reading an order for display never hydrates the private frozen design document.
@@ -161,7 +164,8 @@ export function claimDemoOrderForCustomer(orderNo: string, token: string, custom
   return result.changes ? getDemoOrderForCustomer(orderNo, customerId) : null;
 }
 
-export function createDemoOrder(input: Input, customerId: string | null = null, draftOwners: CustomizationOwner[] = []): { order: DemoOrder; accessToken: string } {
+export function createDemoOrder(input: Input, customerId: string | null = null, draftOwners: CustomizationOwner[] = [],
+  easyDesigns: ReadonlyMap<string, PreparedEasyOrderDesign> = new Map()): { order: DemoOrder; accessToken: string } {
   const db = getDb();
   if (typeof input.idempotencyKey !== "string" || !/^idem_[a-f0-9-]{36}$/.test(input.idempotencyKey) ||
       typeof input.accessToken !== "string" || !/^gst_[a-f0-9-]{36}$/.test(input.accessToken))
@@ -214,6 +218,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     }
     const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
     const artworkOwners = new Map<number, CustomizationOwner>();
+    const approvedArtworks = new Map<number, Map<string, PreparedArtwork>>();
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model" | "design_product"; customization_mode: string;
         variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
@@ -221,6 +226,25 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100 };
       if (row.source_kind === "manual") return { ...base, previewLabel: "Manual product" };
       if (row.source_kind === "design_product" && row.customization_mode === "ready_to_buy") return { ...base, previewLabel: "Ready to buy" };
+      if (row.source_kind === "design_product" && row.customization_mode === "easy_customize") {
+        const saved = easyDesigns.get(line.designSessionId!);
+        const current = db.prepare("SELECT design_digest,owner_kind,owner_id FROM easy_customization_snapshots WHERE id=?").get(line.designSessionId!) as {
+          design_digest: string; owner_kind: string; owner_id: string;
+        } | undefined;
+        const preview = readEasyCartPreview(line.designSessionId!, draftOwners, db);
+        if (!saved || line.personalizationMode !== "easy_customize" || line.designReference !== "1" || !current ||
+          current.design_digest !== saved.digest || current.owner_kind !== saved.owner.kind || current.owner_id !== saved.owner.id ||
+          !validEasyCartSnapshot(saved.id, line.productId, line.variantId, draftOwners, db) ||
+          (row.source_variant_id !== null && row.source_variant_id !== saved.sourceVariantId) || !preview)
+          throw new Error("Your Easy Customize design changed or is unavailable. Reopen the product and add it again.");
+        orderPreviews.push({ index, mimeType: preview.mime_type, bytes: preview.bytes });
+        artworkOwners.set(index, saved.owner); approvedArtworks.set(index, saved.artworks);
+        return { ...base, variant: saved.specificationTitle || base.variant, previewLabel: "Easy Customize", personalizationMode: "easy_customize",
+          designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
+            sourceVariantId: saved.sourceVariantId, draftId: saved.id, revision: 1,
+            modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
+            workId: saved.workId, workRevision: saved.workRevision, designReference: saved.reference } };
+      }
       if (row.source_kind !== "model") throw new Error("A product in your bag is no longer available.");
       const saved = draft.get(line.designSessionId!, line.productId, line.variantId) as {
         owner_kind: "customer" | "guest"; owner_id: string; revision: number;
@@ -254,7 +278,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
-    for (const [index, owner] of artworkOwners) freezeOrderArtworks(db, id, index, items[index].designSnapshot!.designReference, owner);
+    for (const [index, owner] of artworkOwners) freezeOrderArtworks(db, id, index, items[index].designSnapshot!.designReference, owner, approvedArtworks.get(index));
     allocateFulfillmentOrders(db, id);
     for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine"))
       stageFulfillment(id, group.id);

@@ -72,7 +72,7 @@ export default function OrderListPeek({ order, kind, position, orderCount, onClo
       <div className="orders-page__peek-heading"><div><h3>Order items</h3><p>{count} {count === 1 ? "item" : "items"} in this order</p></div><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span></div>
       <div className="orders-page__peek-items">{order.items.map((item, index) => <div className="orders-page__peek-item" key={`${index}-${item.title}`}>
         <div className="orders-page__peek-image">{item.previewUrl ? <img src={`/api/admin/orders/${encodeURIComponent(order.id)}/items/${index}/preview`} alt="" /> : <span aria-hidden="true">✳</span>}</div>
-        <div className="orders-page__peek-item-info"><strong>{item.title}</strong><span>{item.variant}{item.personalizationMode === "full_custom" ? " · Full Custom" : ""}</span><small>${item.unitPrice.toFixed(2)} each</small></div>
+        <div className="orders-page__peek-item-info"><strong>{item.title}</strong><span>{item.variant}{item.personalizationMode ? ` · ${item.personalizationMode === "easy_customize" ? "Easy Customize" : "Full Custom"}` : ""}</span><small>${item.unitPrice.toFixed(2)} each</small></div>
         <span className="orders-page__peek-quantity">× {item.quantity}</span>
       </div>)}</div>
       <Link className="orders-page__peek-link" href={`/admin/orders/${encodeURIComponent(order.id)}`}>View order<ArrowUpRight size={15} aria-hidden="true" /></Link>

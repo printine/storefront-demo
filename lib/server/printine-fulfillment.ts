@@ -110,7 +110,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
     if (!fulfillmentOrder?.external_order_id) throw new PrintineApiError("Printine fulfillment order not found.", 404);
     const allocations = db.prepare("SELECT item_index,quantity FROM demo_fulfillment_order_lines WHERE fulfillment_order_id=? ORDER BY item_index").all(fulfillmentOrderId) as { item_index: number; quantity: number }[];
     if (allocations.length > 10)
-        throw new PrintineApiError("Printine accepts at most 10 Full Custom lines per Sandbox order.", 422);
+        throw new PrintineApiError("Printine accepts at most 10 customized lines per Sandbox order.", 422);
     const metadata = frozenOrderItemsMetadata(orderId);
     const designDigests = new Map<string, string>();
     const items: (Row & { external_item_id: string })[] = allocations.map(({ item_index: index, quantity }) => {
@@ -130,7 +130,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
             throw new PrintineApiError("This POD line has no Printine variant mapping.", 422);
         if (!Number.isSafeInteger(design.modelVersion) || design.modelVersion < 1 ||
             !Number.isSafeInteger(design.revision) || design.revision < 1)
-            throw new PrintineApiError("This Full Custom design snapshot is not ready for Printine. Reopen the editor and save it again.", 422);
+            throw new PrintineApiError("This customized design snapshot is not ready for Printine. Reopen the product and save it again.", 422);
         const document = frozenOrderDesignInfo(orderId, index);
         designDigests.set(String(index), document.designSha256);
         const preview = db.prepare("SELECT mime_type,bytes FROM demo_order_item_previews WHERE order_id=? AND item_index=?").get(orderId, index) as {
@@ -140,7 +140,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         if (!preview)
             throw new PrintineApiError("This order has no frozen design preview.", 422);
         if (preview.bytes.byteLength > 550000 || !["image/png", "image/jpeg", "image/webp"].includes(preview.mime_type))
-            throw new PrintineApiError("This Full Custom preview exceeds Printine's Sandbox image limit. Save a smaller preview before checkout.", 422);
+            throw new PrintineApiError("This customized preview exceeds Printine's Sandbox image limit. Save a smaller preview before checkout.", 422);
         return { external_item_id: String(index), model_id: design.modelId, model_version: design.modelVersion, variant_id: design.sourceVariantId, sku: design.sku, title: item.title, quantity, design_revision: design.revision,
             ...(document.inlineDesign ? { design_snapshot: document.inlineDesign } : { _design_snapshot_pending: { design_sha256: document.designSha256 } }),
             preview: { mime_type: preview.mime_type, base64: Buffer.from(preview.bytes).toString("base64") } };
@@ -163,12 +163,12 @@ export function stageFulfillment(orderId: string, fulfillmentOrderId: string) {
     if (!group) throw new PrintineApiError("Printine fulfillment order not found.", 404);
     const { app_id: appId, environment, external_order_id: externalId } = group;
     if (!appId || environment !== "development")
-        throw new PrintineApiError("Full Custom checkout requires a Sandbox Printine App.", 422);
+        throw new PrintineApiError("Customized checkout requires a Sandbox Printine App.", 422);
     let row = db.prepare("SELECT * FROM printine_order_requests WHERE fulfillment_order_id=?").get(fulfillmentOrderId) as RequestRow | undefined;
     if (!row) {
         const payload = JSON.stringify(payloadForOrder(orderId, fulfillmentOrderId, appId, environment));
         if (payload.length > 3000000)
-            throw new PrintineApiError("This Full Custom order exceeds Printine's Sandbox request limit.", 422);
+            throw new PrintineApiError("This customized order exceeds Printine's Sandbox request limit.", 422);
         db.prepare("INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
             .run(randomUUID(), orderId, fulfillmentOrderId, externalId, appId, environment, "fulfill_" + randomUUID(), payload, now(), now());
         row = db.prepare("SELECT * FROM printine_order_requests WHERE fulfillment_order_id=?").get(fulfillmentOrderId) as RequestRow;

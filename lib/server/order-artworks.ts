@@ -6,6 +6,7 @@ import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
 type Row = Record<string, unknown>;
 type Original = { sha256: string; source_ids: string[]; file_name: string; mime_type: string; byte_length: number; bytes: Uint8Array };
+export type PreparedArtwork = { id: string; file_name: string; mime_type: string; bytes: Uint8Array };
 const record = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 export function canonicalArtwork(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonicalArtwork).join(",") + "]";
@@ -46,7 +47,8 @@ function imageIds(value: unknown, ids = new Set<string>()): Set<string> {
   if (value.backgroundImage) imageIds(value.backgroundImage, ids);
   return ids;
 }
-export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: number, snapshot: Row, owner: CustomizationOwner) {
+export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: number, snapshot: Row, owner: CustomizationOwner,
+  approvedArtworks: ReadonlyMap<string, PreparedArtwork> = new Map()) {
   const existing = db.prepare("SELECT manifest_json FROM demo_order_item_artwork_manifests WHERE order_id=? AND item_index=?").get(orderId, index) as { manifest_json: string } | undefined;
   if (existing) return JSON.parse(existing.manifest_json) as Row;
   const data = record(snapshot.design_data) ? snapshot.design_data : {};
@@ -55,7 +57,7 @@ export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: nu
   for (const [faceId, layout] of Object.entries(data)) {
     const hashes: string[] = [];
     for (const sourceId of imageIds(layout)) {
-      const source = find.get(sourceId, owner.kind, owner.id) as { id: string; file_name: string; mime_type: string; bytes: Uint8Array } | undefined;
+      const source = approvedArtworks.get(sourceId) ?? find.get(sourceId, owner.kind, owner.id) as PreparedArtwork | undefined;
       if (!source) throw new Error("An original artwork is missing or not owned by this design's customer. Restore it before checkout.");
       if (!source.bytes.length || source.bytes.length > MAX_CUSTOMIZATION_IMAGE_BYTES) throw new Error("An original artwork exceeds the 10 MB file limit.");
       const sha256 = createHash("sha256").update(source.bytes).digest("hex");

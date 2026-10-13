@@ -20,7 +20,6 @@ export default function CartPage() {
     (product.sourceKind === "design_product" && (product.customizationMode === "easy_customize"
       ? item.personalizationMode !== "easy_customize" || !item.designSessionId || !item.designReference || !item.previewUrl
       : product.customizationMode !== "ready_to_buy" || item.personalizationMode !== undefined)));
-  const easyCheckoutPending = cart.some(item => item.personalizationMode === "easy_customize");
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
   async function change(action: () => Promise<void>) {
@@ -86,8 +85,7 @@ export default function CartPage() {
           <div className="cart-summary__row"><span>Shipping</span><span>Calculated at checkout</span></div>
           <div className="cart-summary__total" aria-live="polite"><span>Subtotal</span><strong>{money(subtotalCents / 100)}</strong></div>
           <p className="cart-summary__note">Shipping and the final total are shown at checkout.</p>
-          {cart.length && !pending && !cartSyncError && !loading && !error && !unavailable && !easyCheckoutPending ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
-          {easyCheckoutPending ? <p className="cart-summary__note">Easy Customize checkout is not yet available.</p> : null}
+          {cart.length && !pending && !cartSyncError && !loading && !error && !unavailable ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
           {unavailable ? <p className="err">Remove unavailable items to continue.</p> : null}
           <p className="cart-summary__foot">Demo checkout · No payment will be collected</p>
         </aside>

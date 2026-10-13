@@ -12,6 +12,6 @@ export async function POST(request: NextRequest) {
   const cart = parseCart(body?.cart);
   const destination = parseDestination(body?.destination);
   if (!cart || !destination) return error("Enter a valid cart and delivery country.");
-  if (!validCartDesigns(cart, customizationOwners(request))) return error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.", 409);
+  if (!validCartDesigns(cart, customizationOwners(request))) return error("Your saved design changed or is unavailable. Reopen the product and add it again.", 409);
   return json(createShippingQuotes(cart, destination));
 }

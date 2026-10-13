@@ -134,6 +134,8 @@ export async function easyCustomizationContext(productId: string, variantId: str
   return {
     schemaVersion: 1, mode: "easy_customize", workId: product.sourceId!, revision: product.sourceVersion!,
     modelId: product.sourceModelId!, modelVersion: Number(remote.modelVersion), basePlate,
+    printAreas: (manifest.placements as Row[]).map(area => ({ id: area.id, name: area.name || area.code || area.id,
+      widthMm: area.widthMm, heightMm: area.heightMm, maskAssetId: area.maskAssetId ?? null })),
     previewViews: customizationPreviewViews(context, basePlate), productInfo: customizationProductInfo(context),
     store: { productId: product.id, variantId: variant.id, sku: variant.sku, priceCents: variant.priceCents,
       currency: product.currency, sourceVariantId: variant.sourceVariantId },
@@ -141,6 +143,7 @@ export async function easyCustomizationContext(productId: string, variantId: str
     designReference: design as Row & EasyPreviewContext["designReference"], customization: permissions,
     assets: rows(remote.assets).map(asset => ({ id: asset.id, url: asset.url, mime: asset.mime, role: asset.role })),
     approvedCustomization: remote.approvedCustomization, permissionIssues: remote.permissionIssues,
-    capabilities: { approvedTemplateRead: true, editable: remote.editable === true, draftSave: false, checkout: false },
+    capabilities: { approvedTemplateRead: true, editable: remote.editable === true, draftSave: false,
+      checkout: Boolean(selectedModelVariant && product.sourceEnvironment === "development") },
   };
 }

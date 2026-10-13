@@ -11,9 +11,9 @@ export type ShippingZone = { id: string; name: string; active: boolean; countrie
 export type ShippingConfig = { version: number; zones: ShippingZone[] };
 export type ShippingCartLine = {
   productId: string; variantId: string; quantity: number;
-  personalizationMode?: "full_custom"; designSessionId?: string; designReference?: string;
+  personalizationMode?: "full_custom" | "easy_customize"; designSessionId?: string; designReference?: string;
 };
-export type StoreCartLine = Omit<ShippingCartLine, "personalizationMode"> & { personalizationMode?: "full_custom" | "easy_customize" };
+export type StoreCartLine = ShippingCartLine;
 export type ShippingDestination = { countryCode: string; state: string; postal: string };
 export type ShippingQuoteOption = { quoteId: string; id: string; name: string; priceCents: number; currency: "USD"; minDays: number; maxDays: number };
 
@@ -116,9 +116,7 @@ export function availableCountries(db = getDb()) {
   return COUNTRIES.filter((country) => active.has(country.code));
 }
 
-export function parseCart(value: unknown, db?: ReturnType<typeof getDb>, allowEasy?: false): ShippingCartLine[] | null;
-export function parseCart(value: unknown, db: ReturnType<typeof getDb>, allowEasy: true): StoreCartLine[] | null;
-export function parseCart(value: unknown, db = getDb(), allowEasy = false): StoreCartLine[] | null {
+export function parseCart(value: unknown, db = getDb(), allowEasy = true): StoreCartLine[] | null {
   if (!Array.isArray(value) || value.length < 1 || value.length > 50) return null;
   const lines: StoreCartLine[] = [];
   const seen = new Set<string>();

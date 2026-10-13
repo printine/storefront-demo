@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { designRequestBody } from "@/lib/design-payload";
 import { addToCart } from "@/lib/store";
 import { animateAddToBag } from "@/lib/cart-animation";
+import { easyOrderPreview } from "@/lib/easy-order-preview";
 import type { EasyCustomState } from "./EasyCustomProductState";
 
 type Saved = { id: string; revision: number; previewUrl: string; previewReady: boolean; specificationTitle?: string };
@@ -42,6 +43,7 @@ export function EasyAddToCart({ state, disabled = false }: { state: EasyCustomSt
           blob = await original.blob();
         }
         if (!blob) throw new Error("The current preview is unavailable.");
+        blob = await easyOrderPreview(blob);
         const response = await fetch(snapshot.previewUrl, { method: "POST", credentials: "same-origin",
           headers: { "Content-Type": blob.type || "image/png", "x-printine-request": "1" }, body: blob });
         const result = await response.json();

@@ -17,6 +17,26 @@ const preview = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 const gatewayCalls = [];
 let rejectFirstOrder = true;
 let gatewayAppId = "app_auto";
+let lastOrderBody;
+const templateAsset = "/v1/design-products/work_easy/customization-assets/image.png?revision=4";
+const easyDesign = { front: { workspaceMetadata: { width: 1600, height: 1600 }, objects: [
+  { id: "image", type: "image", src: templateAsset, originSrc: templateAsset, source: { kind: "approved_design_asset", assetId: "image.png" } },
+  { id: "text", type: "text", text: "Hello", customConfig: { maxCount: 50 } },
+] } };
+const easyContext = { schemaVersion: 1, mode: "easy_customize", workId: "work_easy", revision: 4, modelId: "model_easy", modelVersion: 3,
+  model: { id: "model_easy", frozenVersion: 3, variants: [{ id: "source_easy_one", name: "ONESIZE", optionValues: { Size: "ONESIZE" } }] },
+  manifest: { id: "model_easy", version: 3, variants: [{ id: "source_easy_one" }],
+    placements: [{ id: "front", name: "Front", widthMm: 200, heightMm: 200, maskAssetId: "mask", maskUrl: templateAsset }],
+    views: [{ id: "studio", name: "Studio", sourceAssetId: "background", sourceUrl: templateAsset,
+      layers: [{ role: "background", assetId: "background", assetUrl: templateAsset, frame: { x: 0, y: 0, width: 1600, height: 1600 } }] }] },
+  designReference: { modelId: "model_easy", modelVersion: 3, design_data: easyDesign }, customization: { fields: [] }, editable: true,
+  assets: [{ id: "image.png", url: templateAsset, mime: "image/png", role: "image" },
+    { id: "mask", url: templateAsset, mime: "image/png", role: "model" }, { id: "background", url: templateAsset, mime: "image/png", role: "model" }] };
+const remoteReceipt = () => ({ id: gatewayCalls.length > 2 ? "pfc_auto_2" : "pfc_auto_1", app_id: "app_auto", environment: "development", external_order_id: lastOrderBody.external_order_id,
+  status: "created", order_version: 1, production_ready: false,
+  items: lastOrderBody.items.map(item => ({ id: `item_${item.external_item_id}`, external_item_id: item.external_item_id,
+    model_id: item.model_id, model_version: item.model_version, source_variant_id: item.variant_id })) });
+const artifactCalls = [];
 const gateway = createServer(async (request, response) => {
   response.setHeader("content-type", "application/json");
   if (request.headers.authorization !== `Bearer ${key}`) {
@@ -33,7 +53,15 @@ const gateway = createServer(async (request, response) => {
       rejectFirstOrder = false;
       response.writeHead(503); response.end(JSON.stringify({ error: { message: "Temporary Sandbox outage" } })); return;
     }
-    response.end(JSON.stringify({ data: { id: "pfc_auto_1", app_id: "app_auto", environment: "development", external_order_id: JSON.parse(raw).external_order_id, status: "created", order_version: 1, production_ready: false } })); return;
+    lastOrderBody = JSON.parse(raw);
+    response.end(JSON.stringify({ data: remoteReceipt() })); return;
+  }
+  if (/^\/v1\/orders\/pfc_auto_[12]$/.test(request.url)) { response.end(JSON.stringify({ data: remoteReceipt() })); return; }
+  if (request.url === "/v1/design-products/work_easy/customization-context?revision=4") { response.end(JSON.stringify(easyContext)); return; }
+  if (request.url === templateAsset) { response.setHeader("content-type", "image/png"); response.end(preview); return; }
+  if (/^\/v1\/orders\/pfc_auto_[12]\/items\//.test(request.url) && ["POST", "PUT"].includes(request.method)) {
+    const chunks=[]; for await(const chunk of request) chunks.push(chunk);
+    artifactCalls.push({ path: request.url, bytes: Buffer.concat(chunks) }); response.end(JSON.stringify({data:{}})); return;
   }
   response.writeHead(404); response.end(JSON.stringify({ error: { message: "Not found" } }));
 });
@@ -56,7 +84,8 @@ try {
   db.prepare("INSERT INTO store_products(id,source_kind,customization_mode,title,slug,status,created_at,updated_at) VALUES('prd_manual','manual','standard','Manual sample','manual-sample','published',?,?)").run(now, now);
   db.prepare("INSERT INTO store_product_variants(id,product_id,title,sku,price_cents) VALUES('var_manual','prd_manual','Default','MANUAL-1',1000)").run();
   db.prepare("INSERT INTO customization_drafts(id,owner_kind,owner_id,product_id,variant_id,model_id,model_version,app_id,environment,placement_ids_json,design_reference_json,revision,created_at,updated_at) VALUES(?,'guest',?,'prd_auto','var_auto','model_auto',1,'app_auto','development','[]',?,2,?,?)")
-    .run(draftId, createHash("sha256").update(guestToken).digest("hex"), JSON.stringify({ placements: [] }), now, now);
+    .run(draftId, createHash("sha256").update(guestToken).digest("hex"), JSON.stringify({ print_areas: [{id:"front",name:"Front",widthMm:200,heightMm:200}],
+      design_data: {front:{workspaceMetadata:{width:1600,height:1600},objects:[{type:"text",text:"Full Custom"}]}} }), now, now);
   db.prepare("INSERT INTO customization_previews(draft_id,revision,owner_kind,owner_id,product_id,variant_id,mime_type,bytes,created_at) VALUES(?,2,'guest',?,'prd_auto','var_auto','image/png',?,?)")
     .run(draftId, createHash("sha256").update(guestToken).digest("hex"), preview, now);
   db.close();
@@ -149,8 +178,40 @@ try {
   assert.equal(oversized.status, 422);
   assert.equal(snapshot.prepare("SELECT COUNT(*) AS count FROM demo_orders").get().count, 1);
   assert.equal(gatewayCalls.length, 2);
+  snapshot.prepare(`INSERT INTO store_products(id,source_kind,customization_mode,source_id,source_version,source_model_id,source_app_id,source_environment,title,slug,status,created_at,updated_at)
+    VALUES('prd_easy','design_product','easy_customize','work_easy',4,'model_easy','app_auto','development','Easy sample','easy-sample','published',?,?)`).run(now,now);
+  snapshot.exec("INSERT INTO store_product_variants(id,product_id,title,sku,price_cents) VALUES('var_easy','prd_easy','Default','EASY-1',5000)");
+  const loadedContext=await fetch(base+'/api/store/customization-context?productId=prd_easy&variantId=var_easy&modelVariantId=source_easy_one');
+  assert.equal(loadedContext.status,200,await loadedContext.clone().text()); const loaded=await loadedContext.json();
+  const changedDesign=structuredClone(loaded.designReference.design_data); changedDesign.front.objects[1].text="Buyer 半定制 😀";
+  const easySaved=await call('/api/store/easy-customizations',{productId:'prd_easy',variantId:'var_easy',workId:'work_easy',workRevision:4,
+    modelId:'model_easy',modelVersion:3,modelVariantId:'source_easy_one',viewId:'studio',designData:changedDesign},guestCookie);
+  assert.equal(easySaved.status,201,JSON.stringify(easySaved.data));
+  const imageUpload=await fetch(base+easySaved.data.previewUrl,{method:'POST',headers:{'content-type':'image/png','x-printine-request':'1',cookie:guestCookie},body:preview});
+  assert.equal(imageUpload.status,201,await imageUpload.text());
+  const easyCart=[{productId:'prd_easy',variantId:'var_easy',quantity:4,personalizationMode:'easy_customize',designSessionId:easySaved.data.id,designReference:'1'}];
+  const easyQuote=await call('/api/store/shipping/quotes',{cart:easyCart,destination:{countryCode:'US',state:'NY',postal:'10001'}},guestCookie);
+  assert.equal(easyQuote.status,200,JSON.stringify(easyQuote.data));
+  const easyCheckout={...checkout,cart:easyCart,quoteId:easyQuote.data.options[0].quoteId,idempotencyKey:`idem_${randomUUID()}`,accessToken:`gst_${randomUUID()}`};
+  const easyOrder=await call('/api/store/orders',easyCheckout,guestCookie);
+  assert.equal(easyOrder.status,201,JSON.stringify(easyOrder.data));
+  assert.equal(easyOrder.data.order.items[0].personalizationMode,'easy_customize');
+  assert.equal(easyOrder.data.order.items[0].variant,'Size: ONESIZE');
+  assert.equal(easyOrder.data.order.subtotal,200);
+  assert.equal(lastOrderBody.items[0].variant_id,'source_easy_one');
+  assert.equal(lastOrderBody.items[0].design_snapshot.design_data.front.objects[1].text,'Buyer 半定制 😀');
+  const frozen=snapshot.prepare('SELECT artwork_archived_at,state FROM printine_order_requests WHERE order_id=?').get(easyOrder.data.order.id);
+  assert.equal(frozen.state,'accepted'); assert.ok(frozen.artwork_archived_at);
+  assert.ok(artifactCalls.some(call=>call.path.includes('/artworks/')&&call.bytes.equals(preview)));
+  const adminDetail=await fetch(`${base}/admin/orders/${easyOrder.data.order.id}`,{headers:{cookie:`printine_admin_session=${adminToken}`}});
+  assert.equal(adminDetail.status,200); assert.match(await adminDetail.text(),/Easy Customize/);
+  snapshot.prepare("UPDATE store_products SET status='draft' WHERE id='prd_easy'").run();
+  const beforeReplay=gatewayCalls.length;
+  const replayEasy=await call('/api/store/orders',easyCheckout,guestCookie);
+  assert.equal(replayEasy.status,201,JSON.stringify(replayEasy.data)); assert.equal(replayEasy.data.order.id,easyOrder.data.order.id);
+  assert.equal(gatewayCalls.length,beforeReplay,'replay must not resubmit an accepted order');
   snapshot.close();
-  console.log("Automatic Sandbox order smoke passed: mixed cart split, independent manual fulfillment, partial parent status, remote retry, address freeze and oversized preview rollback.");
+  console.log("Automatic Sandbox order smoke passed: Full Custom/manual routing, retries, rollback, Easy checkout/admin display, exact artwork upload and retired-work replay.");
 } catch (error) {
   console.error(error);
   console.error(serverLog.slice(-2000));

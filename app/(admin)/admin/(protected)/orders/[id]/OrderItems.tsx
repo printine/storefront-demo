@@ -31,7 +31,7 @@ export default function OrderItems({ orderId, items }: Props) {
       </button> : <div className="order-thumbnail order-thumbnail--placeholder" aria-label="No product image">✳</div>}
       <div className="order-item__info">
         <strong>{item.title}</strong>
-        <div className="order-item__meta"><span className="order-item__variant">{item.variant}</span>{item.personalizationMode === "full_custom" && <span className="order-item__mode">Full Custom</span>}</div>
+        <div className="order-item__meta"><span className="order-item__variant">{item.variant}</span>{item.personalizationMode && <span className="order-item__mode">{item.personalizationMode === "easy_customize" ? "Easy Customize" : "Full Custom"}</span>}</div>
         <span className="order-item__unit">{money(item.unitPrice)} × {item.quantity}</span>
       </div>
       <strong className="order-item__total">{money(item.unitPrice * item.quantity)}</strong>

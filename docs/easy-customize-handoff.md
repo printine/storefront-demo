@@ -1,9 +1,48 @@
 # Easy Customize product and editor data
 
-Scope: product details and **read-only data for the POD team to mount its editor**.
-This change does not implement Easy editor saving, cart, checkout or fulfillment.
-Editable consumer drafts remain shop-owned; only confirmed orders are archived to
-Printine when the separate purchasing contract is implemented.
+Scope: approved product/editor data, shop-owned semi-custom cart snapshots and
+Sandbox checkout. Only confirmed-order designs and referenced image bytes are
+archived to Printine. There is no payment or automatic production approval.
+
+## Easy Customize checkout and order materials — 2026-10-13
+
+Easy and Full Custom lines can share checkout. Shipping uses the existing local
+delivery rules and server retail prices. Each Easy line requires an owned saved
+snapshot, its immutable approved work revision/frozen Model and an explicitly
+selected real Model variant. A local Default SKU alone cannot establish this
+mapping. A changed work, unknown specification or missing image is rejected.
+
+Checkout prepares only resources authorized by the approved context. It copies
+the actual approved working image renditions, plus customer-uploaded originals,
+into the same immutable order artwork storage used by Full Custom. Template
+renditions are labeled `approved_working_asset` in frozen provenance; the public
+Designer contract does not expose private designer originals, and these copies
+are not claims of original-resolution or production-ready assets. Source bytes
+are never resized. Only the composed display preview is bounded to the existing
+550000-byte Sandbox preview limit; older oversized cart previews need re-adding.
+
+The order freezes work/revision, Model/version/variant, physical print-area sizes
+and mask identities, layout, edits, images, retail and preview atomically. Live
+asset reads occur before the transaction, with ownership and digest rechecked at
+commit. Missing resources roll back the whole order. Accepted checkout retries
+reuse the frozen order and never fetch a retired work again.
+
+The existing Sandbox request and artwork-manifest/upload paths send those frozen
+files to Fulfillment Center. Its existing order design download and per-face
+image/layout downloads apply to Easy orders as well. No new downstream API or
+funding/production operation is introduced. Font/render support remains subject
+to Fulfillment Center's existing renderer; font paths are not guessed or silently
+replaced to generate a print file.
+
+The shop admin and buyer order pages display Easy Customize, the selected Model
+specification and the frozen preview. Delivery acceptance, source archival and
+production readiness remain separate states.
+
+Validation: `node --test tests/easy-orders.test.mjs tests/easy-cart.test.mjs`.
+The Easy order tests cover mixed checkout, server price/identity, image copies,
+ownership/version failures, atomic rollback, immutable retries and the actual
+Fulfillment Center manifest/face-layout contract. Service doubles do not establish
+deployed Gateway acceptance or production eligibility.
 
 ## Product details
 
@@ -52,8 +91,9 @@ HTTP 200 directly returns an object without a `data` envelope:
   approvedCustomization: unknown, // Original approved rules, for diagnosing inconsistencies only
   permissionIssues: unknown[],
   assets: unknown[],          // Shop-proxied working images/model assets/fonts
+  printAreas: { id: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null }[],
   capabilities: { approvedTemplateRead: true, editable: boolean,
-    draftSave: false, checkout: false }
+    draftSave: false, checkout: boolean } // Requires a selected real specification in Sandbox
 }
 ```
 

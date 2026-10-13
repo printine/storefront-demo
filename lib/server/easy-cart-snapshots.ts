@@ -33,7 +33,7 @@ export async function saveEasyCartSnapshot(owner: CustomizationOwner, owners: Cu
     modelId: context.modelId, modelVersion: context.modelVersion, variantId: input.variantId, previewViewId: input.viewId,
     modelVariantId: context.modelVariantId ?? null, optionValues: modelVariant?.optionValues ?? {},
     design_data: data, background_customized: context.designReference.background_customized,
-    print_areas: context.basePlate.areas.map(area => ({ id: area.name, name: area.display_name, width: area.width, height: area.height })) };
+    print_areas: context.printAreas };
   const encoded = canonicalArtwork(JSON.parse(JSON.stringify(reference)));
   if (Buffer.byteLength(encoded) > MAX_DESIGN_DOCUMENT_BYTES) throw new EasyCartError("The design exceeds the 32 MB document limit.", 413);
   const digest = createHash("sha256").update(encoded).digest("hex");

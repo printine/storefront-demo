@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
   const destination = parseDestination(body?.destination);
   if (!cart || !destination || typeof body?.quoteId !== "string" || !/^shipq_[a-f0-9-]{36}$/.test(body.quoteId))
     return error("Enter a valid shipping selection.");
-  if (!validCartDesigns(cart, customizationOwners(request))) return error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.", 409);
+  if (!validCartDesigns(cart, customizationOwners(request))) return error("Your saved design changed or is unavailable. Reopen the product and add it again.", 409);
   const quote = validateShippingQuote(body.quoteId, cart, destination);
   return quote ? json(quote) : error("Shipping options changed. Please review the current prices.", 409);
 }

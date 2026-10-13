@@ -2,7 +2,7 @@
 
 export type CheckoutShippingLine = {
   productId: string; variantId: string; quantity: number;
-  personalizationMode?: "full_custom"; designSessionId?: string; designReference?: string;
+  personalizationMode?: "full_custom" | "easy_customize"; designSessionId?: string; designReference?: string;
 };
 export type CheckoutDestination = { countryCode: string; state: string; postal: string };
 export type CheckoutShippingOption = { quoteId: string; id: string; name: string; priceCents: number; currency: "USD"; minDays: number; maxDays: number };
