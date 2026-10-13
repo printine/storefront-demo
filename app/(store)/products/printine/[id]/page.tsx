@@ -16,7 +16,8 @@ import { mergeProductMedia, sourceMediaForProduct, uploadedMedia } from "@/lib/p
 import { NO_INDEX, pageMetadata } from "@/lib/seo";
 import { storefrontProduct } from "@/lib/storefront-products";
 import { EasyCustomProductOptions } from "@/components/EasyCustomProductOptions";
-import { easyCustomizationFields } from "@/lib/easy-customization";
+import { EasyCustomProductState } from "@/components/EasyCustomProductState";
+import { EasyCustomProductGallery } from "@/components/EasyCustomProductGallery";
 import { hasPackageMeasurements, productDetailPresentation, type ProductDetailSource } from "@/lib/easy-product-details";
 
 const measure = (value: number | null | undefined, unit: string) => value === null || value === undefined ? "—" : `${value.toLocaleString()} ${unit}`;
@@ -65,7 +66,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
         (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
     } catch { if (!preview) notFound(); }
   }
-  const { sizeRows, attributes, productionTime, specifications, modelPackageRows, frozenModel } = productDetailPresentation(product, source);
+  const { sizeRows, attributes, productionTime, specifications, modelVariants, modelPackageRows, frozenModel } = productDetailPresentation(product, source);
   const hasMeasurements = hasPackageMeasurements(sizeRows);
   const packageRows = hasMeasurements ? sizeRows : modelPackageRows;
   const hasModelMeasurements = !hasMeasurements && hasPackageMeasurements(modelPackageRows);
@@ -76,6 +77,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
   const easyCustom = product.sourceKind === "design_product" && product.customizationMode === "easy_customize" && !preview && activeVariants.length > 0;
+  const readyToBuy = product.sourceKind === "design_product" && product.customizationMode === "ready_to_buy" && !preview;
   if (fullCustom && query.edit === "1") {
     const variant = activeVariants.find((item) => item.id === query.variant) ?? activeVariants[0];
     const editorParams = new URLSearchParams({ variant: variant.id });
@@ -85,17 +87,18 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title, product.imageAltTexts), sourceMediaForProduct(source, product, preview), product.mediaPreferences, product.sourceImageHidden);
   const images = media.filter((item) => item.type === "image").map((item) => item.url);
   const grid = <div className="printine-store-detail__grid">
-      {fullCustom ? <FullCustomProductGallery images={images} media={media} title={product.title} /> : <StoreProductGallery images={images} media={media} title={product.title} />}
+      <div className="printine-store-detail__media">
+        {fullCustom ? <FullCustomProductGallery images={images} media={media} title={product.title} /> : easyCustom ? <EasyCustomProductGallery images={images} media={media} title={product.title} /> : <StoreProductGallery images={images} media={media} title={product.title} />}
+      </div>
       <div className="printine-store-detail__summary">
         <div className="ey">{product.sourceKind === "manual" ? "Store product" : `Printine · ${product.sourceKind === "model" ? "Model Catalog" : "Designer Collection"}`}</div>
         <h1 className="title">{product.title}</h1>
-        {product.sourceKind === "manual" && !preview ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : easyCustom ? <EasyCustomProductOptions
-          key={`${product.id}:${source.revision}`} fields={easyCustomizationFields(source.customization)} initialVariantId={query.variant}
+        {(product.sourceKind === "manual" && !preview) || readyToBuy ? <ManualProductPurchase productId={product.id} optionName={product.options[0]?.name ?? "Option"} variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : fullCustom ? <PrintineCustomizationPicker /> : easyCustom ? <EasyCustomProductOptions
+          key={`${product.id}:${source.revision}`} initialVariantId={query.variant}
           productId={product.id} workId={product.sourceId!} workRevision={product.sourceVersion!}
-          modelId={frozenModel?.id} modelVersion={frozenModel?.version} specifications={specifications}
+          modelId={frozenModel?.id} modelVersion={frozenModel?.version} specifications={specifications} modelVariants={modelVariants} options={product.options}
           contextAvailable={Boolean(frozenModel && source.customizationContext?.available)}
-          contextEditable={Boolean(frozenModel && source.customizationContext?.available && source.customizationContext?.editable === true)}
-          variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, priceCents: variant.priceCents! }))} /> : <>
+          variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))} /> : <>
           <p className="printine-store-detail__price">{startingPrice === null ? "Price pending" : `${activeVariants.length > 1 ? "From " : ""}$${(startingPrice / 100).toFixed(2)}`}</p>
           <div className="integration-callout">{preview ? "This is an admin preview. Open the published product to purchase it." : "Customization and checkout for Printine products will be connected in the next phase."}</div>
         </>}
@@ -131,7 +134,13 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     <Link href="/shop">← Back to shop</Link>
     {fullCustom ? <FullCustomProductState productId={product.id} options={product.options}
       variants={activeVariants.map((variant) => ({ id: variant.id, title: variant.title, optionValues: variant.optionValues, priceCents: variant.priceCents! }))}
-      initialVariantId={query.variant} initialDraftId={query.draft} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : grid}
+      initialVariantId={query.variant} initialDraftId={query.draft} autoEdit={query.edit === "1"}>{grid}</FullCustomProductState> : easyCustom ? <EasyCustomProductState
+      key={`${product.id}:${product.sourceVersion}`} productId={product.id} workId={product.sourceId!} workRevision={product.sourceVersion!}
+      modelId={frozenModel?.id} modelVersion={frozenModel?.version} available={Boolean(frozenModel && source.customizationContext?.available)}
+      modelVariantIds={modelVariants.map(variant => variant.id)}
+      variantModelIds={Object.fromEntries(activeVariants.filter(variant => variant.sourceVariantId).map(variant => [variant.id, variant.sourceVariantId!]))}
+      initialModelVariantId={activeVariants.find(item => item.id === query.variant)?.sourceVariantId ?? activeVariants[0].sourceVariantId ?? modelVariants[0]?.id ?? null}
+      initialVariantId={activeVariants.find(item => item.id === query.variant)?.id ?? activeVariants[0].id}>{grid}</EasyCustomProductState> : grid}
     {hasMeasurements || hasModelMeasurements ? <section className="printine-store-detail__more"><div><h2>{hasModelMeasurements ? "Model size & package reference" : "Size & package details"}</h2><p>{hasModelMeasurements ? "Package measurements from this design's fixed model. Model configurations are shown for reference." : "Package measurements for each variant."}</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>{hasModelMeasurements ? "Model configuration" : "Variant"}</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{packageRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
   </main>;
 }

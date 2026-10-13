@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import type { ProductMediaItem } from "@/lib/product-media";
@@ -8,7 +8,7 @@ import type { ProductMediaItem } from "@/lib/product-media";
 const ProductMediaLightbox = dynamic(() => import("./ProductMediaLightbox"), { ssr: false });
 const scrollBehavior = (): ScrollBehavior => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
-export function StoreProductGallery({ images, title, altTexts = [], media }: { images: string[]; title: string; altTexts?: string[]; media?: ProductMediaItem[] }) {
+export function StoreProductGallery({ images, title, altTexts = [], media, onSelectedMediaChange, minimalPreview = false, stageOverlay }: { images: string[]; title: string; altTexts?: string[]; media?: ProductMediaItem[]; onSelectedMediaChange?: (id: string) => void; minimalPreview?: boolean; stageOverlay?: ReactNode }) {
   const [selected, setSelected] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [edges, setEdges] = useState({ start: true, end: true });
@@ -19,6 +19,8 @@ export function StoreProductGallery({ images, title, altTexts = [], media }: { i
   const suppressThumbnailClick = useRef(false);
   const items = media ?? images.map((url, index) => ({ id: url, type: "image" as const, url, name: altTexts[index] || `${title} · image ${index + 1}` }));
   const active = Math.min(selected, Math.max(0, items.length - 1));
+  const activeId = items[active]?.id;
+  useEffect(() => { if (activeId) onSelectedMediaChange?.(activeId); }, [activeId, onSelectedMediaChange]);
 
   useEffect(() => {
     const node = strip.current;
@@ -62,22 +64,23 @@ export function StoreProductGallery({ images, title, altTexts = [], media }: { i
     node?.scrollBy({ left: direction * node.clientWidth * .8, behavior: scrollBehavior() });
   }
 
-  if (!items.length) return <div className="printine-store-detail__image"><div className="printine-store-detail__placeholder" aria-hidden="true">{title.charAt(0)}</div></div>;
+  if (!items.length) return <div className="printine-store-detail__image product-gallery__stage"><div className="printine-store-detail__placeholder" aria-hidden="true">{title.charAt(0)}</div>{stageOverlay}</div>;
   const item = items[active];
   const poster = items.find((entry) => entry.type === "image")?.url;
   return <div className="printine-store-detail__gallery" onKeyDown={event => {
-    if (previewOpen || (event.target as HTMLElement).tagName === "VIDEO" || !["ArrowLeft", "ArrowRight"].includes(event.key) || items.length < 2) return;
+    if (minimalPreview || previewOpen || (event.target as HTMLElement).tagName === "VIDEO" || !["ArrowLeft", "ArrowRight"].includes(event.key) || items.length < 2) return;
     event.preventDefault(); choose(active + (event.key === "ArrowRight" ? 1 : -1));
   }}>
     <div className="printine-store-detail__image product-gallery__stage">
-      {item.type === "video" ? <video key={item.id} src={item.url} controls playsInline preload="none" poster={poster} aria-label={item.name}>Your browser does not support video playback.</video> : <button type="button" className="product-gallery__enlarge" aria-label={`Enlarge ${item.name}`} aria-haspopup="dialog"
+      {item.type === "video" ? <video key={item.id} src={item.url} controls playsInline preload="none" poster={poster} aria-label={item.name}>Your browser does not support video playback.</video> : minimalPreview ? <div className="product-gallery__preview"><img src={item.url} alt={item.name} draggable={false} /></div> : <button type="button" className="product-gallery__enlarge" aria-label={`Enlarge ${item.name}`} aria-haspopup="dialog"
         onPointerDown={swipeStart} onPointerUp={swipeEnd} onPointerCancel={() => { swipe.current = null; }}
         onClick={() => { if (!suppressTap.current) setPreviewOpen(true); }}>
         <img src={item.url} alt={item.name} draggable={false} />
         <span className="product-gallery__zoom-hint"><ZoomIn size={16} aria-hidden="true" /> View larger</span>
       </button>}
-      {items.length > 1 ? <><button type="button" className="product-gallery__arrow product-gallery__arrow--previous" aria-label="Previous product media" onClick={() => choose(active - 1)}><ChevronLeft size={20} aria-hidden="true" /></button><button type="button" className="product-gallery__arrow product-gallery__arrow--next" aria-label="Next product media" onClick={() => choose(active + 1)}><ChevronRight size={20} aria-hidden="true" /></button></> : null}
-      {items.length > 1 ? <span className="product-gallery__count" role="status" aria-live="polite" aria-label={`Media ${active + 1} of ${items.length}`}>{active + 1} / {items.length}</span> : null}
+      {!minimalPreview && items.length > 1 ? <><button type="button" className="product-gallery__arrow product-gallery__arrow--previous" aria-label="Previous product media" onClick={() => choose(active - 1)}><ChevronLeft size={20} aria-hidden="true" /></button><button type="button" className="product-gallery__arrow product-gallery__arrow--next" aria-label="Next product media" onClick={() => choose(active + 1)}><ChevronRight size={20} aria-hidden="true" /></button></> : null}
+      {!minimalPreview && items.length > 1 ? <span className="product-gallery__count" role="status" aria-live="polite" aria-label={`Media ${active + 1} of ${items.length}`}>{active + 1} / {items.length}</span> : null}
+      {stageOverlay}
     </div>
     {items.length > 1 ? <div className="product-gallery__thumbnail-row">
       <button type="button" className="product-gallery__scroll" aria-label="Scroll thumbnails left" disabled={edges.start} onClick={() => scrollThumbnails(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
@@ -91,6 +94,6 @@ export function StoreProductGallery({ images, title, altTexts = [], media }: { i
       </div>
       <button type="button" className="product-gallery__scroll" aria-label="Scroll thumbnails right" disabled={edges.end} onClick={() => scrollThumbnails(1)}><ChevronRight size={18} aria-hidden="true" /></button>
     </div> : null}
-    {previewOpen ? <ProductMediaLightbox items={items} title={title} index={active} close={() => setPreviewOpen(false)} onView={setSelected} /> : null}
+    {previewOpen && !minimalPreview ? <ProductMediaLightbox items={items} title={title} index={active} close={() => setPreviewOpen(false)} onView={setSelected} /> : null}
   </div>;
 }

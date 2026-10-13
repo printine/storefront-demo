@@ -11,7 +11,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
     const mime = upstream.headers.get("content-type")?.split(";")[0]?.toLowerCase();
     if (!mime || !["image/png", "image/jpeg", "image/webp", "image/svg+xml", "font/woff", "font/woff2", "font/ttf", "font/otf"].includes(mime))
       return new Response(null, { status: 502 });
-    return new Response(upstream.body, { headers: { "content-type": mime, "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+    return new Response(upstream.body, { headers: { "content-type": mime, "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff",
       ...(mime === "image/svg+xml" ? { "content-security-policy": "sandbox" } : {}) } });
   } catch { return new Response(null, { status: 404 }); }
 }

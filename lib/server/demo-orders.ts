@@ -194,10 +194,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   const quote = validateShippingQuote(input.quoteId, cart, destination, db);
   if (!quote) throw new Error("Shipping or product prices changed. Review your order again.");
   const address: Address = { id: "checkout", firstName, lastName, phone, country: countryName(destination.countryCode), address1, address2, city, state: destination.state, postal };
-  const variant = db.prepare(`SELECT p.title AS product_title, p.source_kind, v.title AS variant_title,
+  const variant = db.prepare(`SELECT p.title AS product_title, p.source_kind, p.customization_mode, v.title AS variant_title,
       v.sku, v.source_variant_id, v.price_cents AS price_cents
     FROM store_products p JOIN store_product_variants v ON v.product_id = p.id WHERE p.id = ? AND v.id = ?
-      AND p.source_kind IN ('manual', 'model') AND p.status = 'published' AND v.status = 'active' AND v.price_cents IS NOT NULL`);
+      AND p.source_kind IN ('manual', 'model', 'design_product') AND p.status = 'published' AND v.status = 'active' AND v.price_cents IS NOT NULL`);
   const draft = db.prepare(`SELECT d.*, p.source_id, p.source_version, p.source_app_id, p.source_environment
     FROM customization_drafts d JOIN store_products p ON p.id = d.product_id
     WHERE d.id = ? AND d.product_id = ? AND d.variant_id = ? AND p.source_kind = 'model' AND p.customization_mode = 'full_custom'`);
@@ -215,11 +215,13 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
     const artworkOwners = new Map<number, CustomizationOwner>();
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
-      const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model";
+      const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model" | "design_product"; customization_mode: string;
         variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
       if (!row) throw new Error("A product in your bag is no longer available.");
       const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100 };
       if (row.source_kind === "manual") return { ...base, previewLabel: "Manual product" };
+      if (row.source_kind === "design_product" && row.customization_mode === "ready_to_buy") return { ...base, previewLabel: "Ready to buy" };
+      if (row.source_kind !== "model") throw new Error("A product in your bag is no longer available.");
       const saved = draft.get(line.designSessionId!, line.productId, line.variantId) as {
         owner_kind: "customer" | "guest"; owner_id: string; revision: number;
         model_id: string; model_version: number; app_id: string; environment: string;

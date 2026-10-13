@@ -18,8 +18,8 @@ importers:
         specifier: 3.2.2
         version: 3.2.2(react@19.2.8)
       '@printine/designer':
-        specifier: ^0.1.11
-        version: 0.1.11(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
+        specifier: link:../printine-designer
+        version: link:../printine-designer
       '@tiptap/extension-image':
         specifier: 3.31.4
         version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))

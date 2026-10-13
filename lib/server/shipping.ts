@@ -13,6 +13,7 @@ export type ShippingCartLine = {
   productId: string; variantId: string; quantity: number;
   personalizationMode?: "full_custom"; designSessionId?: string; designReference?: string;
 };
+export type StoreCartLine = Omit<ShippingCartLine, "personalizationMode"> & { personalizationMode?: "full_custom" | "easy_customize" };
 export type ShippingDestination = { countryCode: string; state: string; postal: string };
 export type ShippingQuoteOption = { quoteId: string; id: string; name: string; priceCents: number; currency: "USD"; minDays: number; maxDays: number };
 
@@ -115,12 +116,14 @@ export function availableCountries(db = getDb()) {
   return COUNTRIES.filter((country) => active.has(country.code));
 }
 
-export function parseCart(value: unknown, db = getDb()): ShippingCartLine[] | null {
+export function parseCart(value: unknown, db?: ReturnType<typeof getDb>, allowEasy?: false): ShippingCartLine[] | null;
+export function parseCart(value: unknown, db: ReturnType<typeof getDb>, allowEasy: true): StoreCartLine[] | null;
+export function parseCart(value: unknown, db = getDb(), allowEasy = false): StoreCartLine[] | null {
   if (!Array.isArray(value) || value.length < 1 || value.length > 50) return null;
-  const lines: ShippingCartLine[] = [];
+  const lines: StoreCartLine[] = [];
   const seen = new Set<string>();
   const purchasable = db.prepare(`SELECT p.source_kind, p.customization_mode FROM store_products p JOIN store_product_variants v ON v.product_id = p.id
-    WHERE p.id = ? AND v.id = ? AND p.source_kind IN ('manual', 'model') AND p.status = 'published'
+    WHERE p.id = ? AND v.id = ? AND p.source_kind IN ('manual', 'model', 'design_product') AND p.status = 'published'
       AND v.status = 'active' AND v.price_cents IS NOT NULL`);
   for (const raw of value) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -128,9 +131,21 @@ export function parseCart(value: unknown, db = getDb()): ShippingCartLine[] | nu
     if (typeof line.productId !== "string" || typeof line.variantId !== "string" ||
         !idPattern.test(line.productId) || !idPattern.test(line.variantId) ||
         !Number.isInteger(line.quantity) || Number(line.quantity) < 1 || Number(line.quantity) > 99) return null;
-    const product = purchasable.get(line.productId, line.variantId) as { source_kind: "manual" | "model"; customization_mode: string } | undefined;
+    const product = purchasable.get(line.productId, line.variantId) as { source_kind: "manual" | "model" | "design_product"; customization_mode: string } | undefined;
     if (!product) return null;
-    if (product.source_kind === "model") {
+    if (product.source_kind === "design_product") {
+      if (product.customization_mode === "ready_to_buy") {
+        if (line.personalizationMode !== undefined || line.designSessionId !== undefined || line.designReference !== undefined || seen.has(line.variantId)) return null;
+        seen.add(line.variantId);
+        lines.push({ productId: line.productId, variantId: line.variantId, quantity: line.quantity as number });
+      } else {
+        if (!allowEasy || product.customization_mode !== "easy_customize" || line.personalizationMode !== "easy_customize" ||
+          typeof line.designSessionId !== "string" || !/^ec_[a-f0-9-]{36}$/.test(line.designSessionId) || line.designReference !== "1" || seen.has(line.designSessionId)) return null;
+        seen.add(line.designSessionId);
+        lines.push({ productId: line.productId, variantId: line.variantId, quantity: line.quantity as number,
+          personalizationMode: "easy_customize", designSessionId: line.designSessionId, designReference: "1" });
+      }
+    } else if (product.source_kind === "model") {
       if (product.customization_mode !== "full_custom" || line.personalizationMode !== "full_custom" ||
           typeof line.designSessionId !== "string" || !/^cd_[a-f0-9-]{36}$/.test(line.designSessionId) ||
           typeof line.designReference !== "string" || !/^[1-9]\d{0,8}$/.test(line.designReference) ||

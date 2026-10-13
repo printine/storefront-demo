@@ -142,11 +142,11 @@ export async function addToCart(item: Omit<CartItem, "id">, incrementExisting = 
   if (hydrateTask) await hydrateTask;
   if (auth) return mutateAccountCart({ action: "add", line: item, incrementExisting });
   const existing = cart.find((line) => line.productId === item.productId && line.variantId === item.variantId &&
-    (item.personalizationMode === "full_custom"
-      ? line.personalizationMode === "full_custom" && line.designSessionId === item.designSessionId
+    (item.personalizationMode
+      ? line.personalizationMode === item.personalizationMode && line.designSessionId === item.designSessionId
       : !item.personalizationMode && !line.personalizationMode));
   cart = existing
-    ? cart.map((line) => line.id === existing.id ? (item.personalizationMode === "full_custom"
+    ? cart.map((line) => line.id === existing.id ? (item.personalizationMode
       ? { ...line, ...item, quantity: incrementExisting ? Math.min(99, line.quantity + item.quantity) : line.quantity }
       : { ...line, quantity: Math.min(99, line.quantity + item.quantity) }) : line)
     : [...cart, { ...item, quantity: Math.min(99, item.quantity), id: `li_${crypto.randomUUID()}` }];

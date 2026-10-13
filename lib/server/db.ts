@@ -25,7 +25,7 @@ export function getDb(): DatabaseSync {
     return durable.db;
   }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 38 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 40 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -41,6 +41,10 @@ export function getDb(): DatabaseSync {
 
 function initialize(db: DatabaseSync) {
   db.exec(databaseContext.getStore()?.schema ?? readFileSync(join(process.cwd(), "db/schema.sql"), "utf8"));
+  const easySnapshotColumns = db.prepare("PRAGMA table_info(easy_customization_snapshots)").all() as { name: string }[];
+  for (const column of ["model_variant_id", "specification_title"]) if (!easySnapshotColumns.some(item => item.name === column)) {
+    db.exec(`ALTER TABLE easy_customization_snapshots ADD COLUMN ${column} TEXT`);
+  }
   // The first local draft schema indexed the Model version but omitted its ID.
   db.exec(`DROP INDEX IF EXISTS customization_drafts_owner_variant;
     CREATE UNIQUE INDEX customization_drafts_owner_variant ON customization_drafts
@@ -78,7 +82,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 38;
+  globalDb.__printineSchemaVersion = 40;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {

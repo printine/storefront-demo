@@ -16,7 +16,11 @@ export default function CartPage() {
   const lines = cartLines(cart, products);
   const subtotalCents = cartSubtotalCents(cart, products);
   const unavailable = !loading && lines.some(({ item, product, variant }) => !product || !variant ||
-    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)));
+    (product.sourceKind === "model" && (item.personalizationMode !== "full_custom" || !item.designSessionId || !item.designReference || !item.previewUrl)) ||
+    (product.sourceKind === "design_product" && (product.customizationMode === "easy_customize"
+      ? item.personalizationMode !== "easy_customize" || !item.designSessionId || !item.designReference || !item.previewUrl
+      : product.customizationMode !== "ready_to_buy" || item.personalizationMode !== undefined)));
+  const easyCheckoutPending = cart.some(item => item.personalizationMode === "easy_customize");
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
   async function change(action: () => Promise<void>) {
@@ -55,11 +59,12 @@ export default function CartPage() {
           {error ? <p className="err" role="alert">{error}</p> : null}
           {loading ? <div className="cart-page__loading" role="status">Loading your bag…</div> : lines.map(({ item, product, variant }) => (
             <article className="cart-line" key={item.id}>
-              <div className="cart-line__image">{(item.personalizationMode === "full_custom" ? item.previewUrl : product?.imageUrl) ? <img src={(item.personalizationMode === "full_custom" ? item.previewUrl : product?.imageUrl)!} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
+              <div className="cart-line__image">{(item.personalizationMode ? item.previewUrl : product?.imageUrl) ? <img src={(item.personalizationMode ? item.previewUrl : product?.imageUrl)!} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
               <div className="cart-line__details">
                 {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
-                <p className="cart-line__variant">{variant?.title ?? "This item is no longer available."}</p>
+                <p className="cart-line__variant">{variant ? item.specificationTitle || variant.title : "This item is no longer available."}</p>
                 {item.personalizationMode === "full_custom" ? <p className="cart-line__variant">Full Custom · Your saved design {product ? <Link className="cart-line__edit" href={`/customize/${encodeURIComponent(product.id)}?variant=${encodeURIComponent(item.variantId)}&draft=${encodeURIComponent(item.designSessionId ?? "")}`}>Edit design →</Link> : null}</p> : null}
+                {item.personalizationMode === "easy_customize" ? <p className="cart-line__variant">Easy Customize · Your saved design</p> : null}
                 {variant ? <p className="cart-line__unit">{money(variant.priceCents / 100)} each</p> : null}
                 <div className="cart-line__actions">
                   {variant ? <div className="cart-line__quantity" aria-label={`Quantity for ${product?.title ?? "item"}`}>
@@ -81,7 +86,8 @@ export default function CartPage() {
           <div className="cart-summary__row"><span>Shipping</span><span>Calculated at checkout</span></div>
           <div className="cart-summary__total" aria-live="polite"><span>Subtotal</span><strong>{money(subtotalCents / 100)}</strong></div>
           <p className="cart-summary__note">Shipping and the final total are shown at checkout.</p>
-          {cart.length && !pending && !cartSyncError && !loading && !error && !unavailable ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
+          {cart.length && !pending && !cartSyncError && !loading && !error && !unavailable && !easyCheckoutPending ? <Link className="cart-summary__checkout" href="/checkout">Continue to checkout <ArrowRight size={17} aria-hidden="true" /></Link> : <button className="cart-summary__checkout" disabled>Continue to checkout <ArrowRight size={17} aria-hidden="true" /></button>}
+          {easyCheckoutPending ? <p className="cart-summary__note">Easy Customize checkout is not yet available.</p> : null}
           {unavailable ? <p className="err">Remove unavailable items to continue.</p> : null}
           <p className="cart-summary__foot">Demo checkout · No payment will be collected</p>
         </aside>

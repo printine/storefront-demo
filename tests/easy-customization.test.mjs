@@ -17,7 +17,7 @@ function fixture(t) {
     const mod = new Module(file); cache.set(file, mod); const require = createRequire(file);
     mod.require = (id) => {
       if (!id.startsWith(".") && !id.startsWith("@/")) return require(id);
-      const path = id.startsWith("@/") ? resolve(`${id.slice(2)}.ts`) : resolve(dirname(file), `${id}.ts`);
+      const path = id.startsWith("@/") ? resolve(`${id.slice(2)}${id.includes("components/") ? ".tsx" : ".ts"}`) : resolve(dirname(file), `${id}${file.includes("components/") ? ".tsx" : ".ts"}`);
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
       if (path === resolve("lib/server/auth.ts")) return { customerFromRequest: () => null };
       if (path === resolve("lib/server/customization.ts")) return {};
@@ -68,27 +68,99 @@ test("form validation keeps unchanged fields optional and enforces length and pe
   assert.equal(validateEasyCustomization(fields, { photo: { text: "not an editable text" } }) !== null, true);
 });
 
-test("detail controls render authorized fields, selected specification and an honest preview boundary", (t) => {
+test("detail controls require actual design context instead of fabricating public-rule controls", (t) => {
   const { load } = fixture(t);
   const { EasyCustomProductOptions } = load(resolve("components/EasyCustomProductOptions.tsx"));
-  const fields = easyCustomizationFields({ fields: [text("name", { permissions: { edit: true, color: true, font: true, move: true, resize: true } }), image, text("locked", { permissions: {} })] });
-  const html = renderToStaticMarkup(createElement(EasyCustomProductOptions, { fields,
-    variants: [{ id: "one", title: "Small", priceCents: 1900 }, { id: "two", title: "Large", priceCents: 2200 }], initialVariantId: "two" }));
-  assert.ok(html.includes('Personalize this design'));
-  assert.ok(html.includes('$22.00'));
-  assert.equal((html.match(/<textarea\b/g) ?? []).length, 1);
-  assert.equal((html.match(/type="file"/g) ?? []).length, 1);
-  assert.ok(html.includes('maxLength="12"'));
-  assert.equal((html.match(/type="color"/g) ?? []).length, 1);
-  assert.ok(html.includes('aria-label="Your name: text color"'));
-  assert.ok(html.includes('easy-custom-product__color-swatch is-unset'));
-  assert.ok(html.includes('Choose color'));
-  assert.ok(html.includes('Locked'));
-  assert.ok(html.includes('Preview unavailable. Changes are not saved.'));
-  for (const extra of ['Font changes are permitted', 'Position adjustments need', 'original text is not provided', 'Original design photo', 'aria-describedby=']) assert.ok(!html.includes(extra));
-  const empty = renderToStaticMarkup(createElement(EasyCustomProductOptions, { fields: [], variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
-  assert.ok(empty.includes('No personalization options.'));
-  assert.ok(!empty.includes('<textarea'));
+  const html = renderToStaticMarkup(createElement(EasyCustomProductOptions, { variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
+  assert.ok(html.includes('Personalization data is unavailable'));
+  assert.ok(!html.includes('Locked')); assert.ok(!html.includes('<textarea')); assert.ok(!html.includes('type="file"'));
+});
+test("pending context hides the whole personalization module including stale variant data", (t) => {
+  const { load } = fixture(t);
+  const { EasyConfiguredProductOptions } = load(resolve("components/EasyConfiguredProductOptions.tsx"));
+  for (const context of [null, { designReference: {} }]) {
+    const state = { variantId: "one", context, loading: true, designData: {}, fields: [], choose() {} };
+    const html = renderToStaticMarkup(createElement(EasyConfiguredProductOptions, { state, variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
+    assert.ok(html.includes("$19.00"));
+    assert.ok(html.includes("Add to bag"));
+    for (const text of ["Personalize this design", "Free Personalization", "easy-custom-product__panel", "Loading design", "Personalization data is unavailable"]) assert.ok(!html.includes(text), text);
+  }
+});
+test("loaded detail controls mirror customConfig instead of showing Locked for editable:false", (t) => {
+  const { load } = fixture(t);
+  const { EasyConfiguredProductOptions } = load(resolve("components/EasyConfiguredProductOptions.tsx"));
+  const helpers = load(resolve("lib/easy-preview.ts"));
+  const context = { capabilities: { editable: false }, customization: { fields: [] },
+    basePlate: { areas: [{ name: "front", display_name: "Front" }] }, designReference: { design_data: { front: { objects: [
+      { id: "choice", type: "image", src: "/first", customConfig: { name: "Image choices", options: [{ value: "/first", label: "First" }, { value: "/second", label: "Second" }] } },
+      { id: "photo", type: "image", src: "/photo", customConfig: { name: "Your photo", moveable: true } },
+      { id: "name", type: "i-text", text: "Alice", fill: "#123abc", customConfig: { name: "Your name", options: [{ value: "Bob" }], enableColor: true, description: "Choose a name" } },
+      { id: "free", type: "text", text: "Existing message", customConfig: { name: "Free text", maxCount: 40, hintText: "Your message" } },
+    ] } } } };
+  const state = { variantId: "one", context, designData: context.designReference.design_data, fields: helpers.easyDesignFields(context), revision: 4,
+    loading: false, error: "", patch: async () => {}, choose() {}, move() {}, setBackground() {} };
+  const html = renderToStaticMarkup(createElement(EasyConfiguredProductOptions, { state, variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
+  assert.ok(html.includes('Front')); assert.ok(html.includes('First')); assert.ok(html.includes('Second'));
+  assert.ok(html.includes('Alice')); assert.ok(html.includes('aria-haspopup="listbox"')); assert.ok(!html.includes('Choose a name'));
+  assert.ok(!html.includes('<select')); assert.ok(html.includes('<textarea'));
+  assert.match(html, /<textarea[^>]*aria-label="Free text"[^>]*>Existing message<\/textarea>/);
+  assert.ok(html.includes('aria-label="Your name: description"')); assert.ok(html.includes('aria-haspopup="dialog"'));
+  assert.ok(html.includes('aria-expanded="false"'));
+  assert.ok(html.includes('Replace')); assert.ok(html.includes('Move')); assert.ok(html.includes('maxLength="40"'));
+  assert.match(html, /class="easy-custom-product__photo-actions"><button[^>]*class="easy-custom-product__move"[^>]*>Move<\/button><label/);
+  assert.match(html, /class="easy-custom-product__place"><h3 class="easy-custom-product__area">Front<\/h3><div class="easy-custom-product__field">/);
+  assert.equal((html.match(/class="easy-custom-product__configured-field"/g) ?? []).length, 4);
+  assert.ok(html.includes('placeholder="Your message"')); assert.ok(html.includes('type="color"'));
+  assert.ok(!html.includes('Locked')); assert.ok(!html.includes('Changes are not saved'));
+  assert.ok(!html.includes('Reset this specification')); assert.ok(!html.includes('easy-custom-product__reset'));
+  assert.ok(html.indexOf('Your photo') < html.indexOf('Image choices'));
+});
+test("text font choices preview their font and share one unlabeled row with the background-style color picker", (t) => {
+  const { load } = fixture(t);
+  const { EasyConfiguredProductOptions } = load(resolve("components/EasyConfiguredProductOptions.tsx"));
+  const helpers = load(resolve("lib/easy-preview.ts"));
+  const context = { basePlate: { areas: [{ name: "front", display_name: "Front" }] }, designReference: { design_data: { front: { objects: [
+    { id: "text", type: "text", text: "Alice", fontFamily: "Example Serif", fontWeight: 400, fontStyle: "italic", fontPath: "/font.woff",
+      customConfig: { name: "Name", options: [{ value: "Bob" }], enableColor: true, enableOptionalFont: true, optionalFontList: [
+        { family: "Example Serif", files: [{ weight: 400, style: "italic", url: "/font.woff" }] },
+      ] } },
+  ] } } } };
+  const state = { variantId: "one", context, designData: context.designReference.design_data, fields: helpers.easyDesignFields(context), loading: false };
+  const html = renderToStaticMarkup(createElement(EasyConfiguredProductOptions, { state, variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
+  assert.ok(!html.includes('<select')); assert.ok(!html.includes('>Font<')); assert.ok(!html.includes('>Text color<'));
+  assert.match(html, /aria-label="Name"[^>]*><span>Alice<\/span>/, 'text choices use the page font, not the artwork font');
+  assert.ok(html.includes('font-family:&quot;Example Serif&quot;, sans-serif;font-weight:400;font-style:italic'));
+  assert.match(html, /easy-custom-product__text-style.*aria-label="Name: font".*easy-custom-product__color-input is-rainbow is-palette/);
+  assert.ok(html.includes('aria-label="Name: color"'));
+});
+test("global background honors enable and palette independently of predefined colors", (t) => {
+  const { load } = fixture(t);
+  const { EasyConfiguredProductOptions } = load(resolve("components/EasyConfiguredProductOptions.tsx"));
+  const state = { variantId: "one", context: { designReference: { background_customized: { enable: true, palette: true, colors: [] } } },
+    designData: {}, fields: [], revision: 0, loading: false, error: "" };
+  const render = () => renderToStaticMarkup(createElement(EasyConfiguredProductOptions, { state, variants: [{ id: "one", title: "Small", priceCents: 1900 }] }));
+  let html = render();
+  assert.ok(html.includes('aria-label="Custom background color"')); assert.ok(html.includes('aria-label="Clear background color"'));
+  assert.ok(html.includes('class="easy-custom-product__palette"'));
+  assert.ok(html.includes('easy-custom-product__color-input is-rainbow is-palette'));
+  assert.ok(html.indexOf('Clear background color') < html.indexOf('Custom background color'));
+  assert.ok(!html.includes('easy-custom-product__color-picker')); assert.ok(!html.includes('Choose color'));
+  state.context.designReference.background_customized.palette = false;
+  html = render(); assert.ok(!html.includes('Custom background color')); assert.ok(html.includes('Clear background color'));
+  state.context.designReference.background_customized.enable = false;
+  html = render(); assert.ok(!html.includes('Clear background color')); assert.ok(!html.includes('Custom background color'));
+});
+
+test("native custom colors mirror Printine's palette and element round buttons", (t) => {
+  const { load } = fixture(t);
+  const { EasyColorInput } = load(resolve("components/EasyColorInput.tsx"));
+  const render = props => renderToStaticMarkup(createElement(EasyColorInput, { label: "Color", onChange() {}, ...props }));
+  const palette = render({ palette: true, value: "#00F" });
+  assert.ok(palette.includes('is-rainbow is-palette')); assert.ok(palette.includes('<svg'));
+  assert.ok(palette.includes('value="#0000ff"')); assert.ok(palette.includes('aria-label="Color"'));
+  const element = render({ value: "#123abc" });
+  assert.ok(element.includes('background-color:#123abc')); assert.ok(!element.includes('is-rainbow'));
+  assert.ok(!element.includes('<svg')); assert.ok(render({ value: "" }).includes('is-rainbow'));
 });
 
 test("a detail-page guest can upload privately without first opening the full editor", async (t) => {

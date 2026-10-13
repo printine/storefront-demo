@@ -5,6 +5,7 @@ import type { StoreProduct, StoreVariant } from "./server/products";
 export type SourceAttribute = { code: string; label: string; unit: string | null; value: string | number | boolean | string[] };
 export type SourcePackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightGrams: number | null; volumeCm3: number | null };
 export type SourceSpecification = { name: string; values: string[] };
+export type EasyModelVariant = { id: string; name?: string; optionValues: Record<string, string> };
 export type FrozenDesignModel = {
   id: string;
   frozenVersion: number;
@@ -79,12 +80,16 @@ export function productDetailPresentation(product: ProductDetailsInput, source: 
     .map((spec) => ({ name: spec.name, values: spec.values.filter((value): value is string => typeof value === "string") }));
   const modelPackageRows: PackageDetailRow[] = (Array.isArray(model?.variants) ? model.variants : []).filter((variant) => variant && typeof variant.id === "string")
     .map((variant) => ({ id: variant.id, title: variant.name || Object.values(variant.optionValues ?? {}).join(" / ") || variant.id, size: packaging(variant.packaging) }));
-  return { attributes, productionTime, sizeRows, specifications, modelPackageRows, frozenModel: model ? { id: model.id, version: model.frozenVersion, name: model.name || model.id } : null };
+  const modelVariants: EasyModelVariant[] = (Array.isArray(model?.variants) ? model.variants : []).filter(variant => variant && typeof variant.id === "string")
+    .map(variant => ({ id: variant.id, name: variant.name, optionValues: Object.fromEntries(Object.entries(variant.optionValues ?? {}).filter(([, value]) => typeof value === "string")) }));
+  return { attributes, productionTime, sizeRows, specifications, modelVariants, modelPackageRows, frozenModel: model ? { id: model.id, version: model.frozenVersion, name: model.name || model.id } : null };
 }
 
 export const hasPackageMeasurements = (rows: PackageDetailRow[]) => rows.some((row) => row.size && Object.values(row.size).some((value) => value !== null));
 
-/** Keep the selected local SKU in the editor URL. Model configurations remain reference data. */
-export function easyCustomizationContextUrl(productId: string, variantId: StoreVariant["id"]) {
-  return `/api/store/customization-context?${new URLSearchParams({ productId, variantId })}`;
+/** The priced store SKU and approved Model specification are separate identities. */
+export function easyCustomizationContextUrl(productId: string, variantId: StoreVariant["id"], modelVariantId?: string | null) {
+  const params = new URLSearchParams({ productId, variantId });
+  if (modelVariantId) params.set("modelVariantId", modelVariantId);
+  return `/api/store/customization-context?${params}`;
 }

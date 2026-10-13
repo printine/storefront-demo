@@ -80,7 +80,7 @@ test("approved Easy template preserves real Fabric values and separates store SK
   assert.equal("costPrice" in result.model.variants[0], false);
 });
 
-test("a malformed approved permission mapping stays readable but cannot unlock edits", async () => {
+test("unused public permission metadata remains separate from the actual design configuration", async () => {
   const { state, api } = fixture();
   state.response.editable = false; state.response.customization.fields = [];
   state.response.approvedCustomization = { fields: [{ layer_id: "missing-text", type: "text" }] };
@@ -91,6 +91,13 @@ test("a malformed approved permission mapping stays readable but cannot unlock e
   assert.equal(result.customization.fields.length, 0);
   assert.equal(result.permissionIssues[0].layerId, "missing-text");
   assert.equal(result.designReference.design_data.front.objects.length, 2);
+});
+test("customization fields and editable flags are not required to retrieve the actual design", async () => {
+  const { state, api } = fixture();
+  delete state.response.customization; delete state.response.editable;
+  const result = await api.easyCustomizationContext("product", "store-default");
+  assert.equal(result.designReference.design_data.front.objects[0].customConfig.moveable, false);
+  assert.equal(result.basePlate.renders.length, 1);
 });
 
 test("wrong App, unpublished products and unknown local variants cannot fetch an approved template", async () => {
@@ -113,6 +120,13 @@ test("changed approved revision, model geometry and variant identities fail rath
   const { api } = fixture(); await assert.rejects(api.easyCustomizationContext("product", "store-default", "unknown-model-variant"));
 });
 
+test("Model specification choices cannot override a priced SKU's explicit binding", async () => {
+  const {state,api}=fixture(); state.product.variants[0].sourceVariantId="model-small";
+  await assert.rejects(api.easyCustomizationContext("product","store-default","model-large"),/does not match/);
+  const result=await api.easyCustomizationContext("product","store-default","model-small");
+  assert.equal(result.modelVariantId,"model-small"); assert.equal(result.store.variantId,"store-default");
+});
+
 test("reconnection during loading and unauthorized resource URLs are rejected", async () => {
   const changed = fixture(); changed.state.afterFetch = () => changed.state.connection.appId = "other";
   await assert.rejects(changed.api.easyCustomizationContext("product", "store-default"));
@@ -128,7 +142,7 @@ test("resource proxy streams approved bytes and enforces publication, resource p
   const route = load(resolve("app/api/store/easy-customization-assets/[productId]/[...path]/route.ts"));
   const get = (revision = "4", path = ["artwork.webp"]) => route.GET(new Request(`https://shop.invalid/image?revision=${revision}`), { params: Promise.resolve({ productId: "product", path }) });
   const good = await get(); assert.equal(good.status, 200); assert.equal(await good.text(), "image-bytes");
-  assert.equal(good.headers.get("cache-control"), "private, no-store");
+  assert.equal(good.headers.get("cache-control"), "private, max-age=31536000, immutable");
   assert.equal((await get("3")).status, 404);
   assert.equal((await get("4", [".."])).status, 404);
   state.product.status = "draft"; assert.equal((await get()).status, 404);

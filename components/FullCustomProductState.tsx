@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import type { ProductOption, StoreVariant } from "@/lib/server/products";
 import { SavedCustomDesignGallery, type SavedPreview } from "./SavedCustomDesignGallery";
+import { matchingSpecificationVariant } from "./ProductSpecificationPicker";
 
 export type PricedCustomVariant = Pick<StoreVariant, "id" | "title" | "optionValues"> & { priceCents: number };
 
@@ -17,6 +18,7 @@ type ProductState = {
   preferredDraftId?: string;
   reuseFromDraftId?: string;
   choose: (name: string, value: string) => void;
+  chooseVariant: (id: string) => void;
   previewLoaded: (preview: SavedPreview | null) => void;
 };
 
@@ -47,9 +49,8 @@ export function FullCustomProductState({ productId, options, variants, initialVa
 
   if (!selected) return <p className="muted">This product is not available yet.</p>;
 
-  const choose = (name: string, value: string) => {
-    const matching = variants.find((variant) => variant.optionValues[name] === value && options.every((option) => option.name === name || variant.optionValues[option.name] === selected.optionValues[option.name]))
-      ?? variants.find((variant) => variant.optionValues[name] === value);
+  const chooseVariant = (id: string) => {
+    const matching = variants.find(variant => variant.id === id);
     if (!matching || matching.id === selected.id) return;
     setVariantId(matching.id);
     setReuseFromDraftId(saved?.draftId || reuseFromDraftId);
@@ -58,8 +59,12 @@ export function FullCustomProductState({ productId, options, variants, initialVa
     setShouldAutoEdit(false);
     setPreferredDraftId(undefined);
   };
+  const choose = (name: string, value: string) => {
+    const matching = matchingSpecificationVariant(variants, options, selected, name, value);
+    if (matching) chooseVariant(matching.id);
+  };
 
-  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, reuseFromDraftId, choose, previewLoaded }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ productId, options, variants, selected, saved, loadingPreview, autoEdit: shouldAutoEdit, preferredDraftId, reuseFromDraftId, choose, chooseVariant, previewLoaded }}>{children}</Context.Provider>;
 }
 
 export function FullCustomProductGallery({ images, title, altTexts, media }: { images: string[]; title: string; altTexts?: string[]; media?: import("@/lib/product-media").ProductMediaItem[] }) {

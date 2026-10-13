@@ -102,6 +102,31 @@ CREATE UNIQUE INDEX IF NOT EXISTS customization_drafts_owner_variant
   WHERE owner_kind = 'guest';
 CREATE INDEX IF NOT EXISTS customization_drafts_updated ON customization_drafts(updated_at);
 
+-- Immutable Easy Customize cart snapshots; later detail-page edits never overwrite a bag item.
+CREATE TABLE IF NOT EXISTS easy_customization_snapshots (
+  id TEXT PRIMARY KEY,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  product_id TEXT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+  variant_id TEXT NOT NULL REFERENCES store_product_variants(id) ON DELETE CASCADE,
+  work_id TEXT NOT NULL,
+  work_revision INTEGER NOT NULL,
+  model_id TEXT NOT NULL,
+  model_version INTEGER NOT NULL,
+  model_variant_id TEXT,
+  specification_title TEXT,
+  app_id TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  design_digest TEXT NOT NULL,
+  design_reference_json TEXT NOT NULL,
+  view_id TEXT NOT NULL,
+  mime_type TEXT,
+  bytes BLOB,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS easy_snapshots_owner_design ON easy_customization_snapshots
+  (owner_kind, owner_id, product_id, variant_id, work_id, work_revision, design_digest);
+
 -- Browser-composited previews are kept by draft revision so an order retains
 -- the exact image the buyer approved even after later edits to the draft.
 CREATE TABLE IF NOT EXISTS customization_previews (

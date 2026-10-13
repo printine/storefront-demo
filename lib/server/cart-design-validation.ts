@@ -1,9 +1,11 @@
 import type { CustomizationOwner } from "./customization-drafts";
 import { previewBytesForDraftRevision } from "./customization-previews";
 import { getDb } from "./db";
-import type { ShippingCartLine } from "./shipping";
+import type { StoreCartLine } from "./shipping";
+import { validEasyCartSnapshot } from "./easy-cart-snapshots";
 
-export function validCartDesigns(cart: ShippingCartLine[], owners: CustomizationOwner[]): boolean {
+export function validCartDesigns(cart: StoreCartLine[], owners: CustomizationOwner[]): boolean {
+  if (cart.some(line => line.personalizationMode === "easy_customize" && !validEasyCartSnapshot(line.designSessionId!, line.productId, line.variantId, owners))) return false;
   const fullCustom = cart.filter((line) => line.personalizationMode === "full_custom");
   if (!fullCustom.length) return true;
   const draft = getDb().prepare(`SELECT d.owner_kind, d.owner_id, d.revision, d.model_id, d.model_version,

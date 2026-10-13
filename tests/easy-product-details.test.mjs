@@ -100,6 +100,7 @@ function page(remote, item = product()) {
     [resolve("lib/product-media"), { mergeProductMedia: () => [], sourceMediaForProduct: () => [], uploadedMedia: () => [] }],
     [resolve("lib/seo"), { NO_INDEX: {}, pageMetadata: () => ({}) }],
     [resolve("components/StoreProductGallery"), { StoreProductGallery: empty }],
+    [resolve("components/EasyCustomProductGallery"), { EasyCustomProductGallery: empty }],
     [resolve("components/ManualProductPurchase"), { ManualProductPurchase: empty }],
     [resolve("components/PrintineCustomizationPicker"), { PrintineCustomizationPicker: empty }],
     [resolve("components/FullCustomProductState"), { FullCustomProductGallery: empty, FullCustomProductState: ({ children }) => children }],
@@ -110,8 +111,10 @@ function page(remote, item = product()) {
 const customization = { fields: [{ layer_id: "name", type: "text", label: "Your name", max_length: 20, permissions: { edit: true } }] };
 test("Easy page SSR shows real store price and small editor metadata, never the editable design document", async () => {
   const html = renderToStaticMarkup(await page(source({ customization, design_data: { secret: "LARGE_EDITABLE_DOCUMENT" }, designReference: { vector: "LARGE_EDITABLE_DOCUMENT" } })));
-  for (const text of ["$26.00", "Model specifications", "ONESIZE", "5–7 days", "Polyester", "Transfer print", "Model size &amp; package reference", 'data-variant-id="local-sku"', 'data-work-revision="3"', 'data-model-version="7"', 'data-customization-context-url="/api/store/customization-context?productId=store-product&amp;variantId=local-sku"']) assert.ok(html.includes(text), text);
-  assert.ok(html.includes("<textarea"));
+  for (const text of ["$26.00", 'role="group" aria-label="Size"', "ONESIZE", "Add to bag", "5–7 days", "Polyester", "Transfer print", "Model size &amp; package reference", 'data-variant-id="local-sku"', 'data-work-revision="3"', 'data-model-version="7"', 'data-customization-context-url="/api/store/customization-context?productId=store-product&amp;variantId=local-sku&amp;modelVariantId=model-size"']) assert.ok(html.includes(text), text);
+  for (const text of ["Loading design…", "Personalize this design", "Free Personalization", "easy-custom-product__panel"]) assert.ok(!html.includes(text), text);
+  assert.match(html, /class="printine-store-detail__grid"><div class="printine-store-detail__media">/);
+  assert.ok(!html.includes("<textarea")); // Actual controls come from the loaded design, not catalog placeholders.
   for (const text of ["next phase", "$54.00", "LARGE_EDITABLE_DOCUMENT", "/v1/design-products/work/customization-context", 'data-variant-id="model-size"']) assert.ok(!html.includes(text), text);
 });
 
@@ -126,7 +129,7 @@ test("unavailable Easy data shows specifications but no pretend editable control
   assert.ok(!html.includes('type="color"'));
 });
 
-test("several model configurations stay read-only references to the single priced store option", async () => {
+test("approved model configurations become selectable without inventing priced store SKUs", async () => {
   const remote = source({ customization });
   remote.model.specifications = [{ name: "Size", values: ["Small", "Large"] }];
   remote.model.variants = [
@@ -134,22 +137,23 @@ test("several model configurations stay read-only references to the single price
     { id: "remote-large", name: "Large", optionValues: { Size: "Large" }, packaging: { ...box, weightGrams: 500 } },
   ];
   const html = renderToStaticMarkup(await page(remote));
-  assert.ok(html.includes("Small / Large"));
+  assert.match(html, /aria-pressed="true"[^>]*>Small<\/button>/);
+  assert.match(html, /aria-pressed="false"[^>]*>Large<\/button>/);
   assert.ok(html.includes('data-variant-id="local-sku"'));
   assert.ok(html.includes("$26.00"));
-  assert.ok(!html.includes("aria-pressed"));
+  assert.ok(!html.includes("Model specifications"));
   assert.ok(!html.includes('variantId=remote-small'));
   assert.ok(!html.includes('variantId=remote-large'));
 });
 
-test("readable templates with unconfirmed edit permissions do not expose usable form controls", async () => {
+test("catalog rule permissions do not drive the lazy-loaded customConfig controls", async () => {
   for (const editable of [false, undefined]) {
     const html = renderToStaticMarkup(await page(source({ customization, customizationContext: { available: true, editable, reason: "unknown_layer_id: private-template-id" } })));
     assert.ok(html.includes("$26.00"));
     assert.ok(html.includes("ONESIZE"));
-    assert.ok(html.includes("Personalization settings need review."));
+    for (const text of ["Loading design…", "Personalize this design", "Free Personalization", "easy-custom-product__panel"]) assert.ok(!html.includes(text), text);
     assert.ok(html.includes('data-customization-available="true"'));
-    assert.ok(html.includes('data-customization-editable="false"'));
+    assert.ok(!html.includes('data-customization-editable='));
     assert.ok(!html.includes("<textarea"));
     assert.ok(!html.includes('type="file"'));
     assert.ok(!html.includes("private-template-id"));

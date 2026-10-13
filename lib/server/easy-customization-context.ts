@@ -2,6 +2,7 @@ import { customizationBasePlate, customizationPreviewViews, customizationProduct
 import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { getProduct, type StoreProduct } from "./products";
 import { MAX_DESIGN_DOCUMENT_BYTES } from "../design-payload";
+import type { EasyPreviewContext } from "../easy-preview";
 
 type Row = Record<string, unknown>;
 const record = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -94,7 +95,7 @@ export async function easyCustomizationContext(productId: string, variantId: str
     !record(manifest) || manifest.id !== remote.modelId || manifest.version !== remote.modelVersion ||
     !Array.isArray(manifest.variants) || !Array.isArray(manifest.placements) || !manifest.placements.length || !Array.isArray(manifest.views) ||
     !record(design) || design.modelId !== remote.modelId || design.modelVersion !== remote.modelVersion || !record(design.design_data) ||
-    !record(permissions) || !Array.isArray(permissions.fields) || !Array.isArray(remote.assets) ||
+    !Array.isArray(remote.assets) ||
     !record(remote.model) || remote.model.id !== remote.modelId || remote.model.frozenVersion !== remote.modelVersion)
     throw new PrintineApiError("The approved work or frozen Model data no longer matches this product.", 409);
   if (manifest.placements.some(item => !record(item) || typeof item.id !== "string" ||
@@ -104,6 +105,8 @@ export async function easyCustomizationContext(productId: string, variantId: str
     throw new PrintineApiError("The frozen Model geometry is unavailable.", 409);
   const selectedModelVariant = modelVariantId ? manifest.variants.find(item => record(item) && item.id === modelVariantId) : null;
   if (modelVariantId && !selectedModelVariant) throw new PrintineApiError("The selected Model specification is unavailable.", 409);
+  if (modelVariantId && variant.sourceVariantId && modelVariantId !== variant.sourceVariantId)
+    throw new PrintineApiError("The selected Model specification does not match this store SKU.", 409);
   const latest = easyCustomizationProduct(productId);
   const latestVariant = latest.variants.find(item => item.id === variantId);
   if (latest.sourceId !== product.sourceId || latest.sourceVersion !== product.sourceVersion || latest.sourceModelId !== product.sourceModelId ||
@@ -129,12 +132,13 @@ export async function easyCustomizationContext(productId: string, variantId: str
     return "";
   });
   return {
-    schemaVersion: 1, mode: "easy_customize", workId: remote.workId, revision: remote.revision,
-    modelId: remote.modelId, modelVersion: remote.modelVersion, basePlate,
+    schemaVersion: 1, mode: "easy_customize", workId: product.sourceId!, revision: product.sourceVersion!,
+    modelId: product.sourceModelId!, modelVersion: Number(remote.modelVersion), basePlate,
     previewViews: customizationPreviewViews(context, basePlate), productInfo: customizationProductInfo(context),
     store: { productId: product.id, variantId: variant.id, sku: variant.sku, priceCents: variant.priceCents,
       currency: product.currency, sourceVariantId: variant.sourceVariantId },
-    model: publicModel(remote.model), modelVariantId: modelVariantId ?? null, designReference: design, customization: permissions,
+    model: publicModel(remote.model), modelVariantId: modelVariantId ?? null,
+    designReference: design as Row & EasyPreviewContext["designReference"], customization: permissions,
     assets: rows(remote.assets).map(asset => ({ id: asset.id, url: asset.url, mime: asset.mime, role: asset.role })),
     approvedCustomization: remote.approvedCustomization, permissionIssues: remote.permissionIssues,
     capabilities: { approvedTemplateRead: true, editable: remote.editable === true, draftSave: false, checkout: false },

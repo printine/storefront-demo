@@ -5,11 +5,12 @@ import { withTransaction } from "./catalog";
 import type { CustomizationOwner } from "./customization-drafts";
 import { validCartDesigns } from "./cart-design-validation";
 import { getDb } from "./db";
-import { parseCart, type ShippingCartLine } from "./shipping";
+import { parseCart, type StoreCartLine } from "./shipping";
 
 type Row = {
   id: string; product_id: string; variant_id: string; quantity: number;
   design_session_id: string | null; design_reference: string | null;
+  specification_title?: string | null;
 };
 type Action = "add" | "set" | "remove" | "clear" | "merge";
 type Mutation = { action: Action; mutationId: string; line?: unknown; lines?: unknown; itemId?: unknown; quantity?: unknown; incrementExisting?: unknown };
@@ -19,15 +20,19 @@ export class CustomerCartError extends Error {
 }
 
 function rows(customerId: string, db: DatabaseSync): Row[] {
-  return db.prepare(`SELECT id, product_id, variant_id, quantity, design_session_id, design_reference
-    FROM customer_cart_items WHERE customer_id=? ORDER BY created_at, id`).all(customerId) as Row[];
+  return db.prepare(`SELECT c.id, c.product_id, c.variant_id, c.quantity, c.design_session_id, c.design_reference, e.specification_title
+    FROM customer_cart_items c LEFT JOIN easy_customization_snapshots e ON e.id=c.design_session_id
+      AND e.owner_kind='customer' AND e.owner_id=c.customer_id
+    WHERE c.customer_id=? ORDER BY c.created_at, c.id`).all(customerId) as Row[];
 }
 
 function toItem(row: Row): CartItem {
   return row.design_session_id && row.design_reference
     ? { id: row.id, productId: row.product_id, variantId: row.variant_id, quantity: row.quantity,
-      personalizationMode: "full_custom", designSessionId: row.design_session_id, designReference: row.design_reference,
-      previewUrl: `/api/store/customizations/${encodeURIComponent(row.design_session_id)}/preview?revision=${encodeURIComponent(row.design_reference)}` }
+      personalizationMode: row.design_session_id.startsWith("ec_") ? "easy_customize" : "full_custom", designSessionId: row.design_session_id, designReference: row.design_reference,
+      ...(row.specification_title ? { specificationTitle: row.specification_title } : {}),
+      previewUrl: row.design_session_id.startsWith("ec_") ? `/api/store/easy-customizations/${encodeURIComponent(row.design_session_id)}/preview`
+        : `/api/store/customizations/${encodeURIComponent(row.design_session_id)}/preview?revision=${encodeURIComponent(row.design_reference)}` }
     : { id: row.id, productId: row.product_id, variantId: row.variant_id, quantity: row.quantity };
 }
 
@@ -35,13 +40,13 @@ export function customerCart(customerId: string, db = getDb()): CartItem[] {
   return rows(customerId, db).map(toItem);
 }
 
-function validatedLines(value: unknown, owners: CustomizationOwner[], db: DatabaseSync): ShippingCartLine[] {
-  const parsed = parseCart(value, db);
+function validatedLines(value: unknown, owners: CustomizationOwner[], db: DatabaseSync): StoreCartLine[] {
+  const parsed = parseCart(value, db, true);
   if (!parsed || !validCartDesigns(parsed, owners)) throw new CustomerCartError("A product or saved design in your bag is unavailable. Review your bag and try again.", 409);
   return parsed;
 }
 
-function addLine(customerId: string, line: ShippingCartLine, incrementExisting: boolean, db: DatabaseSync) {
+function addLine(customerId: string, line: StoreCartLine, incrementExisting: boolean, db: DatabaseSync) {
   const key = line.designSessionId ? `d:${line.designSessionId}` : `m:${line.variantId}`;
   const existing = db.prepare("SELECT id, quantity FROM customer_cart_items WHERE customer_id=? AND line_key=?")
     .get(customerId, key) as { id: string; quantity: number } | undefined;
@@ -63,6 +68,8 @@ function addLine(customerId: string, line: ShippingCartLine, incrementExisting: 
 
 function claimGuestDesigns(customerId: string, owners: CustomizationOwner[], db: DatabaseSync) {
   for (const owner of owners.filter((item) => item.kind === "guest")) {
+    db.prepare("UPDATE easy_customization_snapshots SET owner_kind='customer', owner_id=? WHERE owner_kind='guest' AND owner_id=?")
+      .run(customerId, owner.id);
     db.prepare("UPDATE customization_drafts SET owner_kind='customer', owner_id=? WHERE owner_kind='guest' AND owner_id=?")
       .run(customerId, owner.id);
     db.prepare("UPDATE customization_previews SET owner_kind='customer', owner_id=? WHERE owner_kind='guest' AND owner_id=?")

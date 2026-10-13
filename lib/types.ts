@@ -75,6 +75,7 @@ export type CartItem = {
   designSessionId?: string;
   designReference?: string;
   previewUrl?: string;
+  specificationTitle?: string;
   personalizationMode?: Exclude<PersonalizationMode, "ready_to_buy">;
   snapshot?: Record<string, string>;
 };
