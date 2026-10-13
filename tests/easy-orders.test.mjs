@@ -35,8 +35,9 @@ function fixture(t) {
       { id: "name", type: "text", text: "Hello", customConfig: { maxCount: 50 } },
       { id: "photo", type: "image", src: approved, customConfig: { moveable: true } },
     ] } } } };
-  const product = { id: "easy", sourceId: "work", sourceVersion: 4, sourceAppId: "app", sourceEnvironment: "development" };
+  const product = { id: "easy", sourceId: "work", sourceVersion: 4, sourceAppId: "app", sourceEnvironment: "development", sourceModelId: "umbrella", variants: [{id:"easy-variant",status:"active",priceCents:5000}] };
   let remote, failAssets = false;
+  const control={active:0,peak:0,gate:null,contextReads:0};
   class PrintineApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
   const cache = new Map();
   function load(file) {
@@ -50,7 +51,11 @@ function fixture(t) {
         verifySavedConnection: async () => ({ appId: "app", environment: "development", scopes: ["orders:write", "orders:read"] }),
         printineRequest: async (path, init = {}) => {
           calls.push({ path, init });
-          if (path.includes("/customization-assets/")) return new Response(failAssets ? "missing" : png, { status: failAssets ? 404 : 200, headers: { "content-type": "image/png" } });
+          if (path.includes("/customization-assets/")) {
+            control.active++; control.peak=Math.max(control.peak,control.active);
+            try { if(control.gate) await control.gate; return new Response(failAssets ? "missing" : png, { status: failAssets ? 404 : 200, headers: { "content-type": "image/png" } }); }
+            finally { control.active--; }
+          }
           if (path === "/v1/orders") {
             const body = JSON.parse(init.body);
             remote = { id: "remote-order", app_id: "app", environment: "development", status: "created", order_version: 1, external_order_id: body.external_order_id,
@@ -65,6 +70,7 @@ function fixture(t) {
       if (path === resolve("lib/server/easy-customization-context.ts")) return {
         easyCustomizationProduct: () => product,
         easyCustomizationContext: async (_p, _v, variant) => {
+          control.contextReads++;
           if (variant && !context.model.variants.some(v => v.id === variant)) throw new PrintineApiError("Selected variant unavailable",409);
           return { ...structuredClone(context), modelVariantId: variant ?? null };
         },
@@ -82,9 +88,9 @@ function fixture(t) {
   const orders = load(resolve("lib/server/demo-orders.ts"));
   const shipping = load(resolve("lib/server/shipping.ts"));
   const fulfillment = load(resolve("lib/server/printine-fulfillment.ts"));
-  async function save({ upload = false, noVariant = false } = {}) {
+  async function save({ upload = false, noVariant = false, text = "Buyer 修改 😀" } = {}) {
     const data = structuredClone(context.designReference.design_data);
-    data.front.objects[1].text = "Buyer 修改 😀";
+    data.front.objects[1].text = text;
     if (upload) {
       db.prepare("INSERT INTO customization_images(id,owner_kind,owner_id,mime_type,file_name,bytes,created_at) VALUES(?,'guest','buyer','image/png','buyer-photo.png',?,1)").run(uploadedId,png);
       const photo = data.front.objects[2]; photo.src = photo.originSrc = `/api/store/customization-images/${uploadedId}`;
@@ -106,7 +112,7 @@ function fixture(t) {
     const quote=shipping.createShippingQuotes(cart,destination,db).options[0];
     return {cart,quoteId:quote.quoteId,email:"buyer@example.test",address:{firstName:"Test",lastName:"Buyer",country:"US",address1:"1 Test St",city:"New York",state:"NY",postal:"10001"},idempotencyKey:`idem_${randomUUID()}`,accessToken:`gst_${randomUUID()}`};
   }
-  return {db,owner,calls,context,save,full,checkout,prepare,orders,fulfillment,artwork,load,failAssets:()=>{failAssets=true;}};
+  return {db,owner,calls,context,control,save,full,checkout,prepare,orders,fulfillment,artwork,load,failAssets:()=>{failAssets=true;}};
 }
 
 test("mixed Full Custom and Easy checkout freezes prices, chosen variant, edits, preview and downloadable assets", async t => {
@@ -194,4 +200,24 @@ test("the frozen Easy artwork manifest and layout satisfy the actual Fulfillment
   assert.equal(layout.objects[2].src,layout.objects[0].src);
   assert.equal(layout.objects[1].text,"Buyer 修改 😀");
   assert.deepEqual(layout.workspaceMetadata,{width:1600,height:800});
+});
+
+
+test("approved image reads overlap up to three and deduplicate templates and sources across cart designs",async t=>{
+  const f=fixture(t);
+  for(let i=2;i<=4;i++) {
+    const url=`/api/store/easy-customization-assets/easy/asset${i}.png?revision=4`;
+    f.context.assets.push({id:`asset${i}.png`,url,role:"image",mime:"image/png"});
+    f.context.designReference.design_data.front.objects.push({id:`image-${i}`,type:"image",src:url});
+  }
+  const one=await f.save(),two=await f.save({text:"Another buyer design"});
+  let release;f.control.gate=new Promise(resolve=>{release=resolve;});
+  f.control.contextReads=0;
+  const preparing=f.prepare([one,two],[f.owner],"https://shop.invalid");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.control.active,3,"network reads overlap before any response is released");
+  release();const prepared=await preparing;
+  assert.equal(prepared.size,2);assert.equal(f.control.peak,3);
+  assert.equal(f.control.contextReads,1);
+  assert.equal(f.calls.filter(call=>call.path.includes("customization-assets")).length,4);
 });

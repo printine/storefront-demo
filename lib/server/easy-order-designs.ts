@@ -41,6 +41,9 @@ async function imageBytes(response: Response) {
 /** Resolve only authorized approved-work assets. Nothing is archived remotely before the order is confirmed. */
 export async function prepareEasyOrderDesigns(input: unknown, owners: CustomizationOwner[], origin: string) {
   const db = getDb(), prepared = new Map<string, PreparedEasyOrderDesign>();
+  // Request-local only: validate each owner independently and never share across Apps or environments.
+  const contexts = new Map<string, Promise<Awaited<ReturnType<typeof easyCustomizationContext>>>>();
+  const images = new Map<string, Promise<{ mime: string; bytes: Uint8Array }>>();
   for (const line of parseCart(input, db) ?? []) {
     if (line.personalizationMode !== "easy_customize") continue;
     const id = line.designSessionId!;
@@ -51,7 +54,13 @@ export async function prepareEasyOrderDesigns(input: unknown, owners: Customizat
       model_id: string; model_version: number; model_variant_id: string | null; work_id: string; work_revision: number;
       app_id: string; environment: string; specification_title: string | null;
     };
-    const context = await easyCustomizationContext(line.productId, line.variantId, row.model_variant_id ?? undefined);
+    const contextKey = JSON.stringify([row.app_id, row.environment, line.productId, line.variantId, row.work_revision, row.model_variant_id]);
+    let contextRead = contexts.get(contextKey);
+    if (!contextRead) {
+      contextRead = easyCustomizationContext(line.productId, line.variantId, row.model_variant_id ?? undefined);
+      contexts.set(contextKey, contextRead);
+    }
+    const context = await contextRead;
     if (context.workId !== row.work_id || context.revision !== row.work_revision || context.modelId !== row.model_id ||
       context.modelVersion !== row.model_version || !row.model_variant_id || !context.model.variants.some(variant => variant.id === row.model_variant_id))
       throw new PrintineApiError("The approved work or selected Model specification changed. Add the design again.", 409);
@@ -69,44 +78,71 @@ export async function prepareEasyOrderDesigns(input: unknown, owners: Customizat
       throw new PrintineApiError("The saved design belongs to another App or environment.", 409);
     const artworks = new Map<string, PreparedArtwork>(), localized = new Map<string, string>();
     const provenance: Row[] = []; let total = 0;
-    async function visit(value: unknown, depth = 0): Promise<void> {
+    const sources = new Set<string>();
+    function collect(value: unknown, depth = 0): void {
       if (depth > 128) throw new PrintineApiError("The order design nesting is invalid.", 409);
-      if (Array.isArray(value)) { for (const child of value) await visit(child, depth + 1); return; }
+      if (Array.isArray(value)) { for (const child of value) collect(child, depth + 1); return; }
       if (!record(value)) return;
       if (String(value.type).toLowerCase() === "image") {
         const source = value.originSrc || value.src;
         if (typeof source !== "string") throw new PrintineApiError("An order image has no source.", 409);
-        if (!/^\/api\/store\/customization-images\/[a-f0-9-]{36}$/.test(source)) {
-          let local = localized.get(source);
-          if (!local) {
-            const asset = context.assets.find(candidate => candidate.url === source);
-            if (!asset || !["artwork", "image"].includes(String(asset.role)))
-              throw new PrintineApiError("The design image is outside this approved work.", 409);
-            const url = new URL(source, origin), prefix = `/api/store/easy-customization-assets/${encodeURIComponent(product.id)}/`;
-            if (url.origin !== origin || !url.pathname.startsWith(prefix) || url.hash || url.searchParams.get("revision") !== String(row.work_revision) ||
-              [...url.searchParams.keys()].some(key => key !== "revision")) throw new PrintineApiError("The approved image revision is invalid.", 409);
-            if (artworks.size >= 30) throw new PrintineApiError("The order item exceeds the 30-artwork limit.", 413);
-            const path = url.pathname.slice(prefix.length).split("/").map(decodeURIComponent);
-            const image = await imageBytes(await printineRequest(easyAssetPath(product, path, String(row.work_revision))));
-            total += image.bytes.byteLength;
-            if (total > 20000000) throw new PrintineApiError("The order item exceeds the 20 MB artwork limit.", 413);
-            const sourceId = randomUUID(); local = `/api/store/customization-images/${sourceId}`;
-            artworks.set(sourceId, { id: sourceId, file_name: `approved-${asset.id}`.slice(0, 200), mime_type: image.mime, bytes: image.bytes });
-            localized.set(source, local);
-            provenance.push({ source_id: sourceId, kind: "approved_working_asset", work_id: row.work_id, work_revision: row.work_revision, asset_id: asset.id });
-          }
+        if (!/^\/api\/store\/customization-images\/[a-f0-9-]{36}$/.test(source)) sources.add(source);
+      }
+      if (Array.isArray(value.objects)) collect(value.objects, depth + 1);
+      if (value.backgroundImage) collect(value.backgroundImage, depth + 1);
+    }
+    for (const layout of Object.values(reference.design_data as Row)) collect(layout);
+    if (sources.size > 30) throw new PrintineApiError("The order item exceeds the 30-artwork limit.", 413);
+    const pending = [...sources]; let next = 0;
+    // Three bounded reads overlap network latency without loading an unbounded number of image bodies.
+    async function readImages() {
+      while (next < pending.length) {
+        const source = pending[next++];
+        const asset = context.assets.find(candidate => candidate.url === source);
+        if (!asset || !["artwork", "image"].includes(String(asset.role)))
+          throw new PrintineApiError("The design image is outside this approved work.", 409);
+        const url = new URL(source, origin), prefix = `/api/store/easy-customization-assets/${encodeURIComponent(product.id)}/`;
+        if (url.origin !== origin || !url.pathname.startsWith(prefix) || url.hash || url.searchParams.get("revision") !== String(row.work_revision) ||
+          [...url.searchParams.keys()].some(key => key !== "revision")) throw new PrintineApiError("The approved image revision is invalid.", 409);
+        const path = url.pathname.slice(prefix.length).split("/").map(decodeURIComponent);
+        const remotePath = easyAssetPath(product, path, String(row.work_revision));
+        const imageKey = JSON.stringify([row.app_id, row.environment, remotePath]);
+        let imageRead = images.get(imageKey);
+        if (!imageRead) {
+          imageRead = printineRequest(remotePath).then(imageBytes);
+          images.set(imageKey, imageRead);
+        }
+        const image = await imageRead;
+        if (image.mime !== asset.mime) throw new PrintineApiError("The approved image content type changed.", 409);
+        total += image.bytes.byteLength;
+        if (total > 20000000) throw new PrintineApiError("The order item exceeds the 20 MB artwork limit.", 413);
+        const sourceId = randomUUID();
+        localized.set(source, `/api/store/customization-images/${sourceId}`);
+        artworks.set(sourceId, { id: sourceId, file_name: `approved-${asset.id}`.slice(0, 200), mime_type: image.mime, bytes: image.bytes });
+        provenance.push({ source_id: sourceId, kind: "approved_working_asset", work_id: row.work_id, work_revision: row.work_revision, asset_id: asset.id });
+      }
+    }
+    // Settle every in-flight read before rejecting so detached tasks never outlive preparation.
+    const results = await Promise.allSettled(Array.from({ length: Math.min(3, pending.length) }, readImages));
+    const failure = results.find(result => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+    function localize(value: unknown): void {
+      if (Array.isArray(value)) { value.forEach(localize); return; }
+      if (!record(value)) return;
+      if (String(value.type).toLowerCase() === "image") {
+        const local = localized.get(String(value.originSrc || value.src));
+        if (local) {
           value.src = local; value.originSrc = local;
           if (value.fullSizeSrc !== undefined) value.fullSizeSrc = local;
         }
-        // Designer provenance is metadata, not a Fabric Pattern source. Keep it outside render objects.
+        // Designer provenance is metadata, not a Fabric Pattern source.
         if (record(value.source) && value.source.kind === "approved_design_asset") delete value.source;
       }
-      // Preserve authoritative object arrays and remove their stale serialized editor copy.
       if (Array.isArray(value.objects) && typeof value.object === "string") delete value.object;
-      if (Array.isArray(value.objects)) await visit(value.objects, depth + 1);
-      if (value.backgroundImage) await visit(value.backgroundImage, depth + 1);
+      if (Array.isArray(value.objects)) localize(value.objects);
+      if (value.backgroundImage) localize(value.backgroundImage);
     }
-    for (const layout of Object.values(reference.design_data as Row)) await visit(layout);
+    for (const layout of Object.values(reference.design_data as Row)) localize(layout);
     reference.asset_provenance = provenance;
     prepared.set(id, { id, digest: row.design_digest, owner: { kind: row.owner_kind, id: row.owner_id },
       modelId: row.model_id, modelVersion: row.model_version, sourceVariantId: row.model_variant_id,

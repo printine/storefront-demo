@@ -27,6 +27,7 @@ function fixture() {
       assets: [{ id: "artwork", role: "artwork", mime: "image/webp", url: url("artwork") }] },
   };
   const cache = new Map();
+  const database = {prepare: () => ({get: () => ({encrypted_key: state.credential ?? "key"})})};
   class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
@@ -34,6 +35,7 @@ function fixture() {
     mod.require = id => {
       if (!id.startsWith(".") && !id.startsWith("@/")) return require(id);
       const target = id.startsWith("@/") ? resolve(`${id.slice(2)}.ts`) : resolve(dirname(file), `${id}.ts`);
+      if (target === resolve("lib/server/db.ts")) return {getDb: () => database};
       if (target === resolve("lib/server/products.ts")) return { getProduct: id => id === "product" ? state.product : null };
       if (target === resolve("lib/server/printine.ts")) return { PrintineApiError: ApiError, connectionStatus: () => state.connection,
         printineRequest: async path => { state.requests.push(path); state.afterFetch?.();
@@ -148,4 +150,32 @@ test("resource proxy streams approved bytes and enforces publication, resource p
   assert.equal((await get("4", [".."])).status, 404);
   state.product.status = "draft"; assert.equal((await get()).status, 404);
   assert.equal(state.requests.length, 1);
+});
+
+
+test("cart save can reuse the recently validated editor template, but checkout and public reads always revalidate", async () => {
+  const {state,api}=fixture();
+  await api.easyCustomizationContext("product","store-default");
+  const one=await api.easyCustomizationContext("product","store-default","model-small",{reuseTemplateForCart:true});
+  assert.equal(state.requests.length,1);
+  one.designReference.design_data.front.objects[0].text="changed locally";
+  const two=await api.easyCustomizationContext("product","store-default","model-small",{reuseTemplateForCart:true});
+  assert.equal(two.designReference.design_data.front.objects[0].text,"彩虹 🌈");
+  await api.easyCustomizationContext("product","store-default","model-small");
+  assert.equal(state.requests.length,2,"checkout never consumes the cart-only cache");
+  state.credential="rotated";
+  await api.easyCustomizationContext("product","store-default",undefined,{reuseTemplateForCart:true});
+  assert.equal(state.requests.length,3);
+  state.product.status="draft";
+  await assert.rejects(api.easyCustomizationContext("product","store-default",undefined,{reuseTemplateForCart:true}),/unavailable/);
+});
+
+
+test("cart template reuse expires rather than prolonging stale validation",async t=>{
+  const {state,api}=fixture();const now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  await api.easyCustomizationContext("product","store-default");
+  t.mock.method(Date,"now",()=>now+120001);
+  await api.easyCustomizationContext("product","store-default",undefined,{reuseTemplateForCart:true});
+  assert.equal(state.requests.length,2);
 });

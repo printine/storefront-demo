@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { designRequestBody } from "@/lib/design-payload";
 import { addToCart } from "@/lib/store";
 import { animateAddToBag } from "@/lib/cart-animation";
-import { easyOrderPreview } from "@/lib/easy-order-preview";
+import { easyOrderPreview, easyOrderPreviewFromLoadedImage } from "@/lib/easy-order-preview";
 import type { EasyCustomState } from "./EasyCustomProductState";
 
 type Saved = { id: string; revision: number; previewUrl: string; previewReady: boolean; specificationTitle?: string };
@@ -36,7 +36,7 @@ export function EasyAddToCart({ state, disabled = false }: { state: EasyCustomSt
       }
       if (!snapshot.previewReady) {
         // Unchanged designs reuse the approved product image; never render merely to add to bag.
-        let blob = state.preview.blob;
+        let blob = state.preview.blob ?? (state.preview.url ? await easyOrderPreviewFromLoadedImage(state.preview.url) : null);
         if (!blob && state.preview.url) {
           const original = await fetch(state.preview.url, { credentials: "same-origin" });
           if (!original.ok) throw new Error("Could not load the original preview.");

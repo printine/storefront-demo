@@ -16,6 +16,10 @@ const draftId = `cd_${randomUUID()}`;
 const preview = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
 const gatewayCalls = [];
 let rejectFirstOrder = true;
+let rejectNextOrder = false;
+let contextReads = 0;
+let releaseFirstOrder;
+const firstOrderGate = new Promise(resolve => { releaseFirstOrder = resolve; });
 let gatewayAppId = "app_auto";
 let lastOrderBody;
 const templateAsset = "/v1/design-products/work_easy/customization-assets/image.png?revision=4";
@@ -51,13 +55,17 @@ const gateway = createServer(async (request, response) => {
     gatewayCalls.push({ key: request.headers["idempotency-key"], raw });
     if (rejectFirstOrder) {
       rejectFirstOrder = false;
+      await firstOrderGate;
       response.writeHead(503); response.end(JSON.stringify({ error: { message: "Temporary Sandbox outage" } })); return;
+    }
+    if (rejectNextOrder) {
+      rejectNextOrder=false;response.writeHead(503);response.end(JSON.stringify({error:{message:"Synthetic Fulfillment outage during Easy checkout"}}));return;
     }
     lastOrderBody = JSON.parse(raw);
     response.end(JSON.stringify({ data: remoteReceipt() })); return;
   }
   if (/^\/v1\/orders\/pfc_auto_[12]$/.test(request.url)) { response.end(JSON.stringify({ data: remoteReceipt() })); return; }
-  if (request.url === "/v1/design-products/work_easy/customization-context?revision=4") { response.end(JSON.stringify(easyContext)); return; }
+  if (request.url === "/v1/design-products/work_easy/customization-context?revision=4") { contextReads++; response.end(JSON.stringify(easyContext)); return; }
   if (request.url === templateAsset) { response.setHeader("content-type", "image/png"); response.end(preview); return; }
   if (/^\/v1\/orders\/pfc_auto_[12]\/items\//.test(request.url) && ["POST", "PUT"].includes(request.method)) {
     const chunks=[]; for await(const chunk of request) chunks.push(chunk);
@@ -103,8 +111,8 @@ try {
   }
   assert.ok(ready, `Storefront did not start: ${serverLog.slice(-1000)}`);
   const call = async (path, body, cookie = "") => {
-    const response = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", "x-printine-request": "1", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
-    return { status: response.status, data: await response.json() };
+    const response = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", "x-printine-request": "1", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    return { status: response.status, timing: response.headers.get("server-timing"), data: await response.json() };
   };
   const connected = await call("/api/admin/printine/connection", { action: "connect", apiKey: key }, `printine_admin_session=${adminToken}`);
   assert.equal(connected.status, 200, JSON.stringify(connected.data));
@@ -117,10 +125,25 @@ try {
   assert.equal(quote.status, 200, JSON.stringify(quote.data));
   assert.ok(quote.data.options.length);
   const checkout = { cart, quoteId: quote.data.options[0].quoteId, email: "sandbox@example.com", address: { firstName: "Sandbox", lastName: "Buyer", country: "US", address1: "1 Test Street", city: "New York", state: "NY", postal: "10001" }, idempotencyKey: `idem_${randomUUID()}`, accessToken: `gst_${randomUUID()}` };
+  const until = async predicate => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.fail("Background fulfillment did not reach its expected state.");
+  };
+  const firstStarted = performance.now();
   const first = await call("/api/store/orders", checkout, guestCookie);
   assert.equal(first.status, 201, JSON.stringify(first.data));
-  assert.equal(gatewayCalls.length, 1);
+  const firstElapsed = Math.round(performance.now() - firstStarted);
+  assert.equal(first.data.order.fulfillmentPending, true);
+  assert.match(first.timing, /prepare_designs;dur=.*save_order;dur=.*total;dur=/);
+  // The upstream response remains blocked: receipt of 201 proves checkout no longer waits for it.
+  await until(() => gatewayCalls.length === 1);
   const snapshot = new DatabaseSync(dbPath);
+  assert.equal(snapshot.prepare("SELECT state FROM printine_order_requests WHERE order_id=?").get(first.data.order.id).state, "pending");
+  releaseFirstOrder();
+  await until(() => snapshot.prepare("SELECT state FROM printine_order_requests WHERE order_id=?").get(first.data.order.id).state === "failed");
   const failed = snapshot.prepare("SELECT state,idempotency_key,payload_json FROM printine_order_requests WHERE order_id=?").get(first.data.order.id);
   assert.equal(failed.state, "failed");
   assert.equal(JSON.parse(failed.payload_json).items.length, 1);
@@ -153,6 +176,7 @@ try {
   const second = await call("/api/store/orders", checkout, guestCookie);
   assert.equal(second.status, 201, JSON.stringify(second.data));
   assert.equal(second.data.order.id, first.data.order.id);
+  await until(() => snapshot.prepare("SELECT state FROM printine_order_requests WHERE order_id=?").get(first.data.order.id).state === "accepted");
   assert.equal(gatewayCalls.length, 2);
   assert.equal(gatewayCalls[0].key, gatewayCalls[1].key);
   assert.equal(gatewayCalls[0].raw, gatewayCalls[1].raw);
@@ -189,15 +213,23 @@ try {
   assert.equal(easySaved.status,201,JSON.stringify(easySaved.data));
   const imageUpload=await fetch(base+easySaved.data.previewUrl,{method:'POST',headers:{'content-type':'image/png','x-printine-request':'1',cookie:guestCookie},body:preview});
   assert.equal(imageUpload.status,201,await imageUpload.text());
+  assert.equal(contextReads,1,'save and preview reuse the template already validated for the editor');
   const easyCart=[{productId:'prd_easy',variantId:'var_easy',quantity:4,personalizationMode:'easy_customize',designSessionId:easySaved.data.id,designReference:'1'}];
   const easyQuote=await call('/api/store/shipping/quotes',{cart:easyCart,destination:{countryCode:'US',state:'NY',postal:'10001'}},guestCookie);
   assert.equal(easyQuote.status,200,JSON.stringify(easyQuote.data));
   const easyCheckout={...checkout,cart:easyCart,quoteId:easyQuote.data.options[0].quoteId,idempotencyKey:`idem_${randomUUID()}`,accessToken:`gst_${randomUUID()}`};
+  rejectNextOrder=true;
   const easyOrder=await call('/api/store/orders',easyCheckout,guestCookie);
   assert.equal(easyOrder.status,201,JSON.stringify(easyOrder.data));
   assert.equal(easyOrder.data.order.items[0].personalizationMode,'easy_customize');
   assert.equal(easyOrder.data.order.items[0].variant,'Size: ONESIZE');
   assert.equal(easyOrder.data.order.subtotal,200);
+  await until(() => snapshot.prepare('SELECT state FROM printine_order_requests WHERE order_id=?').get(easyOrder.data.order.id)?.state === 'failed');
+  assert.equal(snapshot.prepare('SELECT COUNT(*) AS count FROM demo_orders').get().count,2,'Easy order remains saved when Fulfillment returns 503');
+  const easyResumed=await call('/api/store/orders',easyCheckout,guestCookie);
+  assert.equal(easyResumed.status,201);assert.equal(easyResumed.data.order.id,easyOrder.data.order.id);
+  await until(() => Boolean(snapshot.prepare('SELECT artwork_archived_at FROM printine_order_requests WHERE order_id=?').get(easyOrder.data.order.id)?.artwork_archived_at));
+  assert.equal(gatewayCalls[2].key,gatewayCalls[3].key);assert.equal(gatewayCalls[2].raw,gatewayCalls[3].raw);
   assert.equal(lastOrderBody.items[0].variant_id,'source_easy_one');
   assert.equal(lastOrderBody.items[0].design_snapshot.design_data.front.objects[1].text,'Buyer 半定制 😀');
   const frozen=snapshot.prepare('SELECT artwork_archived_at,state FROM printine_order_requests WHERE order_id=?').get(easyOrder.data.order.id);
@@ -211,12 +243,14 @@ try {
   assert.equal(replayEasy.status,201,JSON.stringify(replayEasy.data)); assert.equal(replayEasy.data.order.id,easyOrder.data.order.id);
   assert.equal(gatewayCalls.length,beforeReplay,'replay must not resubmit an accepted order');
   snapshot.close();
+  console.log(`Checkout returned in ${firstElapsed} ms while the upstream order response was deliberately blocked.`);
   console.log("Automatic Sandbox order smoke passed: Full Custom/manual routing, retries, rollback, Easy checkout/admin display, exact artwork upload and retired-work replay.");
 } catch (error) {
   console.error(error);
   console.error(serverLog.slice(-2000));
   process.exitCode = 1;
 } finally {
+  releaseFirstOrder();
   child?.kill("SIGTERM");
   if (gateway.listening) await new Promise((resolve) => gateway.close(resolve));
   rmSync(temp, { recursive: true, force: true });

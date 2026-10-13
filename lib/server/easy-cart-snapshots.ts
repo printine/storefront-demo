@@ -18,7 +18,7 @@ type Snapshot = { id: string; owner_kind: string; owner_id: string; product_id: 
 export async function saveEasyCartSnapshot(owner: CustomizationOwner, owners: CustomizationOwner[], input: Record<string, unknown>, origin: string) {
   if (typeof input.productId !== "string" || typeof input.variantId !== "string" || typeof input.viewId !== "string") throw new EasyCartError("Choose a product and design view.");
   if (input.modelVariantId !== undefined && input.modelVariantId !== null && (typeof input.modelVariantId !== "string" || !input.modelVariantId || input.modelVariantId.length > 120)) throw new EasyCartError("Choose an available specification.");
-  const context = await easyCustomizationContext(input.productId, input.variantId, typeof input.modelVariantId === "string" ? input.modelVariantId : undefined);
+  const context = await easyCustomizationContext(input.productId, input.variantId, typeof input.modelVariantId === "string" ? input.modelVariantId : undefined, { reuseTemplateForCart: true });
   if (input.workId !== context.workId || input.workRevision !== context.revision || input.modelId !== context.modelId || input.modelVersion !== context.modelVersion ||
     !context.previewViews.some(view => view.viewId === input.viewId)) throw new EasyCartError("This approved design changed. Reload the product.", 409);
   const db = getDb();
@@ -77,11 +77,16 @@ export function readEasyCartPreview(id: string, owners: CustomizationOwner[], db
 export async function saveEasyCartPreview(id: string, owners: CustomizationOwner[], bytes: Uint8Array, mime: string) {
   if (bytes.byteLength < 32 || bytes.byteLength > MAX_CUSTOMIZATION_PREVIEW_BYTES || !["image/png", "image/webp"].includes(mime) || imageMime(bytes) !== mime) throw new EasyCartError("Upload a PNG or WebP preview, 5 MB or smaller.");
   const db = getDb();
-  const row = db.prepare("SELECT id,owner_kind,owner_id,product_id,variant_id,work_id,work_revision,model_id,model_version,model_variant_id,view_id FROM easy_customization_snapshots WHERE id=?")
+  const row = db.prepare("SELECT id,owner_kind,owner_id,product_id,variant_id,work_id,work_revision,model_id,model_version,model_variant_id,app_id,environment,view_id FROM easy_customization_snapshots WHERE id=?")
     .get(id) as Snapshot | undefined;
   if (!row || !owners.some(owner => owner.kind === row.owner_kind && owner.id === row.owner_id)) throw new EasyCartError("Saved design not found.", 404);
-  const context = await easyCustomizationContext(row.product_id, row.variant_id, row.model_variant_id ?? undefined);
-  if (context.workId !== row.work_id || context.revision !== row.work_revision || context.modelId !== row.model_id || context.modelVersion !== row.model_version) throw new EasyCartError("This approved design changed. Reload the product.", 409);
+  // The immutable design was validated on save. This upload only attaches its display pixels;
+  // checkout still revalidates upstream permissions and the frozen Model before ordering.
+  const product = easyCustomizationProduct(row.product_id);
+  const variant = product.variants.find(item => item.id === row.variant_id && item.status === "active" && item.priceCents !== null);
+  if (!variant || product.sourceId !== row.work_id || product.sourceVersion !== row.work_revision || product.sourceModelId !== row.model_id ||
+    product.sourceAppId !== row.app_id || product.sourceEnvironment !== row.environment ||
+    variant.sourceVariantId && variant.sourceVariantId !== row.model_variant_id) throw new EasyCartError("This approved design changed. Reload the product.", 409);
   db.prepare("UPDATE easy_customization_snapshots SET mime_type=?,bytes=? WHERE id=? AND mime_type IS NULL").run(mime, bytes, id);
   const existing = readEasyCartPreview(id, owners, db);
   if (!existing || existing.mime_type !== mime || existing.bytes.length !== bytes.length || !timingSafeEqual(Buffer.from(existing.bytes), Buffer.from(bytes))) throw new EasyCartError("A different preview is already saved for this design.", 409);

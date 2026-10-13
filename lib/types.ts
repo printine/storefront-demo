@@ -106,6 +106,7 @@ export type ConsumerStatus =
 export type OrderConsumerStatus = ConsumerStatus | "Cancelled";
 
 export type StoreOrder = {
+  fulfillmentPending?: boolean;
   orderNo: string;
   email: string;
   shippingMethod?: string;

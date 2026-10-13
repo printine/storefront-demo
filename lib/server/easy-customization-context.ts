@@ -1,3 +1,4 @@
+import { cartTemplateCache } from "./easy-template-cache";
 import { customizationBasePlate, customizationPreviewViews, customizationProductInfo, type CustomizationContext } from "./customization";
 import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { getProduct, type StoreProduct } from "./products";
@@ -84,11 +85,13 @@ async function boundedContext(response: Response): Promise<Row> {
 }
 
 /** Read-only POD handoff. A local store SKU is not an invented model-variant binding. */
-export async function easyCustomizationContext(productId: string, variantId: string, modelVariantId?: string) {
+export async function easyCustomizationContext(productId: string, variantId: string, modelVariantId?: string, options: { reuseTemplateForCart?: boolean } = {}) {
   const product = easyCustomizationProduct(productId);
   const variant = product.variants.find(item => item.id === variantId && item.status === "active" && item.priceCents !== null);
   if (!variant || variant.priceCents === null) throw new PrintineApiError("Choose an available store specification.", 409);
-  const remote = await boundedContext(await printineRequest(`/v1/design-products/${encodeURIComponent(product.sourceId!)}/customization-context?revision=${product.sourceVersion}`));
+  const templateCache = cartTemplateCache(product);
+  const reused = options.reuseTemplateForCart ? templateCache.read() : null;
+  const remote = reused ?? await boundedContext(await printineRequest(`/v1/design-products/${encodeURIComponent(product.sourceId!)}/customization-context?revision=${product.sourceVersion}`));
   const manifest = remote.manifest, design = remote.designReference, permissions = remote.customization;
   if (remote.schemaVersion !== 1 || remote.workId !== product.sourceId || remote.revision !== product.sourceVersion || remote.mode !== "easy_customize" ||
     remote.modelId !== product.sourceModelId || !Number.isSafeInteger(remote.modelVersion) || Number(remote.modelVersion) < 1 ||
@@ -113,6 +116,7 @@ export async function easyCustomizationContext(productId: string, variantId: str
     latest.sourceAppId !== product.sourceAppId || latest.sourceEnvironment !== product.sourceEnvironment ||
     latestVariant?.status !== "active" || latestVariant.priceCents !== variant.priceCents)
     throw new PrintineApiError("The product changed while loading its template. Reload and try again.", 409);
+  const cacheJson = !reused ? JSON.stringify(remote) : null;
   localizeResources(product, manifest);
   localizeResources(product, design);
   localizeResources(product, remote.assets);
@@ -131,7 +135,7 @@ export async function easyCustomizationContext(productId: string, variantId: str
     }
     return "";
   });
-  return {
+  const result = {
     schemaVersion: 1, mode: "easy_customize", workId: product.sourceId!, revision: product.sourceVersion!,
     modelId: product.sourceModelId!, modelVersion: Number(remote.modelVersion), basePlate,
     printAreas: (manifest.placements as Row[]).map(area => ({ id: area.id, name: area.name || area.code || area.id,
@@ -146,4 +150,6 @@ export async function easyCustomizationContext(productId: string, variantId: str
     capabilities: { approvedTemplateRead: true, editable: remote.editable === true, draftSave: false,
       checkout: Boolean(selectedModelVariant && product.sourceEnvironment === "development") },
   };
+  if (cacheJson) templateCache.write(cacheJson);
+  return result;
 }

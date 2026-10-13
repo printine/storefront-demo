@@ -22,7 +22,8 @@ function fixture(t) {
     model: { variants: [] }, modelVariantId: null,
     designReference: { design_data: design, background_customized: { enable: true, palette: true } },
     previewViews: [{ viewId: "studio", renderId: 1 }], basePlate: { areas: [{ name: "front", width: 500, height: 500 }], renders: [] } };
-  const product = { id: "product", sourceAppId: "app", sourceEnvironment: "development" };
+  const product = { id: "product", sourceAppId: "app", sourceEnvironment: "development", sourceId: "work", sourceVersion: 4, sourceModelId: "model", variants: [{id: "variant", status: "active", priceCents: 2600}] };
+  let contextReads = 0;
   const cache = new Map();
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
@@ -37,6 +38,7 @@ function fixture(t) {
         setCustomizationCookie: response => response.cookies.set("test-session", "owner", { httpOnly: true }),
       };
       if (path === resolve("lib/server/easy-customization-context.ts")) return { easyCustomizationContext: async (_product, _variant, modelVariantId) => {
+        contextReads++;
         if (modelVariantId && !context.model.variants.some(variant => variant.id === modelVariantId)) throw new Error("Model specification unavailable");
         return { ...structuredClone(context), modelVariantId: modelVariantId ?? null };
       }, easyCustomizationProduct: () => product };
@@ -50,7 +52,7 @@ function fixture(t) {
   const validate = load(resolve("lib/server/easy-cart-design.ts")).validateEasyCartDesign;
   const body = data => ({ productId: "product", variantId: "variant", viewId: "studio", workId: "work", workRevision: 4, modelId: "model", modelVersion: 2, designData: data ?? structuredClone(design) });
   const png = new Uint8Array(40); png.set([137,80,78,71,13,10,26,10]);
-  return { db, api, validate, context, design, owner, body, png, load };
+  return { db, api, validate, context, design, owner, body, png, load, product, contextReads: () => contextReads };
 }
 
 test("snapshot keeps edited design immutable and deduplicates retries", async t => {
@@ -178,4 +180,20 @@ test("selected Model specification is validated, frozen separately, and retained
   const line={productId:"product",variantId:"variant",quantity:1,personalizationMode:"easy_customize",designSessionId:large.id,designReference:"1",specificationTitle:"FORGED"};
   const result=mutateCustomerCart("customer",{action:"merge",mutationId:`cm_${crypto.randomUUID()}`,lines:[line]},[owner],db);
   assert.equal(result[0].specificationTitle,"Size: L");
+});
+
+
+test("display preview reuses the validated snapshot and rejects changed local provenance without another template request", async t => {
+  const f = fixture(t);
+  const saved = await f.api.saveEasyCartSnapshot(f.owner,[f.owner],f.body(),"https://shop.invalid");
+  assert.equal(f.contextReads(),1);
+  await f.api.saveEasyCartPreview(saved.id,[f.owner],f.png,"image/png");
+  assert.equal(f.contextReads(),1);
+  for (const key of ["sourceAppId","sourceEnvironment","sourceId","sourceVersion","sourceModelId"]) {
+    const original = f.product[key]; f.product[key] = "changed";
+    await assert.rejects(f.api.saveEasyCartPreview(saved.id,[f.owner],f.png,"image/png"),/design changed/);
+    f.product[key] = original;
+  }
+  f.product.variants[0].status="inactive";
+  await assert.rejects(f.api.saveEasyCartPreview(saved.id,[f.owner],f.png,"image/png"),/design changed/);
 });

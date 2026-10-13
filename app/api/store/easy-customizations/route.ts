@@ -11,8 +11,10 @@ export async function POST(request: NextRequest) {
   try {
     const body = await readDesignRequest(request);
     const owner = customizationOwner(request, true)!;
+    const started = performance.now();
     const result = await saveEasyCartSnapshot(owner, [...customizationOwners(request), owner], body, request.nextUrl.origin);
     const response = NextResponse.json(result, { status: 201, headers: { "Cache-Control": "no-store" } });
+    response.headers.set("Server-Timing", `save_design;dur=${(performance.now() - started).toFixed(1)}`);
     setCustomizationCookie(response, owner); return response;
   } catch (cause) {
     return error(cause instanceof EasyCartError || cause instanceof DesignRequestError || cause instanceof PrintineApiError ? cause.message : "Could not save the semi-custom design.",

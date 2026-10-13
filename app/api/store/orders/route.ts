@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
-import { createDemoOrder, getDemoOrderForAdmin } from "@/lib/server/demo-orders";
-import { submitFulfillment } from "@/lib/server/printine-fulfillment";
-import { listFulfillmentOrders } from "@/lib/server/fulfillment-orders";
+import { after, type NextRequest } from "next/server";
+import { createDemoOrder } from "@/lib/server/demo-orders";
+import { resumeCheckoutFulfillment, runCheckoutFulfillmentJobs } from "@/lib/server/checkout-fulfillment-jobs";
 import { PrintineApiError } from "@/lib/server/printine";
 import { customerFromRequest } from "@/lib/server/auth";
 import { customizationOwners } from "@/lib/server/customization-drafts";
@@ -15,17 +14,22 @@ export async function POST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const body = await bodyObject(request);
   if (!body) return error("Invalid checkout request.");
+  const started = performance.now();
   try {
     const owners = customizationOwners(request);
     // Accepted retries must use the original frozen order, even after the source work is retired.
     const existing = typeof body.idempotencyKey === "string" && getDb().prepare("SELECT id FROM demo_orders WHERE idempotency_key=?").get(body.idempotencyKey);
     const easyDesigns = existing ? undefined : await prepareEasyOrderDesigns(body.cart, owners, request.nextUrl.origin);
+    const preparedAt = performance.now();
     const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns);
-    for (const group of listFulfillmentOrders(saved.order.id).filter((entry) => entry.provider === "printine")) {
-      try { await submitFulfillment(saved.order.id, group.id); }
-      catch { /* Checkout is saved; each frozen request and original key remain available for retry. */ }
-    }
-    return json({ ...saved, order: getDemoOrderForAdmin(saved.order.id) ?? saved.order }, 201);
+    if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;
+    const savedAt = performance.now();
+    after(() => runCheckoutFulfillmentJobs(saved.order.id));
+    const response = json(saved, 201);
+    const finished = performance.now();
+    response.headers.set("Server-Timing", `prepare_designs;dur=${(preparedAt - started).toFixed(1)},save_order;dur=${(savedAt - preparedAt).toFixed(1)},total;dur=${(finished - started).toFixed(1)}`);
+    console.info(JSON.stringify({ event: "checkout_saved", prepare_ms: Math.round(preparedAt - started), save_ms: Math.round(savedAt - preparedAt), total_ms: Math.round(finished - started) }));
+    return response;
   }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status : 409); }
 }

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { freezeOrderArtworks, type PreparedArtwork } from "./order-artworks";
 import { validEasyCartSnapshot, readEasyCartPreview } from "./easy-cart-snapshots";
 import type { PreparedEasyOrderDesign } from "./easy-order-designs";
+import { enqueueCheckoutFulfillment } from "./checkout-fulfillment-jobs";
 import { frozenOrderItemsMetadata } from "./frozen-order-documents";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
@@ -48,6 +49,8 @@ const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((l
 
 function hydrate(row: OrderRow): DemoOrder {
   const db = getDb();
+  const fulfillmentPending = Boolean(db.prepare(`SELECT 1 FROM checkout_fulfillment_jobs j JOIN printine_order_requests r ON r.id=j.request_id
+    WHERE r.order_id=? AND j.state IN ('pending','running') LIMIT 1`).get(row.id));
   const groups = listFulfillmentOrders(row.id, db);
   const overall = overallFulfillmentStatus(groups);
   const receipts = db.prepare("SELECT fulfillment_order_id,remote_status,receipt_json FROM printine_order_requests WHERE order_id=? AND state='accepted'").all(row.id) as {fulfillment_order_id:string;remote_status:string;receipt_json:string|null}[];
@@ -67,6 +70,7 @@ function hydrate(row: OrderRow): DemoOrder {
   });
   return {
     id: row.id, createdAt: row.created_at, customerId: row.customer_id, addressUpdatedAt: row.address_updated_at, fulfillmentStatus: overall, orderNo: row.order_no, email: row.email,
+    ...(fulfillmentPending ? { fulfillmentPending: true } : {}),
     date: new Date(row.created_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     address: JSON.parse(row.address_json) as Address,
     items: snapshots.map((item, index) => {
@@ -280,8 +284,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
     for (const [index, owner] of artworkOwners) freezeOrderArtworks(db, id, index, items[index].designSnapshot!.designReference, owner, approvedArtworks.get(index));
     allocateFulfillmentOrders(db, id);
-    for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine"))
-      stageFulfillment(id, group.id);
+    for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine")) {
+      const request = stageFulfillment(id, group.id);
+      enqueueCheckoutFulfillment(request.id, db);
+    }
     if (customerId) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
   });
   return { order: getDemoOrderForAdmin(id)!, accessToken };

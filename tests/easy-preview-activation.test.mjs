@@ -130,9 +130,10 @@ test("the first edit switches to semi preview and waiting-for-current-image load
 test("unmodified add-to-bag copies the approved image, while modified designs upload their existing blob", async t => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
-  for (const generated of [false, true]) {
+  for (const mode of ["fetched", "loaded", "generated"]) {
+    const generated = mode === "generated";
     const runtime = hooks(), calls = [], blob = new Blob(["preview"], { type: generated ? "image/png" : "image/webp" });
-    let complete;
+    let complete, cartAdds=0;
     const added = new Promise(resolve => { complete = resolve; });
     const id = "ec_11111111-1111-4111-8111-111111111111", previewUrl = `/api/store/easy-customizations/${id}/preview`;
     globalThis.fetch = async (url, options) => {
@@ -146,7 +147,8 @@ test("unmodified add-to-bag copies the approved image, while modified designs up
       ["react", runtime.react],
       ["next/link", function MockLink() { return null; }],
       [resolve("lib/design-payload"), { designRequestBody: async payload => ({ headers: {}, body: JSON.stringify(payload) }) }],
-      [resolve("lib/store"), { addToCart: async line => { assert.equal(line.designSessionId, id); complete(); } }],
+      [resolve("lib/easy-order-preview"), { easyOrderPreview: async value => value, easyOrderPreviewFromLoadedImage: async () => mode === "loaded" ? blob : null }],
+      [resolve("lib/store"), { addToCart: async line => { assert.equal(line.designSessionId, id); cartAdds++; complete(); } }],
     ]);
     const { EasyAddToCart } = load("components/EasyAddToCart.tsx", mocks);
     const state = { context: approved(), variantId: "sku", modelVariantId: "small", revision: generated ? 1 : 0,
@@ -154,8 +156,13 @@ test("unmodified add-to-bag copies the approved image, while modified designs up
     const tree = EasyAddToCart({ state });
     const button = tree.props.children[0]; assert.equal(button.props.disabled, false); button.props.onClick();
     await added;
-    assert.equal(calls.some(call => call.url === "/front.webp"), !generated);
+    assert.equal(calls.some(call => call.url === "/front.webp"), mode === "fetched");
     assert.equal(calls.find(call => call.url === previewUrl).options.body, blob);
     assert.equal(calls.find(call => call.url === previewUrl).options.headers["Content-Type"], blob.type);
+    await new Promise(resolve=>setImmediate(resolve));
+    button.props.onClick();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(cartAdds,2);
+    assert.equal(calls.filter(call=>call.url==="/api/store/easy-customizations").length,1);
+    assert.equal(calls.filter(call=>call.url===previewUrl).length,1);
   }
 });

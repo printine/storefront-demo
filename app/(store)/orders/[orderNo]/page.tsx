@@ -69,6 +69,7 @@ function OrderView() {
             <span className="order-confirmation__eyebrow">{order.status}</span>
             <h1 id="order-confirmation-title">Thank you, {firstName}.</h1>
             <p>Your order is saved. You can return to this page to check its details at any time.</p>
+            {order.fulfillmentPending ? <p role="status">Your shop order is saved. Printine confirmation and artwork archival are continuing in the background.</p> : null}
             <div className="order-confirmation__actions">
               <Link className="order-confirmation__button order-confirmation__button--primary" href="/shop">Continue shopping <ArrowRight size={17} /></Link>
               <Link className="order-confirmation__button order-confirmation__button--secondary" href="/track-order">Find another order</Link>

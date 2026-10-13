@@ -270,9 +270,10 @@ export default function CheckoutPage() {
           <hr />
           <div className="row"><b>Total</b><b>{total === null ? "—" : money(total)}</b></div>
           {checkoutError ? <p className="err" role="alert">{checkoutError}</p> : null}
-          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} disabled={!authReady || Boolean(cartSyncError) || !selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
-            {placing ? "Saving order…" : "Place demo order"}
+          <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} aria-busy={placing} disabled={!authReady || Boolean(cartSyncError) || !selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
+            {placing ? <><span className="add-to-bag-spinner" aria-hidden="true" />Saving order…</> : "Place demo order"}
           </button>
+          {placing ? <p className="checkout-summary-hint" role="status">Saving your order and design files. Please keep this page open.</p> : null}
           {!selectedOption && !shippingLoading && !placing ? <p className="checkout-summary-hint">Select a delivery method to continue.</p> : null}
         </aside>
       </div>
