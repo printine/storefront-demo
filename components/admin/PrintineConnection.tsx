@@ -49,6 +49,8 @@ export function PrintineConnection() {
       <span>App {status.appId} · Workspace {status.workspaceId}</span>
       <span>Key ending in ••••{status.keySuffix}</span>
       <span>Scopes: {status.scopes?.join(", ") || "none"}</span>
+      <span>Public editor assets: {status.scopes?.includes("assets:read") ? "Enabled · assets:read" : "Unavailable · assets:read required"}</span>
+      {!status.scopes?.includes("assets:read") ? <p role="status" className="muted">To enable fonts, shapes and clipart, Rotate the key in Developer Center with POD editor assets selected, then update this shop&apos;s key. Each App/environment has at most one active key; rotation immediately revokes the old key. Product read scopes do not include asset access.</p> : null}
       <span>Last verified: {status.verifiedAt ? new Date(status.verifiedAt * 1000).toLocaleString() : "—"}</span>
       <div className="printine-connection__actions"><button type="button" className="btn" disabled={busy} onClick={verify}>Verify again</button><Link className="btn primary" href="/admin/products/import">Browse products ↗</Link><button type="button" className="btn" disabled={busy} onClick={remove}>Disconnect</button></div>
     </div> : <p className="muted">No API key connected.</p>}

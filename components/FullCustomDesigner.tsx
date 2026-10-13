@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
+import { editorLibraryAdapters } from "@/lib/editor-assets-client";
 import { addToCart } from "@/lib/store";
 import { designRequestBody } from "@/lib/design-payload";
 import { semiRendererView } from "@/lib/semi-renderer-view";
@@ -35,6 +36,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const assetNotice = "Preset colors are not configured. Use the custom color picker.";
   const [saveStage, setSaveStage] = useState("");
   const [navigateAfterClose, setNavigateAfterClose] = useState<string | null>(null);
   const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
@@ -70,6 +72,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
   };
 
   const adapters = useMemo<DesignerAdapters>(() => ({
+    library: editorLibraryAdapters(setMessage),
     uploadImage: async ({ file }) => {
       const form = new FormData();
       form.set("image", file);
@@ -186,6 +189,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
       <PrintineDesigner
         key={draft.id}
         productId={variantId}
+        assetBaseUrl={window.location.origin}
         basePlateId={editorContext.modelId}
         basePlate={editorContext.basePlate}
         initialDesignData={initialDesignData}
@@ -203,6 +207,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
         onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
     </div> : null}
     {open && saveStage ? createPortal(<p className="full-custom-page__save-status" role="status" aria-live="polite">{saveStage}</p>, document.body) : null}
+    {open && assetNotice && !message && !saveStage ? createPortal(<p className="full-custom-page__save-status" role="status">{assetNotice}</p>, document.body) : null}
     {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}
   </>;
 }

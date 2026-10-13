@@ -82,7 +82,7 @@ export class CustomizationDraftError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-export async function saveDraft(owner: CustomizationOwner, id: string, baseRevision: number, variantId: string, designData: unknown, backgroundCustomized: unknown, isPartiallyCustomized: unknown) {
+export async function saveDraft(owner: CustomizationOwner, id: string, baseRevision: number, variantId: string, designData: unknown, backgroundCustomized: unknown, isPartiallyCustomized: unknown, origin?: string) {
   const db = getDb();
   const row = db.prepare("SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
     .get(id, owner.kind, owner.id) as DraftRow | undefined;
@@ -112,7 +112,7 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   if (hasTemporaryImage(designData)) throw new CustomizationDraftError("An image has not finished uploading. Wait and save again.");
   if (backgroundCustomized !== undefined && !isRecord(backgroundCustomized)) throw new CustomizationDraftError("Invalid background settings.");
   if (isPartiallyCustomized !== undefined && isPartiallyCustomized !== 1) throw new CustomizationDraftError("Invalid customization settings.");
-  try { await archiveDesignCliparts(owner, designData); }
+  try { await archiveDesignCliparts(owner, designData, origin); }
   catch (cause) { throw new CustomizationDraftError(cause instanceof Error ? cause.message : "Could not archive the original clipart.", 422); }
   const reference = {
     schemaVersion: 1, modelId: row.model_id, modelVersion: row.model_version, variantId: row.variant_id,

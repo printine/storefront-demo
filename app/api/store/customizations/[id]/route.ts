@@ -13,7 +13,7 @@ export async function PUT(request: NextRequest, context: RouteContext<"/api/stor
   try {
     const body = await readDesignRequest(request);
     const draft = await saveDraft(owner, id, Number(body.baseRevision), String(body.variantId || ""),
-      body.designData, body.backgroundCustomized, body.isPartiallyCustomized);
+      body.designData, body.backgroundCustomized, body.isPartiallyCustomized, process.env.STORE_PUBLIC_ORIGIN || request.nextUrl.origin);
     // The editor already owns its complete design; do not echo a large document on save.
     return json(request.nextUrl.searchParams.get("response") === "summary" ? { id: draft.id, revision: draft.revision } : draft);
   } catch (cause) {

@@ -69,7 +69,7 @@ export function connectionStatus(): ConnectionStatus {
 }
 
 export class PrintineApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public requestId?: string, public code?: string) { super(message); }
 }
 
 async function remoteFetch(path: string, apiKey: string, init: RequestInit = {}, acceptedStatuses: number[] = []): Promise<Response> {
@@ -77,16 +77,20 @@ async function remoteFetch(path: string, apiKey: string, init: RequestInit = {},
     ...init,
     headers: { ...Object.fromEntries(new Headers(init.headers)), Authorization: `Bearer ${apiKey}`, Accept: "application/json, image/webp" },
     cache: "no-store",
-    signal: AbortSignal.timeout(12000),
+    signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
   });
   if (!response.ok && !acceptedStatuses.includes(response.status)) {
     let message = `Printine API returned ${response.status}.`;
+    let requestId: string | undefined, code: string | undefined;
     try {
-      const payload = await response.json() as { error?: { message?: string } | string };
+      const payload = await response.json() as { error?: { message?: string; code?: unknown } | string; request_id?: unknown };
+      const id = payload.request_id;
+      if (typeof id === "string" && /^(?:req_[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)) requestId = id;
+      if (payload.error && typeof payload.error === "object" && typeof payload.error.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.error.code)) code = payload.error.code;
       if (typeof payload.error === "string") message = payload.error;
       else if (payload.error?.message) message = payload.error.message;
     } catch { /* Keep generic status. */ }
-    throw new PrintineApiError(message, response.status);
+    throw new PrintineApiError(message, response.status, requestId, code);
   }
   return response;
 }

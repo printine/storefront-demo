@@ -11,7 +11,7 @@
   "durable_objects": { "bindings": [{ "name": "STOREFRONT_DATABASE", "class_name": "StorefrontDatabase" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StorefrontDatabase"] }],
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
-  "vars": { "PRINTINE_API_BASE_URL": "https://api.printine.dev", "NEXTJS_ENV": "production" },
+  "vars": { "PRINTINE_API_BASE_URL": "https://api.printine.dev", "NEXTJS_ENV": "production", "STORE_PUBLIC_ORIGIN": "https://demo.printine.dev" },
   "observability": { "enabled": true },
   "limits": { "cpu_ms": 30000 }
 }
