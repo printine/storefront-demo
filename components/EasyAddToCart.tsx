@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { designRequestBody } from "@/lib/design-payload";
 import { addToCart } from "@/lib/store";
+import { animateAddToBag } from "@/lib/cart-animation";
 import type { EasyCustomState } from "./EasyCustomProductState";
 
 type Saved = { id: string; revision: number; previewUrl: string; previewReady: boolean; specificationTitle?: string };
 export function EasyAddToCart({ state, disabled = false }: { state: EasyCustomState; disabled?: boolean }) {
+  const addButton = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
   const saved = useRef<{ key: string; snapshot: Saved } | null>(null);
   const [failure, setFailure] = useState("");
@@ -50,11 +52,15 @@ export function EasyAddToCart({ state, disabled = false }: { state: EasyCustomSt
         personalizationMode: "easy_customize", designSessionId: snapshot.id, designReference: String(snapshot.revision), previewUrl: snapshot.previewUrl,
         specificationTitle: snapshot.specificationTitle }, true);
       setAddedKey(key);
+      animateAddToBag(addButton.current);
     } catch (cause) { setFailure(cause instanceof Error ? cause.message : "Could not add this design to your cart."); }
     finally { busy.current = false; state.setCartPending(false); }
   }
   return <div className="easy-custom-product__purchase">
-    <button type="button" className="printine-customize__button" disabled={!ready || state.cartPending} onClick={() => void add()}>{state.cartPending ? "Adding…" : "Add to bag"}</button>
+    <button ref={addButton} type="button" className="printine-customize__button" disabled={!ready || state.cartPending}
+      aria-busy={state.cartPending} onClick={() => void add()}>
+      {state.cartPending ? <><span className="add-to-bag-spinner" aria-hidden="true" />Adding…</> : "Add to bag"}
+    </button>
     {failure ? <p className="err" role="alert">{failure}</p> : null}
     {addedKey === key ? <p role="status">Added to your bag. <Link href="/cart">View bag →</Link></p> : null}
   </div>;

@@ -1315,6 +1315,27 @@ nav.desk a:hover,
   will-change: transform, opacity;
 }
 
+.add-to-bag-spinner {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-right: 9px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: middle;
+  animation: add-to-bag-spin .7s linear infinite;
+}
+
+@keyframes add-to-bag-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .add-to-bag-spinner { animation: none; }
+}
+
 .menu-icon {
   width: 23px;
   display: grid;

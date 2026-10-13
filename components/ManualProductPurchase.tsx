@@ -3,38 +3,9 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { addToCart } from "@/lib/store";
+import { animateAddToBag } from "@/lib/cart-animation";
 
 type Variant = { id: string; title: string; priceCents: number };
-
-function animateAddToBag(button: HTMLButtonElement | null) {
-  const badge = document.querySelector<HTMLElement>("[data-cart-count]");
-  if (!button || !badge || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-  const start = button.getBoundingClientRect();
-  const end = badge.getBoundingClientRect();
-  const originX = start.left + start.width / 2;
-  const originY = start.top + start.height / 2;
-  const deltaX = end.left + end.width / 2 - originX;
-  const deltaY = end.top + end.height / 2 - originY;
-  const dot = document.createElement("span");
-  dot.className = "cart-fly-dot";
-  dot.setAttribute("aria-hidden", "true");
-  dot.style.left = `${originX - 9}px`;
-  dot.style.top = `${originY - 9}px`;
-  document.body.append(dot);
-
-  const flight = dot.animate([
-    { transform: "translate3d(0, 0, 0) scale(.7)", opacity: 1 },
-    { transform: `translate3d(${deltaX * .48}px, ${deltaY * .48 - 70}px, 0) scale(1.25)`, opacity: 1, offset: .48 },
-    { transform: `translate3d(${deltaX}px, ${deltaY}px, 0) scale(.35)`, opacity: .65 },
-  ], { duration: 720, easing: "cubic-bezier(.22, .72, .24, 1)", fill: "forwards" });
-  flight.finished.then(() => {
-    dot.remove();
-    if (badge.isConnected) badge.animate([
-      { transform: "scale(1)" }, { transform: "scale(1.34)" }, { transform: "scale(1)" },
-    ], { duration: 320, easing: "ease-out" });
-  }, () => dot.remove());
-}
 
 export function ManualProductPurchase({ productId, optionName, variants }: { productId: string; optionName: string; variants: Variant[] }) {
   const addButton = useRef<HTMLButtonElement>(null);
