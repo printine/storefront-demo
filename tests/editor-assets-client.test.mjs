@@ -30,3 +30,14 @@ test('font failures reach the host alert even when the SDK catches the rejected 
  const adapters=editorLibraryAdapters(message=>errors.push(message));
  await assert.rejects(adapters.fonts.list(),/assets:read.*Request ID/);assert.equal(errors.length,1);assert.match(errors[0],/Enable assets:read/);
 });
+
+test('colors adapter loads ordered store presets, supports empty palettes and reports failures',async t=>{
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old;});const errors=[];
+ const adapter=editorLibraryAdapters(message=>errors.push(message));
+ globalThis.fetch=async(path,init)=>{assert.equal(path,'/api/v1/editor/colors');assert.equal(init.credentials,'same-origin');return Response.json({success:true,data:['#AABBCC','#FFFFFF']});};
+ assert.deepEqual(await adapter.colors.list(),['#AABBCC','#FFFFFF']);
+ globalThis.fetch=async()=>Response.json({success:true,data:[]});assert.deepEqual(await adapter.colors.list(),[]);
+ globalThis.fetch=async()=>Response.json({success:true,data:['red']});await assert.rejects(adapter.colors.list(),/invalid color palette/);
+ globalThis.fetch=async()=>Response.json({data:null,error:{message:'Palette unavailable'}},{status:503});await assert.rejects(adapter.colors.list(),/Palette unavailable/);
+ assert.equal(errors.length,2);
+});

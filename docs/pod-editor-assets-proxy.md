@@ -1,12 +1,12 @@
 # POD 编辑器公共素材代理 V1
 
-本店铺只实现标准同源 `GET /api/v1/editor/*` 只读代理，复用服务端 `printineRequest` 和现有加密 App Key 连接记录。运行时为浏览器 SDK → 店铺代理 → 固定 Printine Gateway → 公共素材服务。
+本店铺实现标准同源 `GET /api/v1/editor/*` 公共素材只读代理，复用服务端 `printineRequest` 和现有加密 App Key 连接记录。运行时为浏览器 SDK → 店铺代理 → 固定 Printine Gateway → 公共素材服务。另有商城自己保存的 `/api/v1/editor/colors` 公共色板接口，直接读取店铺配置，不访问 Gateway；见 [商城公共色板](editor-colors.md)。
 
 标准依据为 Developer Center 的 [POD SDK 服务端 API 转发指南](../../printine-developer-center/docs/POD_SDK_API_PROXY.md)、[素材契约](../../printine-developer-center/docs/EDITOR_ASSETS.md) 和 [OpenAPI](../../printine-developer-center/apps/developer/public/openapi.json)。不新增旧路径别名、重定向或匿名素材服务回退，不更改 SDK 安装文件。
 
 ## 配置与授权
 
-店铺复用 `PRINTINE_API_BASE_URL`、`PRINTINE_CREDENTIAL_ENCRYPTION_KEY` 和 Admin → Settings → Printine 中已有的加密 Key 存储。新增的 `STORE_PUBLIC_ORIGIN` 是部署者配置的店铺准确 origin，正式使用 HTTPS，本地允许 loopback HTTP；生成文件链接不采用 Host 或转发头。`.env.example` 给出 `http://localhost:3020`，`wrangler.jsonc` 为 demo 配置 `https://demo.printine.dev`，这些配置本轮未部署。
+店铺复用 `PRINTINE_API_BASE_URL`、`PRINTINE_CREDENTIAL_ENCRYPTION_KEY` 和 Admin → Settings → Printine 中已有的加密 Key 存储。新增的 `STORE_PUBLIC_ORIGIN` 是部署者配置的店铺准确 origin，正式使用 HTTPS，本地允许 loopback HTTP；生成文件链接不采用 Host 或转发头。`.env.example` 给出 `http://localhost:3020`，`wrangler.jsonc` 为 demo 配置 `https://demo.printine.dev`。
 
 每次读取要求：
 
@@ -38,15 +38,13 @@ TTC 的元数据可能仍为 format=ttf；URL 必须保留 `.ttc`，响应为 `f
 
 错 v、资源停用或替换返回上游 404，没有旧文件缓存兜底。上游 401/403/503 保留状态及安全错误 code/清理后的 request_id，消息改为配置指引，不输出原始错误文本、凭据或堆栈。
 
-## 原生 SDK 接入及发布阻碍
+## 原生 SDK 接入
 
-实际安装版本为 `@printine/designer 0.1.12`。`FullCustomDesigner` 使用它正式的 `adapters.library.fonts.list`、`shapes.list`、`clipart.listCategories`，由 `lib/editor-assets-client.ts` 直接调用上述三个标准目录，随后转换为 SDK 视图模型。后端响应格式没有改为 SDK 的 items/pageSize。字体错误会先交给宿主 alert 再抛出，避免 SDK 内部 catch 把权限故障表现为空目录。
+实际安装版本已固定为 npm 正式包 `@printine/designer 0.1.13`。`FullCustomDesigner` 使用它正式的 `adapters.library.fonts.list`、`shapes.list`、`clipart.listCategories`，由 `lib/editor-assets-client.ts` 直接调用上述三个标准目录，随后转换为 SDK 视图模型。后端响应格式没有改为 SDK 的 items/pageSize。字体错误会先交给宿主 alert 再抛出，避免 SDK 内部 catch 把权限故障表现为空目录。
 
 `assetBaseUrl` 设置为当前店铺 origin，阻止默认访问旧 Asset Center。现有顾客私有图片 adapters、Model 和 Easy Customize 固定 revision 代理继续使用各自的访问规则，不混入公共库。
 
-**尚未满足统一路径的完整 SDK 发布条件。** 实际浏览器请求记录证明：即使使用上述原生 library adapters，0.1.12 初始化仍自动调用旧色板 `/api/v1/settings/editor`。其正式 props/LibraryAdapters 没有关闭或替换 getColors 的入口。该路径未提供服务，返回 404；无旧设置代理、无新伪造设置服务。商城没有真实公共 preset_colors 配置，宿主明确提示使用自定义颜色选择器。需要 SDK 维护者修改发行源码、提供正式的颜色能力/控制并更新安装包后，再核对是否消除该默认旧调用；不能以加载幕遮挡、patch node_modules、全局 fetch 拦截或兼容路由解决。
-
-本轮不会宣称仅替换域名即可统一全部 SDK 请求，也不会在此阻碍未解决时部署。短时令牌、浏览器直接 Gateway、私有开发者库、iframe 跨域会话不是已支持能力。
+SDK 0.1.13 正式支持 `adapters.library.colors.list`，宿主调用商城自己的 `/api/v1/editor/colors`。旧发行包的默认 `/api/v1/settings/editor` 调用已移除，正式包浏览器验收没有旧路径请求。所有代理路径维持标准目录，无旧路径别名、全局 fetch 拦截或 SDK 文件补丁。短时令牌、浏览器直接 Gateway、私有开发者库、iframe 跨域会话不是本店已支持能力。
 
 公共 PNG/JPEG/WebP 位图插画（与现有私有图片契约相同）在 Full Custom 保存时，通过同一服务端 App Key 读取允许的 clipart 文件/v，复用顾客原有私有原图存储、配额和所有权检查，重写为本店铺 private image ID。矢量对象保持原有 path/transform，不栅格化。GIF 读取可流式代理，但不因此扩大现有原图格式契约；无法归档的文件引用在保存时明确报错。这里的私有原图持久化不是公开文件代理缓存；本轮没有创建真实订单或验证生产履约/字体工厂渲染。
 
@@ -60,7 +58,7 @@ TTC 的元数据可能仍为 format=ttf；URL 必须保留 `.ttc`，响应为 `f
 - 上游 401/403/503/404、清理的 request_id/error code、连接变更、限流及错误不转为空目录。
 - 新路径位图插画保存为拥有者的原图，保留实际字节与矢量几何。
 - 浏览器真实 FontFace 加载 TTF、Fabric 读取 SVG/插画、PNG 画布导出通过；本地 TTC 2,369,592 字节、font/collection 传输通过。该系统测试字体仅本地使用，不打包或发布。
-- 实际 SDK 图形目录成功走标准路径；请求记录同时明确包含上文未消除的旧色板请求。
+- 实际 SDK 0.1.13 的图形、插画、字体及颜色请求均走标准路径，15 个素材响应均为 200，旧路径请求为 0。
 
 可复现检查：
 
@@ -75,4 +73,6 @@ node scripts/preview-editor-assets.mjs
 这些结果不是携带合法线上 assets:read Key 的生产正向联调。SDK 前置条件通过后，仍须确认店铺 Key 权限，在只读目录/文件及实际编辑页面复验，再按授权发布；不为验收自动轮换 Key 或创建真实订单。
 
 
-依赖现状存在先前遗留的不一致：package.json 声明 `@printine/designer: ^0.1.12`，pnpm-lock.yaml 的当前 importer 却仍为 `link:../printine-designer`（该本地源码 package.version 为 0.1.6），而实际 node_modules 是普通目录中的 0.1.12，不是这个 link。不能把旧锁文件条目当作已验证的 0.1.12 固定源码构建/发布机制，也不能声称全新 frozen-lockfile 安装可复现。本轮未改变 package.json、锁文件或 SDK 安装目录；等待维护者给出正式修正版及正规依赖更新后，再修复依赖一致性并验收。当前构建验证使用隔离源码副本和已安装依赖。
+## 依赖基线说明
+
+`package.json` 固定 `@printine/designer` 为 `0.1.13`，`pnpm-lock.yaml` 从旧 sibling link 更新为正式注册表包，并记录完整性摘要。已在隔离目录用 `pnpm install --frozen-lockfile` 全新安装和 `pnpm build:cloudflare` 构建，不依赖普通目录已有 node_modules 或临时 npm pack 包。既有独立脏文件 `package-lock.json` 未纳入本次依赖更新；本次可复现构建使用 pnpm 锁文件。

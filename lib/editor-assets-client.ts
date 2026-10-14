@@ -5,7 +5,7 @@ type Image = { id: string; name?: string; asset_url: string; thumbnail_url?: str
 type Font = { name: string; variants: { weight: number; style: string; url: string }[] };
 type Category = { id: string; name: string; cliparts: Image[] };
 
-/** Report failures to the host as well as throwing: SDK 0.1.12 catches font errors internally. */
+/** Report failures to the host as well as throwing: the SDK catches library errors internally. */
 export function editorLibraryAdapters(onFailure: (message: string) => void): DesignerLibraryAdapters {
   async function catalog<T>(path: string): Promise<Catalog<T>> {
     try {
@@ -22,6 +22,13 @@ export function editorLibraryAdapters(onFailure: (message: string) => void): Des
   }
   const image = (row: Image) => ({ id: row.id, name: row.name || "", url: row.asset_url, ...(row.thumbnail_url ? { thumbnailUrl: row.thumbnail_url } : {}) });
   return {
+    colors: { list: async () => {
+      const colors = (await catalog<string>("/api/v1/editor/colors")).data;
+      if (colors.some(color => typeof color !== "string" || !/^#[0-9A-F]{6}$/.test(color))) {
+        const message = "The store returned an invalid color palette."; onFailure(message); throw new Error(message);
+      }
+      return colors;
+    } },
     fonts: { list: async () => (await catalog<Font>("/api/v1/editor/fonts")).data.map(font => {
       const files = font.variants.map(file => {
         const style = file.style === "italic" ? "italic" as const : "normal" as const;

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+
 :root {
   --brand: #6c5ce7;
   --ink: #17202a;
@@ -2341,3 +2342,41 @@ dialog.printine-change-modal::backdrop { background: rgba(15, 23, 42, .48); back
 .printine-change-line small { display: block; color: #78818d; line-height: 1.7; margin-top: 6px; }
 .printine-change-address { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media(max-width:600px) { .printine-change-address { grid-template-columns: minmax(0, 1fr); } }
+
+.editor-colors-page { max-width: 1200px; }
+.editor-colors-layout { display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 22px; align-items: start; margin-top: 25px; }
+.editor-colors-card { padding: 25px; min-width: 0; }
+.editor-colors-actions, .editor-colors-heading, .editor-colors-footer { display: flex; align-items: center; gap: 10px; }
+.editor-colors-heading, .editor-colors-footer { justify-content: space-between; }
+.editor-colors-heading { margin-bottom: 22px; }
+.editor-colors-heading h2, .editor-colors-preview h2 { font-size: 17px; margin: 0 0 7px; }
+.editor-colors-heading h2 span { margin-left: 8px; font-size: 11px; color: #8996a3; font-weight: 400; white-space: nowrap; }
+.editor-colors-heading p { font-size: 12px; line-height: 1.6; margin: 0; }
+.editor-colors-page .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.editor-color-row { display: grid; grid-template-columns: 20px 42px minmax(0,1fr) 100px auto; gap: 12px; align-items: center; padding: 16px 0; border-top: 1px solid #e9edf1; }
+.editor-color-number { font-size: 11px; color: #8b97a5; }
+.editor-color-picker { width: 42px; height: 42px; padding: 3px; border: 1px solid #dce2e8; border-radius: 10px; background: #fff; cursor: pointer; }
+.editor-color-row .field { margin: 0; }
+.editor-color-row label { font-size: 11px; }
+.editor-color-row .input { padding: 9px 10px; min-width: 0; width: 100%; }
+.editor-color-hex .input { font-family: ui-monospace, monospace; font-size: 12px; }
+.editor-color-hex .input[aria-invalid=true] { border-color: #c64a54; }
+.editor-color-tools { display: flex; gap: 4px; padding-top: 20px; }
+.editor-color-tools .btn { padding: 8px; }
+.editor-color-delete { color: #b5525b; }
+.editor-colors-footer { border-top: 1px solid #e9edf1; margin-top: 12px; padding-top: 20px; font-size: 12px; }
+.editor-colors-preview { padding: 24px; }
+.editor-colors-preview-icon { display: grid; place-items: center; width: 46px; height: 46px; color: #7c66bf; background: #f0ecfa; border-radius: 12px; margin-bottom: 22px; }
+.editor-colors-preview p { font-size: 12px; line-height: 1.7; }
+.editor-color-swatches { display: flex; flex-wrap: wrap; gap: 9px; margin: 24px 0; }
+.editor-color-swatches span { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #0002; }
+.editor-colors-preview-note { border-top: 1px solid #e9edf1; padding-top: 19px; color: #596775; }
+.editor-colors-empty { text-align: center; padding: 40px 20px; color: #8590a0; }
+.editor-colors-empty > svg { margin: 0 auto 12px; color: #9a87cc; }
+.editor-colors-empty h3 { color: #384352; margin: 0 0 10px; font-size: 16px; }
+.editor-colors-empty p { font-size: 12px; line-height: 1.7; max-width: 350px; margin: 0 auto 19px; }
+.editor-colors-spinner { animation: editor-colors-spin .8s linear infinite; }
+@keyframes editor-colors-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .editor-colors-spinner { animation: none; } }
+@media (max-width: 1050px) { .editor-colors-layout { grid-template-columns: minmax(0,1fr); }.editor-colors-preview { max-width: none; } }
+@media (max-width: 650px) { .editor-colors-card { padding: 18px; }.editor-colors-heading, .editor-colors-footer { align-items: flex-start; flex-direction: column; }.editor-color-row { grid-template-columns: 32px minmax(0,1fr) 96px; gap: 10px; }.editor-color-number { display: none; }.editor-color-picker { width: 32px; height: 38px; }.editor-color-tools { grid-column: 2 / -1; padding-top: 0; justify-content: flex-end; }.editor-colors-page .head { gap: 15px; flex-wrap: wrap; } }

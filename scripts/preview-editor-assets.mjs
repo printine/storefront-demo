@@ -18,7 +18,7 @@ const font=readFileSync(fontPath),collectionPath=process.env.EDITOR_QA_TTC_PATH 
 const collection=readFileSync(collectionPath);
 const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#c54a35"/><path d="M16 42L32 58L64 24" stroke="white" stroke-width="8" fill="none"/></svg>');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==','base64');
-const requests=[],upstreamRequests=[];
+const requests=[],upstreamRequests=[],assetResponses=[];
 let gatewayOrigin,shopOrigin,results;
 const file=(path)=>gatewayOrigin+'/api/v1/editor/'+path+'?v='+version;
 const gateway=createServer(async(request,response)=>{
@@ -94,10 +94,14 @@ const shop=createServer(async(request,response)=>{
  const url=new URL(request.url,shopOrigin);requests.push(url.pathname);
  if(url.pathname==='/qa.js'||url.pathname==='/qa.css'){response.setHeader('content-type',url.pathname.endsWith('.js')?'application/javascript':'text/css');response.end(url.pathname.endsWith('.js')?js:css);return;}
  if(url.pathname==='/qa-results'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;results=JSON.parse(raw);response.end('ok');console.log(JSON.stringify({browser:results}));return;}
- if(url.pathname==='/report'){response.setHeader('content-type','text/html');response.end('<h1>Isolated SDK request report</h1><pre>'+JSON.stringify({browser:results,shopRequests:requests.filter(p=>p.startsWith('/api/')),upstreamRequests},null,2)+'</pre>');return;}
+ if(url.pathname==='/report'){response.setHeader('content-type','text/html');response.end('<h1>Isolated SDK request report</h1><pre>'+JSON.stringify({sdk:JSON.parse(readFileSync('node_modules/@printine/designer/package.json','utf8')).version,browser:results,shopRequests:requests.filter(p=>p.startsWith('/api/')),upstreamRequests,assetResponses},null,2)+'</pre>');return;}
  if(url.pathname==='/'||url.pathname==='/sdk'){response.setHeader('content-type','text/html');response.setHeader('set-cookie',`printine_customization_guest=${token}; Path=/; HttpOnly; SameSite=Lax`);response.end(html());return;}
  if(url.pathname.startsWith('/api/v1/editor/')){
-  const web=new NextRequest(shopOrigin+request.url,{method:request.method,headers:request.headers});const result=await assets.proxyEditorAssets(web,url.pathname.slice('/api/v1/editor/'.length).split('/'));
+  const web=new NextRequest(shopOrigin+request.url,{method:request.method,headers:request.headers});
+  const result=url.pathname==='/api/v1/editor/colors'
+    ? load(resolve('app/api/v1/editor/colors/route.ts')).GET(web)
+    : await assets.proxyEditorAssets(web,url.pathname.slice('/api/v1/editor/'.length).split('/'));
+  assetResponses.push({path:url.pathname,status:result.status});
   response.writeHead(result.status,Object.fromEntries(result.headers));if(result.body){const reader=result.body.getReader();for(;;){const chunk=await reader.read();if(chunk.done)break;response.write(Buffer.from(chunk.value));}}response.end();return;
  }
  response.writeHead(404);response.end('Unknown path');
