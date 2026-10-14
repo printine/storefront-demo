@@ -103,7 +103,7 @@ export async function saveCustomizationPreviewViews(owner: CustomizationOwner, d
       app_id: string; environment: string; placement_ids_json: string; design_reference_json: string; revision: number } | undefined;
   if (!draft) throw new CustomizationPreviewError("Design draft not found.", 404);
   if (draft.revision !== revision) throw new CustomizationPreviewError("The design changed. Render the current draft again.", 409);
-  const context = await customizationContext(draft.product_id, draft.variant_id, true);
+  const context = await customizationContext(draft.product_id, draft.variant_id, true, draft.model_version);
   const reference = JSON.parse(draft.design_reference_json) as { sourceVariantId?: string; design_data?: Record<string, unknown> };
   if (!context || context.manifest.id !== draft.model_id || context.manifest.version !== draft.model_version ||
     context.product.sourceAppId !== draft.app_id || context.product.sourceEnvironment !== draft.environment ||

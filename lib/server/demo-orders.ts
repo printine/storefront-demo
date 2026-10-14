@@ -259,7 +259,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       const revision = Number(line.designReference);
       const preview = previewBytesForDraftRevision(line.designSessionId!, revision);
       if (!saved || !draftOwners.some((owner) => owner.kind === saved.owner_kind && owner.id === saved.owner_id) ||
-          saved.revision !== revision || saved.model_id !== saved.source_id || saved.model_version !== saved.source_version ||
+          saved.revision !== revision || saved.model_id !== saved.source_id || !Number.isSafeInteger(saved.model_version) || saved.model_version < 1 || saved.model_version > saved.source_version ||
           saved.app_id !== saved.source_app_id || saved.environment !== saved.source_environment ||
           !preview) {
         throw new Error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.");

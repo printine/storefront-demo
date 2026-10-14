@@ -92,7 +92,7 @@ export function editorAssetOwner(owners: CustomizationOwner[]) {
     const valid = db.prepare(`SELECT 1 FROM customization_drafts d JOIN store_products p ON p.id=d.product_id
       JOIN store_product_variants v ON v.product_id=p.id AND v.id=d.variant_id
       WHERE d.owner_kind=? AND d.owner_id=? AND p.status='published' AND p.source_kind='model' AND p.customization_mode='full_custom'
-      AND v.status='active' AND v.price_cents IS NOT NULL AND d.model_id=p.source_id AND d.model_version=p.source_version
+      AND v.status='active' AND v.price_cents IS NOT NULL AND d.model_id=p.source_id AND d.model_version>0 AND d.model_version<=p.source_version
       AND d.app_id=p.source_app_id AND d.environment=p.source_environment AND d.app_id=? AND d.environment=? LIMIT 1`)
       .get(owner.kind, owner.id, connection.appId!, connection.environment!);
     if (valid) return owner;

@@ -20,7 +20,7 @@ export function validCartDesigns(cart: StoreCartLine[], owners: CustomizationOwn
     } | undefined;
     return Boolean(row && owners.some((owner) => owner.kind === row.owner_kind && owner.id === row.owner_id) &&
       row.revision === Number(line.designReference) && row.model_id === row.source_id &&
-      row.model_version === row.source_version && row.app_id === row.source_app_id &&
+      Number.isSafeInteger(row.model_version) && row.model_version > 0 && row.model_version <= row.source_version && row.app_id === row.source_app_id &&
       row.environment === row.source_environment && previewBytesForDraftRevision(line.designSessionId!, row.revision));
   });
 }

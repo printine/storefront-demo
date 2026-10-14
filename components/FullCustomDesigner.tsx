@@ -98,7 +98,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
     try {
       let context = editorContext;
       if (!context) {
-        const contextResponse = await fetch(`/api/store/customization-context?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}`, {
+        const contextResponse = await fetch(`/api/store/customization-context?productId=${encodeURIComponent(productId)}&variantId=${encodeURIComponent(variantId)}${draftId ? `&draftId=${encodeURIComponent(draftId)}` : ""}`, {
           credentials: "same-origin", cache: "no-store",
         });
         context = await responseData<EditorContext>(contextResponse);

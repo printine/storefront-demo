@@ -4,7 +4,7 @@ import { cache, Fragment } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { connectionStatus, printineRequest } from "@/lib/server/printine";
-import { availablePublishedProducts, getProduct } from "@/lib/server/products";
+import { availablePublishedProduct, getProduct } from "@/lib/server/products";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { StoreProductGallery } from "@/components/StoreProductGallery";
 import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description";
@@ -31,7 +31,7 @@ const productForView = cache(async (key: string, preview: boolean) => {
     const token = (await cookies()).get(ADMIN_COOKIE)?.value;
     return adminFromSessionToken(token) ? getProduct(key) : null;
   }
-  return (await availablePublishedProducts()).find((item) => item.id === key || item.slug === key) ?? null;
+  return availablePublishedProduct(key);
 });
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {

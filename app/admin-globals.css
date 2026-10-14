@@ -2380,3 +2380,8 @@ dialog.printine-change-modal::backdrop { background: rgba(15, 23, 42, .48); back
 @media (prefers-reduced-motion: reduce) { .editor-colors-spinner { animation: none; } }
 @media (max-width: 1050px) { .editor-colors-layout { grid-template-columns: minmax(0,1fr); }.editor-colors-preview { max-width: none; } }
 @media (max-width: 650px) { .editor-colors-card { padding: 18px; }.editor-colors-heading, .editor-colors-footer { align-items: flex-start; flex-direction: column; }.editor-color-row { grid-template-columns: 32px minmax(0,1fr) 96px; gap: 10px; }.editor-color-number { display: none; }.editor-color-picker { width: 32px; height: 38px; }.editor-color-tools { grid-column: 2 / -1; padding-top: 0; justify-content: flex-end; }.editor-colors-page .head { gap: 15px; flex-wrap: wrap; } }
+
+.product-model-version { border-top: 1px solid #e4eae7; padding-top: 14px; margin-top: 18px; font-size: 12px; line-height: 1.65; }
+.product-model-version > p { margin: 0 0 9px; }.product-model-version > p > span { color: #869399; }
+.product-model-version-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.product-model-version .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }

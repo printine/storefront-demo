@@ -26,18 +26,20 @@ type ManifestRead = { expiresAt: number; pending: Promise<Manifest> };
 const shared = globalThis as typeof globalThis & { __printineCustomizationManifests?: Map<string, ManifestRead> };
 const manifestReads = shared.__printineCustomizationManifests ??= new Map<string, ManifestRead>();
 
-export async function customizationContext(productId: string, variantId: string, fresh = false): Promise<CustomizationContext | null> {
+export async function customizationContext(productId: string, variantId: string, fresh = false, version?: number): Promise<CustomizationContext | null> {
   // Check this product only. Reading the entire catalog for every canvas asset
   // multiplies Gateway requests while composing several views.
   const product = getProduct(productId);
   if (!product || product.status !== "published" || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) return null;
+  const modelVersion = version ?? product.sourceVersion;
+  if (!Number.isSafeInteger(modelVersion) || modelVersion < 1 || modelVersion > product.sourceVersion) return null;
   const variant = product.variants.find((item) => item.id === variantId && item.status === "active" && item.priceCents !== null);
   if (!variant || variant.priceCents === null) return null;
   const connection = connectionStatus();
   if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) return null;
   let manifest: Manifest;
   try {
-    const key = JSON.stringify([connection.apiBaseUrl, connection.appId, connection.environment, connection.verifiedAt, connection.keySuffix, product.sourceId, product.sourceVersion]);
+    const key = JSON.stringify([connection.apiBaseUrl, connection.appId, connection.environment, connection.verifiedAt, connection.keySuffix, product.sourceId, modelVersion]);
     const now = Date.now();
     for (const [id, read] of manifestReads) if (read.expiresAt <= now) manifestReads.delete(id);
     let read = fresh ? undefined : manifestReads.get(key);
@@ -45,9 +47,9 @@ export async function customizationContext(productId: string, variantId: string,
       const pending = (async () => {
         const [source, snapshot] = await Promise.all([
           printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}`).then(response => response.json() as Promise<{ id: string; publishedVersion: number }>),
-          printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}/manifest?version=${product.sourceVersion}`).then(response => response.json() as Promise<Manifest>),
+          printineRequest(`/v1/models/${encodeURIComponent(product.sourceId!)}/manifest?version=${modelVersion}`).then(response => response.json() as Promise<Manifest>),
         ]);
-        if (source.id !== product.sourceId || source.publishedVersion !== product.sourceVersion) throw new Error("Model publication changed.");
+        if (source.id !== product.sourceId || !Number.isSafeInteger(source.publishedVersion) || source.publishedVersion < modelVersion) throw new Error("Published Model unavailable.");
         return snapshot;
       })();
       read = { expiresAt: now + 15_000, pending };
@@ -64,7 +66,7 @@ export async function customizationContext(productId: string, variantId: string,
     !latest || latest.status !== "published" || latest.sourceId !== product.sourceId || latest.sourceVersion !== product.sourceVersion ||
     latest.sourceAppId !== product.sourceAppId || latest.sourceEnvironment !== product.sourceEnvironment ||
     latestVariant?.status !== "active" || latestVariant.priceCents === null || latestVariant.sourceVariantId !== variant.sourceVariantId) return null;
-  if (manifest.id !== product.sourceId || manifest.version !== product.sourceVersion || !Array.isArray(manifest.variants) || !Array.isArray(manifest.placements) || !Array.isArray(manifest.views) || !manifest.placements.length) return null;
+  if (manifest.id !== product.sourceId || manifest.version !== modelVersion || !Array.isArray(manifest.variants) || !Array.isArray(manifest.placements) || !Array.isArray(manifest.views) || !manifest.placements.length) return null;
   if (manifest.placements.some((item) => !item || typeof item.id !== "string" || !Number.isFinite(item.widthMm) || !Number.isFinite(item.heightMm) || item.widthMm <= 0 || item.heightMm <= 0)) return null;
   if (manifest.views.some((view) => !view || !Array.isArray(view.layers) || view.layers.some((layer) => !layer || typeof layer.role !== "string" || !layer.frame || ![layer.frame.x, layer.frame.y, layer.frame.width, layer.frame.height].every(Number.isFinite)))) return null;
   if (variant.sourceVariantId ? !manifest.variants.some((item) => item.id === variant.sourceVariantId) : manifest.variants.length > 0) return null;
@@ -75,7 +77,7 @@ function modelAssetUrl(context: CustomizationContext, assetId: string | null): s
   if (!assetId) return "";
   const filename = context.manifest.assetFiles?.[assetId]?.fileName;
   if (!filename) return "";
-  return `/api/store/customization-model-assets/${encodeURIComponent(context.product.id)}/${encodeURIComponent(assetId)}/${encodeURIComponent(filename)}?variant=${encodeURIComponent(context.variant.id)}`;
+  return `/api/store/customization-model-assets/${encodeURIComponent(context.product.id)}/${encodeURIComponent(assetId)}/${encodeURIComponent(filename)}?variant=${encodeURIComponent(context.variant.id)}&version=${context.manifest.version}`;
 }
 
 function workspaceOverlay(width: number, height: number) {

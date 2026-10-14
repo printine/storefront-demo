@@ -84,7 +84,7 @@ test("draft saves preserve source identity and models can be inspected through t
 });
 
 for (const [name, change, message] of [
-  ["new model version", (state) => { state.remote.publishedVersion = 2; }, /Model version changed/],
+  ["missing bound snapshot after a new publication", (state) => { state.remote.publishedVersion = 2; }, /bound Model snapshot/],
   ["different variant ID", (state) => { state.remote.variants[0].id = "different"; }, /Model variants changed/],
   ["changed option mapping", (state) => { state.remote.variants[0].optionValues.Size = "Large"; }, /Model variants changed/],
   ["added remote variant", (state) => { state.remote.variants.push({ id: "extra" }); }, /Model variants changed/],

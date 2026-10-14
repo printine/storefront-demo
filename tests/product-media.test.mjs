@@ -63,7 +63,7 @@ test("media proxy is App/environment/version scoped and refuses hidden or unknow
   assert.equal((await media.productSourceMedia(product)).length, 3);
   state.connection.appId = "different"; await assert.rejects(media.productSourceMedia(product), error => error.status === 409);
   state.connection.appId = "app"; state.connection.environment = "live"; await assert.rejects(media.productSourceMedia(product), error => error.status === 409);
-  state.connection.environment = "development"; state.remote.publishedVersion = 3; await assert.rejects(media.productSourceMedia(product), error => error.status === 409);
+  state.connection.environment = "development"; state.remote.publishedVersion = 3; assert.deepEqual(await media.productSourceMedia(product), []);
   state.remote.publishedVersion = 2;
   assert.equal((await media.proxyProductMedia(request, product, "unknown")).status, 404);
   assert.equal((await media.proxyProductMedia(request, { ...product, mediaPreferences: { order: [], hidden: ["source:video:one"] } }, "video:one")).status, 404);
@@ -150,7 +150,8 @@ test("import and explicit source resync retain uploads and preferences and appen
   const prefs = { order: [`upload:${uploadId}`, "source:view:front", "source:video:one"], hidden: ["source:cover"] };
   await api.saveProduct(imported.id, { imageIds: [uploadId], mediaPreferences: prefs });
   state.remote = { ...source, publishedVersion: 3, media: [...source.media, image("view:back", { viewId: "back" })].map(item => ({ ...item, version: 3 })) };
-  await assert.rejects(media.productSourceMedia(api.getProduct(imported.id)), error => error.status === 409);
+  assert.equal((await media.productSourceMedia(api.getProduct(imported.id))).length, 4);
+  assert.equal(api.getProduct(imported.id).sourceVersion, 2);
   const synced = await api.replaceModel(imported.id, "model");
   assert.deepEqual(synced.imageIds, [uploadId]); assert.deepEqual(synced.mediaPreferences, prefs);
   const gallery = mergeProductMedia([{ id: `upload:${uploadId}`, type: "image", name: "Own image", url: "/own" }], await media.productSourceMedia(synced), synced.mediaPreferences);

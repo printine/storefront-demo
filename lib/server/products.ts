@@ -83,6 +83,29 @@ async function remoteModel(id: string): Promise<RemoteModel> {
   return item;
 }
 
+/** Current catalog existence controls new sales; its latest version does not invalidate a published snapshot. */
+export async function pinnedModel(product: StoreProduct): Promise<RemoteModel> {
+  if (!product.sourceId || !product.sourceVersion) throw new ProductError("This product has no published Model binding.", 409);
+  const current = await remoteModel(product.sourceId);
+  if (current.publishedVersion === product.sourceVersion) return current;
+  const snapshot = await modelVersionSnapshot(product.sourceId, product.sourceVersion);
+  return { ...snapshot, name: typeof snapshot.name === "string" ? snapshot.name : product.title,
+    publishedVersion: product.sourceVersion } as RemoteModel;
+}
+
+export type ModelVersionSnapshot = { id: string; version: number; name?: string; variants: NonNullable<RemoteModel["variants"]>;
+  placements: Record<string, unknown>[]; views: Record<string, unknown>[]; [key: string]: unknown };
+export async function modelVersionSnapshot(id: string, version: number): Promise<ModelVersionSnapshot> {
+  if (!validId(id) || !Number.isSafeInteger(version) || version < 1) throw new ProductError("Invalid published Model version.");
+  const snapshot = await (await printineRequest(`/v1/models/${encodeURIComponent(id)}/manifest?version=${version}`)).json() as ModelVersionSnapshot;
+  if (snapshot.id !== id || snapshot.version !== version || !Array.isArray(snapshot.variants) ||
+    !Array.isArray(snapshot.placements) || !Array.isArray(snapshot.views) ||
+    snapshot.variants.length > 250 || snapshot.variants.some(item => !item || typeof item.id !== "string" || !validId(item.id)) || new Set(snapshot.variants.map(item => item.id)).size !== snapshot.variants.length) {
+    throw new ProductError("The bound Model snapshot is unavailable or invalid.", 409);
+  }
+  return snapshot;
+}
+
 export function assertModelSourceMatches(product: StoreProduct, remote: Pick<RemoteModel, "id" | "publishedVersion" | "variants">) {
   if (remote.id !== product.sourceId || remote.publishedVersion !== product.sourceVersion) {
     throw new ProductError("Model version changed. Replace or reimport the model before publishing.", 409);
@@ -414,7 +437,7 @@ export async function saveProduct(productId: string, input: Record<string, unkno
       const connection = currentConnection();
       if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
       if (product.sourceKind === "model") {
-        const remote = await remoteModel(product.sourceId!);
+        const remote = await pinnedModel(product);
         assertModelSourceMatches(product, remote);
       } else {
         if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
@@ -486,20 +509,28 @@ export function deleteProduct(productId: string, confirmName: string) {
   product.imageIds.forEach((id) => deleteUnusedImage(db, id));
 }
 
+async function availableProduct(product: StoreProduct, current = connectionStatus()): Promise<StoreProduct | null> {
+  if (product.status !== "published") return null;
+  if (product.sourceKind === "manual") return product;
+  if (!current.connected || current.appId !== product.sourceAppId || current.environment !== product.sourceEnvironment) return null;
+  try {
+    if (product.sourceKind === "model") {
+      assertModelSourceMatches(product, await pinnedModel(product));
+      return product;
+    }
+    const remote = await remoteDesign(product.sourceId!);
+    return remote.revision === product.sourceVersion && remote.mode === product.customizationMode ? product : null;
+  } catch { return null; }
+}
+
+/** A detail/asset request must not revalidate the entire remote catalog. */
+export async function availablePublishedProduct(idOrSlug: string): Promise<StoreProduct | null> {
+  const product = getProduct(idOrSlug) ?? listProducts().find(item => item.slug === idOrSlug);
+  return product ? availableProduct(product) : null;
+}
+
 export async function availablePublishedProducts(): Promise<StoreProduct[]> {
-  const products = listProducts().filter((item) => item.status === "published");
-  const current = connectionStatus();
-  const checked = await Promise.all(products.map(async (product) => {
-    if (product.sourceKind === "manual") return product;
-    if (!current.connected || current.appId !== product.sourceAppId || current.environment !== product.sourceEnvironment) return null;
-    try {
-      if (product.sourceKind === "model") {
-        const remote = await remoteModel(product.sourceId!);
-        return remote.publishedVersion === product.sourceVersion ? product : null;
-      }
-      const remote = await remoteDesign(product.sourceId!);
-      return remote.revision === product.sourceVersion && remote.mode === product.customizationMode ? product : null;
-    } catch { return null; }
-  }));
+  const products = listProducts().filter(item => item.status === "published"), current = connectionStatus();
+  const checked = await Promise.all(products.map(product => availableProduct(product, current)));
   return checked.filter((product): product is StoreProduct => product !== null);
 }

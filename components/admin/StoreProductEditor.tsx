@@ -9,6 +9,7 @@ import type { ProductOption, StoreProduct, StoreVariant } from "@/lib/server/pro
 import type { ModelDisplayAttribute, ModelPresentation } from "@/lib/model-presentation";
 import type { ModelDetails, ModelPackaging } from "@/lib/server/model-details";
 import { ProductModelPicker } from "./ProductModelPicker";
+import { ProductModelVersion } from "./ProductModelVersion";
 import { ProductAttributesEditor, ProductModelDetails } from "./ProductModelDetails";
 import { ProductCategory, ProductOrganization } from "./ProductOrganization";
 import { ProductMediaEditor } from "./ProductMediaEditor";
@@ -263,7 +264,24 @@ export function StoreProductEditor({ id }: { id: string }) {
       </div>
       {product.sourceKind === "design_product" ? <DesignModelReference details={modelDetails} error={modelDetailsError} busy={busy || variants.length !== 1} onCopyPackaging={copyDesignPackaging} /> : null}
       <ProductAttributesEditor sourceKind={product.sourceKind} value={productAttributes} onChange={setProductAttributes} sourceDetails={modelDetails} onSave={save} busy={busy} saveError={error} />
-      <div className="box"><h3>Print-on-Demand {product.sourceKind === "manual" ? <Tag>Off</Tag> : <Tag tone="green">Enabled</Tag>}</h3>{product.sourceKind === "manual" ? <p className="muted">This is a regular store product with no Printine source.</p> : <><p className="muted">{product.sourceKind === "model" ? "One published Printine Model is connected to this product." : "This product is linked to an approved design work."}</p><div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={(event) => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : product.sourceKind === "design_product" ? "1 store SKU · model reference below" : "No Printine variants"}</div></div>{product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}</div></>}</div>
+      <div className="box">
+        <h3>Print-on-Demand {product.sourceKind === "manual" ? <Tag>Off</Tag> : <Tag tone="green">Enabled</Tag>}</h3>
+        {product.sourceKind === "manual" ? <p className="muted">This is a regular store product with no Printine source.</p> : <>
+          <p className="muted">{product.sourceKind === "model" ? "One published Printine Model is connected to this product." : "This product is linked to an approved design work."}</p>
+          <div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={event => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : product.sourceKind === "design_product" ? "1 store SKU · model reference below" : "No Printine variants"}</div></div>
+            {product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}
+          </div>
+          {product.sourceKind === "model" ? <ProductModelVersion key={product.sourceVersion} product={product} onUpgraded={updated => {
+            setProduct(updated); setOptions(updated.options);
+            const added = updated.variants.filter(item => !variants.some(existing => existing.id === item.id));
+            setVariants(current => [...current, ...added]);
+            setPrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.priceCents)])), ...current }));
+            setComparePrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.compareAtCents)])), ...current }));
+            setMediaRetry(current => current + 1);
+            setMessage(`Template upgraded to v${updated.sourceVersion}. Existing prices and store SKUs kept; saved designs keep their original version.`);
+          }} /> : null}
+        </>}
+      </div>
       <ProductSearchListing title={title} description={description} slug={slug} seoTitle={seoTitle} seoDescription={seoDescription} busy={busy} onSlugChange={setSlug} onSeoTitleChange={setSeoTitle} onSeoDescriptionChange={setSeoDescription} onSave={save} />
     </div><aside className="product-edit-side">
       <div className="box"><h3>Status</h3><select aria-label="Product status" value={status} onChange={(event) => setStatus(event.target.value as "draft" | "published")}><option value="draft">Draft</option><option value="published">Published</option></select><p className="muted">Active variants need prices before publishing.</p></div>

@@ -5,8 +5,10 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request, context: RouteContext<"/api/store/customization-model-assets/[productId]/[assetId]/[filename]">) {
   const { productId, assetId, filename } = await context.params;
-  const variantId = new URL(request.url).searchParams.get("variant") || "";
-  const selection = await customizationContext(productId, variantId);
+  const query = new URL(request.url).searchParams;
+  const variantId = query.get("variant") || "";
+  const version = query.has("version") ? Number(query.get("version")) : undefined;
+  const selection = await customizationContext(productId, variantId, false, version);
   if (!selection || !manifestAsset(selection, assetId, filename)) return new Response(null, { status: 404 });
   try {
     const { product, manifest } = selection;

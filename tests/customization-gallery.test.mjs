@@ -187,7 +187,7 @@ test("first rendered view creates a primary for an old draft with no preview", a
   assert.ok(previews.previewBytesForDraftRevision("draft", 3));
 });
 
-test("writes reject another owner, stale revisions, unknown views, MIME mismatches and changed Model publications", async t => {
+test("writes reject invalid owners, revisions, views and MIME; newer publications keep the pinned template usable", async t => {
   const { previews, state, db } = fixture(t);
   await assert.rejects(previews.saveCustomizationPreviewView({ kind: "customer", id: "other" }, "draft", 3, "back", png(), "image/png"), error => error.status === 404);
   await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 2, "back", png(), "image/png"), error => error.status === 409);
@@ -195,8 +195,10 @@ test("writes reject another owner, stale revisions, unknown views, MIME mismatch
   await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "unrenderable", png(), "image/png"), error => error.status === 404);
   await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/webp"), error => error.status === 400);
   state.version = 3;
-  await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png"), error => error.status === 409);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 0);
+  await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
+  state.manifest.version = 3;
+  await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "front", png(), "image/png"), error => error.status === 409);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 1);
 });
 
 test("context reads coalesce canvas-asset requests while source and App changes fail closed", async t => {
@@ -204,6 +206,8 @@ test("context reads coalesce canvas-asset requests while source and App changes 
   const selections = await Promise.all(Array.from({ length: 8 }, () => context.customizationContext("product", "variant")));
   assert.ok(selections.every(Boolean)); assert.equal(state.requests.length, 2);
   state.version = 3;
+  assert.equal((await context.customizationContext("product", "variant", true)).manifest.version, 2);
+  state.manifest.version = 3;
   assert.equal(await context.customizationContext("product", "variant", true), null);
   state.connection.appId = "another";
   assert.equal(await context.customizationContext("product", "variant"), null);

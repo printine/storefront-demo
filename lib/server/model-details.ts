@@ -1,4 +1,4 @@
-import { assertModelSourceMatches, getProduct, ProductError } from "./products";
+import { assertModelSourceMatches, getProduct, pinnedModel, ProductError } from "./products";
 import { connectionStatus, printineRequest } from "./printine";
 
 export type ModelPackaging = { lengthCm: number | null; widthCm: number | null; heightCm: number | null; volumeCm3: number | null; weightGrams: number | null };
@@ -42,7 +42,8 @@ export async function getModelDetails(productId: string): Promise<ModelDetails> 
     }
     modelId = work.modelId;
   }
-  const remote = await (await printineRequest(`/v1/models/${encodeURIComponent(modelId)}`)).json() as RemoteModelDetails;
+  const remote = isDesign ? await (await printineRequest(`/v1/models/${encodeURIComponent(modelId)}`)).json() as RemoteModelDetails
+    : await pinnedModel(product) as RemoteModelDetails;
   if (remote.id !== modelId || !Number.isInteger(remote.publishedVersion) || Number(remote.publishedVersion) < 1) {
     throw new ProductError("The associated published Model details are unavailable.", 409);
   }

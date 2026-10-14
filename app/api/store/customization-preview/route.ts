@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { customizationOwners } from "@/lib/server/customization-drafts";
+import { customizationOwners, customizationContextForOwnedDraft } from "@/lib/server/customization-drafts";
 import { currentPreviewForProduct } from "@/lib/server/customization-previews";
 import { customizationContext } from "@/lib/server/customization";
 import { reusableDraftForProduct } from "@/lib/server/customization-reuse";
@@ -18,7 +18,8 @@ export async function GET(request: NextRequest) {
   if (reuseFromDraftId && !/^cd_[a-f0-9-]{36}$/.test(reuseFromDraftId)) return error("Invalid design to reuse.");
   const owners = customizationOwners(request);
   if (!owners.length) return json({ previewUrl: null });
-  const context = await customizationContext(productId, variantId);
+  const context = draftId ? (await customizationContextForOwnedDraft(owners, draftId, productId, variantId))?.context
+    : await customizationContext(productId, variantId);
   if (!context) return json({ previewUrl: null });
   const candidates = owners
     .map((owner) => currentPreviewForProduct(owner, context, draftId, includeDesignData)).filter((item) => item !== null)

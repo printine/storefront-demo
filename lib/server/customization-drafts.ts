@@ -82,13 +82,28 @@ export class CustomizationDraftError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
+/** Resume an owned saved design with its original published template, including after a merchant upgrade. */
+export async function customizationContextForOwnedDraft(owners: CustomizationOwner[], id: string, productId: string, variantId: string) {
+  for (const owner of owners) {
+    const row = getDb().prepare("SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=? AND product_id=? AND variant_id=?")
+      .get(id, owner.kind, owner.id, productId, variantId) as DraftRow | undefined;
+    if (!row) continue;
+    const context = await customizationContext(productId, variantId, true, row.model_version);
+    if (!context || context.manifest.id !== row.model_id || context.product.sourceAppId !== row.app_id || context.product.sourceEnvironment !== row.environment ||
+      (JSON.parse(row.design_reference_json) as Record<string, unknown>).sourceVariantId !== (context.variant.sourceVariantId || "") ||
+      JSON.stringify(context.manifest.placements.map(item => item.id)) !== row.placement_ids_json) return null;
+    return { context, owner };
+  }
+  return null;
+}
+
 export async function saveDraft(owner: CustomizationOwner, id: string, baseRevision: number, variantId: string, designData: unknown, backgroundCustomized: unknown, isPartiallyCustomized: unknown, origin?: string) {
   const db = getDb();
   const row = db.prepare("SELECT * FROM customization_drafts WHERE id=? AND owner_kind=? AND owner_id=?")
     .get(id, owner.kind, owner.id) as DraftRow | undefined;
   if (!row) throw new CustomizationDraftError("Design draft not found.", 404);
   if (row.revision !== baseRevision) throw new CustomizationDraftError("The design changed in another tab. Reload before saving.", 409);
-  const context = await customizationContext(row.product_id, row.variant_id, true);
+  const context = await customizationContext(row.product_id, row.variant_id, true, row.model_version);
   if (!context || context.manifest.id !== row.model_id || context.manifest.version !== row.model_version ||
     context.product.sourceAppId !== row.app_id || context.product.sourceEnvironment !== row.environment ||
     JSON.stringify(context.manifest.placements.map((item) => item.id)) !== row.placement_ids_json ||
