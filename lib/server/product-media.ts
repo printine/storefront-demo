@@ -22,8 +22,7 @@ export async function productSourceMedia(product: StoreProduct, preview = false,
         data = { id: snapshot.id, publishedVersion: version, media: snapshot.media.map(item => ({ ...item, version })) };
       }
     }
-    return sourceMediaForProduct(data, { ...product, sourceVersion: data.publishedVersion! }, preview)
-      .map(item => item.version ? { ...item, url: `${item.url}?version=${item.version}` } : item);
+    return sourceMediaForProduct(data, { ...product, sourceVersion: data.publishedVersion! }, preview);
   }
   if (data.revision !== product.sourceVersion)
     throw new PrintineApiError("The Printine publication changed. Synchronize this product's source version before refreshing its gallery.", 409);

@@ -35,13 +35,16 @@ export function sourceMedia(source: unknown, productId: string, preview = false,
   });
 }
 
-/** Empty legacy galleries keep one cover; mismatched publications never borrow the latest media. */
+/** Model galleries follow the published catalog; approved designer artwork remains revision-bound. */
 export function sourceMediaForProduct(source: unknown, product: MediaProduct, preview = false): ProductMediaItem[] {
   if (product.sourceKind === "manual" || !product.sourceVersion) return [];
   const data = source && typeof source === "object" ? source as { id?: string; media?: unknown; publishedVersion?: number; revision?: number } : {};
   if (data.id !== product.sourceId) return [];
-  if ((product.sourceKind === "model" ? data.publishedVersion : data.revision) !== product.sourceVersion) return [];
-  const gallery = sourceMedia(data, product.id, preview, { kind: product.sourceKind, version: product.sourceVersion });
+  const version = product.sourceKind === "model" ? data.publishedVersion : data.revision;
+  if (!Number.isSafeInteger(version) || Number(version) < 1 ||
+    (product.sourceKind === "model" ? Number(version) < product.sourceVersion : version !== product.sourceVersion)) return [];
+  const gallery = sourceMedia(data, product.id, preview, { kind: product.sourceKind, version: version! })
+    .map(item => product.sourceKind === "model" ? { ...item, url: `${item.url}?version=${item.version}` } : item);
   if (gallery.length || data.media !== undefined && !(Array.isArray(data.media) && !data.media.length)) return gallery;
   return [{ id: "source:cover", type: "image", role: "cover", name: "Printine cover", url: `/api/${preview ? "admin" : "store"}/product-media/${encodeURIComponent(product.id)}/cover` }];
 }

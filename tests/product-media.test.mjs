@@ -102,15 +102,26 @@ test("full media metadata retains immutable versions and optional view IDs and r
   assert.deepEqual(sourceMediaForProduct({ ...source, id: "another-model" }, product), []);
 });
 
-test("missing and empty legacy galleries retain one cover while changed versions or malformed galleries do not", () => {
+test("missing and empty Model galleries retain one cover while malformed galleries do not", () => {
   for (const media of [undefined, []]) {
     const items = sourceMediaForProduct({ ...source, media }, product, true);
     assert.equal(items.length, 1); assert.equal(items[0].id, "source:cover");
     assert.equal(items[0].url, "/api/admin/product-media/product/cover");
     assert.equal(items[0].version, undefined);
   }
-  assert.deepEqual(sourceMediaForProduct({ ...source, publishedVersion: 3, media: [] }, product), []);
+  assert.equal(sourceMediaForProduct({ ...source, publishedVersion: 3, media: [] }, product)[0].id, "source:cover");
   assert.deepEqual(sourceMediaForProduct({ ...source, media: [image("bad", { mime: "application/octet-stream" })] }, product), []);
+});
+
+test("storefront galleries follow the latest Model publication without changing the pinned template", () => {
+  const latest = { ...source, publishedVersion: 3, media: source.media.map(item => ({ ...item, version: 3 })) };
+  const gallery = sourceMediaForProduct(latest, product);
+  assert.equal(gallery.length, 3);
+  assert.ok(gallery.every(item => item.version === 3 && item.url.endsWith("?version=3")));
+  assert.equal(product.sourceVersion, 2);
+  assert.deepEqual(sourceMediaForProduct({ ...latest, publishedVersion: 1 }, product), []);
+  assert.deepEqual(sourceMediaForProduct({ ...latest, id: "other" }, product), []);
+  assert.deepEqual(sourceMediaForProduct({ ...latest, id: "work", revision: 3 }, { ...product, sourceId: "work", sourceKind: "design_product" }), []);
 });
 
 test("Designer galleries contain only approved WebP angles, with no Model blanks or videos added", async (t) => {
