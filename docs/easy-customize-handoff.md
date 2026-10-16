@@ -91,7 +91,9 @@ HTTP 200 directly returns an object without a `data` envelope:
   approvedCustomization: unknown, // Original approved rules, for diagnosing inconsistencies only
   permissionIssues: unknown[],
   assets: unknown[],          // Shop-proxied working images/model assets/fonts
-  printAreas: { id: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null }[],
+  printAreas: { id: string; name: string; widthMm: number; heightMm: number;
+    maskAssetId: string | null; maskUrl: string | null;
+    editorAssetId: string | null; editorUrl: string | null }[],
   capabilities: { approvedTemplateRead: true, editable: boolean,
     draftSave: false, checkout: boolean } // Requires a selected real specification in Sandbox
 }
@@ -104,6 +106,8 @@ workspace metadata, source identities and `customConfig`. Do not infer editing
 permission from `customConfig.moveable` or use the unrestricted Full Custom
 editor for Easy works. Enforce the validated `customization.fields` and
 `capabilities.editable`.
+
+For both Full Custom and Easy Customize, `basePlate.areas[].image` prefers the complete `editorAssetId/editorUrl` SVG, containing the `bg` outline and red `cover` guides. The shop returns only its same-origin, frozen-version/revision-scoped proxy. `printAreas` keeps the separate `maskAssetId/maskUrl` for pure clipping. Legacy models without an editor resource fall back to the mask; a configured editor resource with no authorized file mapping is an error, not a substitute from another version. This does not resize existing workspaces or change saved design coordinates. Lock guide paths and exclude them from user-design saves and print exports; they are not a calibrated millimetre bleed guarantee.
 
 The shop calls the unified Gateway's
 `GET /v1/design-products/{workId}/customization-context?revision={approvedRevision}`.

@@ -1,5 +1,5 @@
 import type { BasePlate, DesignerProductInfo } from "@printine/designer";
-import { connectionStatus, printineRequest } from "./printine";
+import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { getProduct, type StoreProduct, type StoreVariant } from "./products";
 import type { CustomizationPreviewView } from "../customization-gallery";
 
@@ -11,7 +11,8 @@ type ManifestLayer = {
 type Manifest = {
   id: string; version: number;
   variants: { id: string }[];
-  placements: { id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null }[];
+  placements: { id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null;
+    editorAssetId?: string | null; maskUrl?: string | null; editorUrl?: string | null }[];
   views: { id: string; name: string; sourceAssetId: string | null; layers: ManifestLayer[] }[];
   assetFiles?: Record<string, { fileName: string }>;
 };
@@ -91,9 +92,11 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
     const scale = 1600 / Math.max(placement.widthMm, placement.heightMm);
     const width = Math.max(1, Math.round(placement.widthMm * scale));
     const height = Math.max(1, Math.round(placement.heightMm * scale));
+    const image = imageFor(placement.editorAssetId || placement.maskAssetId);
+    if (placement.editorAssetId && !image) throw new PrintineApiError("The editor print-area SVG is unavailable.", 409);
     return {
       id: placement.id, name: placement.id, display_name: placement.name || placement.code,
-      image: imageFor(placement.maskAssetId) || workspaceOverlay(width, height),
+      image: image || workspaceOverlay(width, height),
       width, height, is_default: index === 0 ? 1 : 0,
     };
   });

@@ -76,11 +76,38 @@ test("approved Easy template preserves real Fabric values and separates store SK
   assert.equal(result.customization.fields[0].placementId, "front");
   assert.equal(result.capabilities.draftSave, false);
   assert.equal(result.capabilities.checkout, true);
-  assert.deepEqual(result.printAreas, [{ id: "front", name: "front", widthMm: 100, heightMm: 200, maskAssetId: "mask" }]);
+  assert.deepEqual(result.printAreas, [{ id: "front", name: "front", widthMm: 100, heightMm: 200, maskAssetId: "mask",
+    maskUrl: "/api/store/easy-customization-assets/product/mask.webp?revision=4", editorAssetId: null, editorUrl: null }]);
   assert.equal("initialDesignData" in result, false); // Do not serialize a second copy of the template.
   assert.ok(!JSON.stringify(result).includes("/api/editor/"));
   assert.equal("salePrice" in result.model.variants[0], false);
   assert.equal("costPrice" in result.model.variants[0], false);
+});
+
+test("Easy Customize uses the guided SVG without changing the pure mask or frozen geometry", async () => {
+  const { state, api } = fixture();
+  const placement = state.response.manifest.placements[0];
+  placement.editorAssetId = "editor";
+  placement.editorUrl = "/v1/design-products/work/customization-assets/print-editor.svg?revision=4";
+  const result = await api.easyCustomizationContext("product", "store-default");
+  assert.equal(result.basePlate.areas[0].image, "/api/store/easy-customization-assets/product/print-editor.svg?revision=4");
+  assert.equal(result.basePlate.areas[0].width, 800); assert.equal(result.basePlate.areas[0].height, 1600);
+  assert.equal(result.printAreas[0].editorAssetId, "editor");
+  assert.equal(result.printAreas[0].editorUrl, result.basePlate.areas[0].image);
+  assert.equal(result.printAreas[0].maskUrl, "/api/store/easy-customization-assets/product/mask.webp?revision=4");
+  assert.equal(result.printAreas[0].maskAssetId, "mask");
+  assert.ok(!JSON.stringify(result).includes("/v1/design-products/"));
+});
+
+test("Easy guided SVGs cannot bypass approved-work resource authorization", async () => {
+  for (const editorUrl of ["https://api.printine.dev/v1/models/model/assets/editor.svg", "/v1/design-products/other/customization-assets/editor.svg?revision=4",
+    "/v1/design-products/work/customization-assets/editor.svg?revision=5"]) {
+    const { state, api } = fixture();
+    Object.assign(state.response.manifest.placements[0], { editorAssetId: "editor", editorUrl });
+    await assert.rejects(api.easyCustomizationContext("product", "store-default"));
+  }
+  const { state, api } = fixture(); Object.assign(state.response.manifest.placements[0], { editorAssetId: "editor" });
+  await assert.rejects(api.easyCustomizationContext("product", "store-default"), /print-area SVG/);
 });
 
 test("unused public permission metadata remains separate from the actual design configuration", async () => {

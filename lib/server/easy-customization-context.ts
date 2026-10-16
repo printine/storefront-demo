@@ -7,7 +7,7 @@ import type { EasyPreviewContext } from "../easy-preview";
 
 type Row = Record<string, unknown>;
 const record = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const resourceKeys = new Set(["src", "originSrc", "fullSizeSrc", "fontPath", "url", "thumbnailUrl", "maskUrl", "sourceUrl", "assetUrl", "glbUrl", "envUrl"]);
+const resourceKeys = new Set(["src", "originSrc", "fullSizeSrc", "fontPath", "url", "thumbnailUrl", "maskUrl", "editorUrl", "sourceUrl", "assetUrl", "glbUrl", "envUrl"]);
 const textKeys = new Set(["text", "label", "name", "title"]);
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.filter(record) : [];
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -128,6 +128,8 @@ export async function easyCustomizationContext(productId: string, variantId: str
     // Manifest resource URLs are already authorized and scoped to the approved work.
     const placement = (manifest.placements as Row[]).find(item => item.maskAssetId === assetId);
     if (typeof placement?.maskUrl === "string") return placement.maskUrl;
+    const editorPlacement = (manifest.placements as Row[]).find(item => item.editorAssetId === assetId);
+    if (typeof editorPlacement?.editorUrl === "string") return editorPlacement.editorUrl;
     for (const view of manifest.views as Row[]) {
       if (view.sourceAssetId === assetId && typeof view.sourceUrl === "string") return view.sourceUrl;
       const layer = (view.layers as Row[]).find(item => item.assetId === assetId);
@@ -139,7 +141,8 @@ export async function easyCustomizationContext(productId: string, variantId: str
     schemaVersion: 1, mode: "easy_customize", workId: product.sourceId!, revision: product.sourceVersion!,
     modelId: product.sourceModelId!, modelVersion: Number(remote.modelVersion), basePlate,
     printAreas: (manifest.placements as Row[]).map(area => ({ id: area.id, name: area.name || area.code || area.id,
-      widthMm: area.widthMm, heightMm: area.heightMm, maskAssetId: area.maskAssetId ?? null })),
+      widthMm: area.widthMm, heightMm: area.heightMm, maskAssetId: area.maskAssetId ?? null, maskUrl: area.maskUrl ?? null,
+      editorAssetId: area.editorAssetId ?? null, editorUrl: area.editorUrl ?? null })),
     previewViews: customizationPreviewViews(context, basePlate), productInfo: customizationProductInfo(context),
     store: { productId: product.id, variantId: variant.id, sku: variant.sku, priceCents: variant.priceCents,
       currency: product.currency, sourceVariantId: variant.sourceVariantId },

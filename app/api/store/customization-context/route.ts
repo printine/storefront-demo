@@ -16,10 +16,14 @@ export async function GET(request: NextRequest) {
     try { return json(await easyCustomizationContext(productId, variantId, request.nextUrl.searchParams.get("modelVariantId") ?? undefined)); }
     catch (cause) { return error(cause instanceof PrintineApiError ? cause.message : "Could not load the approved customization template.", cause instanceof PrintineApiError ? cause.status : 502); }
   }
-  const draftId = request.nextUrl.searchParams.get("draftId");
-  const context = draftId ? (await customizationContextForOwnedDraft(customizationOwners(request), draftId, productId, variantId))?.context
-    : await customizationContext(productId, variantId);
-  if (!context) return error("This Model version or specification is unavailable.", 409);
-  const basePlate = customizationBasePlate(context);
-  return json({ modelId: context.manifest.id, basePlate, previewViews: customizationPreviewViews(context, basePlate), productInfo: customizationProductInfo(context) });
+  try {
+    const draftId = request.nextUrl.searchParams.get("draftId");
+    const context = draftId ? (await customizationContextForOwnedDraft(customizationOwners(request), draftId, productId, variantId))?.context
+      : await customizationContext(productId, variantId);
+    if (!context) return error("This Model version or specification is unavailable.", 409);
+    const basePlate = customizationBasePlate(context);
+    return json({ modelId: context.manifest.id, basePlate, previewViews: customizationPreviewViews(context, basePlate), productInfo: customizationProductInfo(context) });
+  } catch (cause) {
+    return error(cause instanceof PrintineApiError ? cause.message : "Could not load the customization template.", cause instanceof PrintineApiError ? cause.status : 502);
+  }
 }
