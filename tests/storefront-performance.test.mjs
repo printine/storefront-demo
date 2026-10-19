@@ -1,66 +1,69 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { displayAvailability } from "../lib/server/display-availability-cache.ts";
 import { createModelVersionFixture } from "./helpers/model-version-fixture.mjs";
 
-test("catalog availability coalesces concurrent reads and expires 15 seconds after completion", async () => {
-  const db = {}, now = { value: 0 }; let calls = 0, finish;
-  const check = () => { calls++; return new Promise(resolve => { finish = resolve; }); };
-  const first = displayAvailability(db, "binding", check, () => now.value);
-  const second = displayAvailability(db, "binding", check, () => now.value);
-  await Promise.resolve(); assert.equal(calls, 1);
-  now.value = 2_000; finish(true);
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
-  now.value = 16_999;
-  assert.equal(await displayAvailability(db, "binding", async () => { throw Error("unexpected read"); }, () => now.value), true);
-  now.value = 17_000;
-  assert.equal(await displayAvailability(db, "binding", async () => false, () => now.value), false);
-});
-
-test("database, credentials and product bindings cannot share availability; failures are never retained", async () => {
-  const db = {}, other = {}; let calls = 0;
-  const yes = async () => { calls++; return true; };
-  await displayAvailability(db, "app-a:version-1", yes);
-  await displayAvailability(other, "app-a:version-1", yes);
-  await displayAvailability(db, "app-b:version-1", yes);
-  assert.equal(calls, 3);
-  assert.equal(await displayAvailability(db, "unavailable", async () => false), false);
-  assert.equal(await displayAvailability(db, "unavailable", yes), true);
-  await assert.rejects(displayAvailability(db, "failure", async () => { throw Error("upstream"); }), /upstream/);
-  assert.equal(await displayAvailability(db, "failure", yes), true);
-});
-
-test("the display cache stays bounded", async () => {
-  const db = {};
-  for (let index = 0; index < 129; index++) await displayAvailability(db, String(index), async () => true);
-  assert.equal(await displayAvailability(db, "0", async () => false), false);
-});
-
-test("only display lists reuse checks; fresh detail reads still reject withdrawn sources", async t => {
+test("catalog cards read local publications without any Gateway request, even during an upstream outage", t => {
   const f = createModelVersionFixture(t);
-  assert.equal((await f.products.availablePublishedProducts({ displayCache: true })).length, 1);
-  const reads = f.state.requests.length;
-  f.db.exec("UPDATE store_products SET title='New merchant title'; UPDATE store_product_variants SET price_cents=2500");
-  const cards = await f.products.availablePublishedProducts({ displayCache: true });
-  assert.equal(f.state.requests.length, reads);
-  assert.equal(cards[0].title, "New merchant title");
-  assert.equal(cards[0].variants[0].priceCents, 2500);
   f.state.available = false;
+  const products = f.products.publishedStorefrontProducts();
+  assert.equal(products.length, 1);
+  assert.equal(products[0].title, "Merchant title");
+  assert.deepEqual(f.state.requests, []);
+});
+
+test("local catalog reads reflect current merchant prices, titles and publication status immediately", t => {
+  const f = createModelVersionFixture(t);
+  f.products.publishedStorefrontProducts();
+  f.db.exec("UPDATE store_products SET title='New merchant title'; UPDATE store_product_variants SET price_cents=2500");
+  const products = f.products.publishedStorefrontProducts();
+  assert.equal(products[0].title, "New merchant title");
+  assert.equal(products[0].variants[0].priceCents, 2500);
+  f.db.exec("UPDATE store_products SET status='draft'");
+  assert.deepEqual(f.products.publishedStorefrontProducts(), []);
+  assert.deepEqual(f.state.requests, []);
+});
+
+test("disconnected or different Apps/environments cannot expose connected product cards; manual products remain local", t => {
+  const f = createModelVersionFixture(t);
+  f.db.exec(`INSERT INTO store_products(id,source_kind,customization_mode,title,slug,status,created_at,updated_at)
+    VALUES('manual','manual','standard','Local item','local-item','published',1,1)`);
+  for (const connection of [
+    { connected: false }, { connected: true, appId: "other", environment: "development" },
+    { connected: true, appId: "app", environment: "live" },
+  ]) {
+    f.state.connection = connection;
+    assert.deepEqual(f.products.publishedStorefrontProducts().map(product => product.id), ["manual"]);
+  }
+  assert.deepEqual(f.state.requests, []);
+});
+
+test("a remote withdrawal still rejects live detail and availability checks while the merchant's local publication stays listed", async t => {
+  const f = createModelVersionFixture(t);
+  f.state.available = false;
+  assert.equal(f.products.publishedStorefrontProducts().length, 1);
   assert.equal(await f.products.availablePublishedProduct("custom-slug"), null);
   assert.deepEqual(await f.products.availablePublishedProducts(), []);
-  f.state.connection.appId = "another-app";
-  assert.deepEqual(await f.products.availablePublishedProducts({ displayCache: true }), []);
+  assert.ok(f.state.requests.length > 0);
 });
 
-test("binding edits and unpublishing bypass the display cache immediately", async t => {
+test("large local catalogs preserve each product's own variants across bounded database batches", t => {
   const f = createModelVersionFixture(t);
-  await f.products.availablePublishedProducts({ displayCache: true });
-  f.state.available = false;
-  f.db.exec("UPDATE store_products SET source_version=3");
-  assert.deepEqual(await f.products.availablePublishedProducts({ displayCache: true }), []);
-  f.db.exec("UPDATE store_products SET status='draft'");
-  assert.deepEqual(await f.products.availablePublishedProducts({ displayCache: true }), []);
+  const product = f.db.prepare(`INSERT INTO store_products(id,source_kind,customization_mode,title,slug,status,created_at,updated_at)
+    VALUES(?,'manual','standard',?,?,'published',1,1)`);
+  const variant = f.db.prepare(`INSERT INTO store_product_variants(id,product_id,title,sku,price_cents,status)
+    VALUES(?,?,?, ?,1000,'active')`);
+  for (let index = 0; index < 161; index++) {
+    const id = `local-${index}`;
+    product.run(id, id, id); variant.run(`v-${id}`, id, id, `SKU-${id}`);
+  }
+  const products = f.products.publishedStorefrontProducts();
+  assert.equal(products.length, 162);
+  for (const item of products.filter(product => product.sourceKind === "manual")) {
+    assert.equal(item.variants.length, 1);
+    assert.equal(item.variants[0].sku, `SKU-${item.id}`);
+  }
+  assert.deepEqual(f.state.requests, []);
 });
 
 test("a cover reuses its source metadata and retains live withdrawal checks on the next request", async t => {

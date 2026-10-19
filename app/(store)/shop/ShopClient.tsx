@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent, type ComponentProps } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import { ShopHeading } from "@/components/ShopHeading";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import type { Category, Collection } from "@/lib/server/catalog";
 import { filterStorefrontProducts, type StorefrontProduct } from "@/lib/storefront-products";
@@ -102,11 +103,7 @@ export function ShopClient({ categories, collections, products }: { categories: 
 
   return (
     <div className="w">
-      <div className="shophead">
-        <div className="ey">The collection / {category === "All" ? "All products" : categories.find((item) => item.slug === category || item.name === category)?.name ?? category}</div>
-        <h1 className="title">Find your next <em>favorite.</em></h1>
-        <p>Pick a starting point, then make it unmistakably yours.</p>
-      </div>
+      <ShopHeading category={category === "All" ? "All products" : categories.find((item) => item.slug === category || item.name === category)?.name ?? category} />
       <nav className="filters" aria-label="Product categories">
         {filters.map((f) => (
           <FilterLink key={f.slug} href={shopHref({ category: f.slug === "All" ? null : f.slug })} className={category === f.slug || category === f.name ? "on" : ""} aria-current={category === f.slug || category === f.name ? "page" : undefined}>{f.imageUrl ? <Image src={f.imageUrl} alt="" width={22} height={22} unoptimized /> : null}{f.name}</FilterLink>

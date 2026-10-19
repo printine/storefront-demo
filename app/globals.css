@@ -1,14 +1,5 @@
 @import "tailwindcss";
 
-.catalog-loading { padding-block: 64px; min-height: 520px; }
-.catalog-loading--home { min-height: 560px; }
-.catalog-loading__heading { width: min(360px, 70%); height: 40px; margin-bottom: 40px; background: #eeeae3; border-radius: 8px; }
-.catalog-loading__card > div { background: #eeeae3; border-radius: 8px; }
-.catalog-loading__card > div:nth-child(2) { width: 80%; height: 20px; margin-top: 18px; }
-.catalog-loading__card > div:nth-child(3) { width: 40%; height: 16px; margin-top: 12px; }
-.product-detail-loading { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
-.product-detail-loading__image { aspect-ratio: 1; border-radius: 8px; background: #eeeae3; }
-@media (max-width: 700px) { .product-detail-loading { grid-template-columns: 1fr; gap: 24px; } }
 
 * {
   box-sizing: border-box;
@@ -7511,3 +7502,50 @@ nav.desk {
 .easy-custom-product__photo-actions .easy-custom-product__replace { margin-left: 0; }
 .easy-custom-preview__interaction { position: absolute; inset: 0 0 auto; aspect-ratio: 1; background: white; overflow: hidden; }
 .easy-custom-preview__interaction-close { position: absolute; top: 12px; right: 12px; padding: 8px 16px; border-radius: 8px; background: var(--ink); color: white; font-size: 12px; cursor: pointer; }
+
+/* Keep loading geometry after .w and product styles so shared padding cannot collapse it. */
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(100deg, #e4dfd5 20%, #f6f3ed 40%, #e4dfd5 60%);
+  background-size: 240% 100%;
+  animation: storefront-skeleton 1.8s ease-in-out infinite;
+}
+@keyframes storefront-skeleton { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.skeleton--line { height: 16px; width: 90%; }
+.skeleton--short { width: 45%; }
+.skeleton--price { height: 30px; width: 110px; }
+.skeleton--pill { width: 88px; height: 38px; border-radius: 999px; flex: none; }
+.catalog-loading { padding-block: 48px 80px; min-height: calc(100svh - 96px); }
+.catalog-loading--home { min-height: 560px; }
+.catalog-loading__heading { width: min(360px, 75%); height: 42px; margin-bottom: 40px; }
+.catalog-loading__card { min-width: 0; }
+.catalog-loading__card > .skeleton--line { margin-top: 18px; }
+.catalog-loading__card > .skeleton--short { margin-top: 12px; }
+.catalog-loading__card > .skeleton--price { height: 22px; margin-top: 24px; }
+.catalog-loading--shop { padding-top: 0; }
+.catalog-loading__filters, .catalog-loading__controls { display: flex; gap: 10px; flex-wrap: wrap; }
+.catalog-loading__controls { margin-top: 32px; }
+.catalog-loading__count { margin: 24px 0; max-width: 140px; }
+.catalog-loading--detail { padding-top: 45px; }
+.product-detail-loading__back { width: 110px; height: 18px; }
+.product-detail-loading__image { aspect-ratio: 1 / 1.05; }
+.product-detail-loading__thumbnails { display: flex; gap: 12px; margin-top: 14px; }
+.product-detail-loading__thumbnails > span { width: 68px; aspect-ratio: 1; }
+.product-detail-loading__summary > .skeleton { margin-bottom: 22px; }
+.product-detail-loading__title { height: 45px; width: 90%; }
+.product-detail-loading__summary > .skeleton--short { width: 55%; }
+.product-detail-loading__summary > .skeleton--price { margin-block: 30px; }
+.product-detail-loading__button { height: 54px; margin-top: 28px; }
+.product-detail-loading__description { margin-top: 38px; padding-top: 24px; border-top: 1px solid #e4dfd5; }
+.product-detail-loading__description > div { margin-bottom: 14px; }
+.product-card-image-loading { position: absolute; inset: 0; border-radius: inherit; }
+@media (max-width: 760px) {
+  .catalog-loading { padding-bottom: 48px; }
+  .catalog-loading--detail { padding-top: 24px; }
+  .product-detail-loading__title { height: 34px; }
+  .product-detail-loading__thumbnails > span { width: 56px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; background: #e4dfd5; }
+}

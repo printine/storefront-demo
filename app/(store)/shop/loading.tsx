@@ -1,5 +1,5 @@
-import { ProductGridLoading } from "@/components/ProductGridLoading";
+import { ShopPageLoading } from "@/components/ProductGridLoading";
 
 export default function Loading() {
-  return <ProductGridLoading />;
+  return <ShopPageLoading />;
 }

@@ -5,7 +5,7 @@ import Image from "next/image";
 import { ProductArtwork } from "@/components/ProductArtwork";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import { listCategories, listCollections } from "@/lib/server/catalog";
-import { availablePublishedProducts } from "@/lib/server/products";
+import { publishedStorefrontProducts } from "@/lib/server/products";
 import { storefrontProduct } from "@/lib/storefront-products";
 import { canonicalUrl, pageMetadata, SITE_DESCRIPTION, SITE_NAME, SOURCE_CODE_URL } from "@/lib/seo";
 
@@ -80,8 +80,8 @@ export default function HomePage() {
   );
 }
 
-async function HomeCatalog() {
-  const products = (await availablePublishedProducts({ displayCache: true })).map(storefrontProduct).filter((item) => item !== null);
+function HomeCatalog() {
+  const products = publishedStorefrontProducts().map(storefrontProduct).filter((item) => item !== null);
   const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
   return <>
       {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}

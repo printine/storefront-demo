@@ -35,9 +35,9 @@ export function StoreShell({ children, navigation }: { children: React.ReactNode
           <nav className="desk" aria-label="Main navigation">
             <StoreMenuItems items={navigation.main} mode="desktop" />
           </nav>
-          <Link href="/track-order" className="header-track">Track order</Link>
-          <Link href="/account" className="acct header-account">Account</Link>
-          <Link href="/cart" className="header-cart">Bag <span data-cart-count aria-live="polite">{count}</span></Link>
+          <Link prefetch={false} href="/track-order" className="header-track">Track order</Link>
+          <Link prefetch={false} href="/account" className="acct header-account">Account</Link>
+          <Link prefetch={false} href="/cart" className="header-cart">Bag <span data-cart-count aria-live="polite">{count}</span></Link>
         </div>
       </header>
       {menu ? (

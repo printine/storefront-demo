@@ -19,11 +19,11 @@ export function StoreMenuItems({ items, mode, onNavigate }: { items: ResolvedMen
 
 export function FooterMenuItems({ items }: { items: ResolvedMenuItem[] }) {
   return <>{items.map((item) => <div key={item.id} className="footer-menu-group">{item.children.length ? <>
-    <h3>{item.href === "#" ? item.label : <Link href={item.href}>{item.label}</Link>}</h3><FooterLinks items={item.children} />
-  </> : item.href === "#" ? <h3>{item.label}</h3> : <Link href={item.href}>{item.label}</Link>}</div>)}</>;
+    <h3>{item.href === "#" ? item.label : <Link prefetch={false} href={item.href}>{item.label}</Link>}</h3><FooterLinks items={item.children} />
+  </> : item.href === "#" ? <h3>{item.label}</h3> : <Link prefetch={false} href={item.href}>{item.label}</Link>}</div>)}</>;
 }
 function FooterLinks({ items }: { items: ResolvedMenuItem[] }) {
-  return <>{items.map((item) => <div className="footer-menu-link" key={item.id}>{item.href === "#" ? <strong>{item.label}</strong> : <Link href={item.href}>{item.label}</Link>}{item.children.length ? <div className="footer-menu-nested"><FooterLinks items={item.children} /></div> : null}</div>)}</>;
+  return <>{items.map((item) => <div className="footer-menu-link" key={item.id}>{item.href === "#" ? <strong>{item.label}</strong> : <Link prefetch={false} href={item.href}>{item.label}</Link>}{item.children.length ? <div className="footer-menu-nested"><FooterLinks items={item.children} /></div> : null}</div>)}</>;
 }
 
 export function AccountMenuItems({ items, activeHref }: { items: ResolvedMenuItem[]; activeHref: string }) {

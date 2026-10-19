@@ -1,5 +1,4 @@
 import { databaseTransaction } from "./database-transaction";
-import { displayAvailability } from "./display-availability-cache";
 import { productSourceJson } from "./product-source-reads";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -540,19 +539,17 @@ export async function availablePublishedProduct(idOrSlug: string): Promise<Store
   return product ? availableProduct(product) : null;
 }
 
-export async function availablePublishedProducts(options: { displayCache?: boolean } = {}): Promise<StoreProduct[]> {
+/** Catalog cards use the merchant's published SQLite data; no upstream request is needed. */
+export function publishedStorefrontProducts(): StoreProduct[] {
   const db = getDb(), current = connectionStatus();
-  const products = hydrate(db.prepare("SELECT * FROM store_products WHERE status = 'published' ORDER BY updated_at DESC").all() as ProductRow[], db);
-  // Only catalog cards opt in. Detail, media, customization and order checks remain fresh.
-  const credential = options.displayCache ? db.prepare("SELECT encrypted_key FROM printine_connection WHERE id = 1").get() : null;
-  const identity = JSON.stringify([current, credential]);
-  const checked = await Promise.all(products.map(async product => {
-    if (!options.displayCache || product.sourceKind === "manual") return availableProduct(product, current);
-    const key = JSON.stringify([identity, product.id, product.sourceKind, product.sourceId, product.sourceVersion,
-      product.sourceAppId, product.sourceEnvironment, product.customizationMode,
-      product.variants.map(variant => [variant.sourceVariantId, variant.optionValues])]);
-    const available = await displayAvailability(db, key, async () => Boolean(await availableProduct(product, current)));
-    return available ? product : null;
-  }));
+  return hydrate(db.prepare("SELECT * FROM store_products WHERE status = 'published' ORDER BY updated_at DESC").all() as ProductRow[], db)
+    .filter(product => product.sourceKind === "manual" || current.connected &&
+      current.appId === product.sourceAppId && current.environment === product.sourceEnvironment);
+}
+
+/** Live availability is still required for callers that need upstream publication validation. */
+export async function availablePublishedProducts(): Promise<StoreProduct[]> {
+  const products = publishedStorefrontProducts(), current = connectionStatus();
+  const checked = await Promise.all(products.map(product => availableProduct(product, current)));
   return checked.filter((product): product is StoreProduct => product !== null);
 }
