@@ -1,15 +1,15 @@
 import { databaseTransaction } from "./database-transaction";
 import { createHash, randomUUID } from "node:crypto";
-import { freezeOrderArtworks, type PreparedArtwork } from "./order-artworks";
 import { validEasyCartSnapshot, readEasyCartPreview } from "./easy-cart-snapshots";
 import type { PreparedEasyOrderDesign } from "./easy-order-designs";
+import { freezeCheckoutDesign, type FrozenDesignIdentity, type CheckoutDesignReference } from "./checkout-design-assets";
 import { enqueueCheckoutFulfillment } from "./checkout-fulfillment-jobs";
-import { frozenOrderItemsMetadata } from "./frozen-order-documents";
+import { frozenOrderMetadataForOrders, saveFrozenOrderItemsMetadata } from "./frozen-order-documents";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
 import type { Address, StoreOrder } from "@/lib/types";
 import { allocateFulfillmentOrders, getDb } from "./db";
-import { listFulfillmentOrders, overallFulfillmentStatus, type OrderFulfillmentStatus } from "./fulfillment-orders";
+import { listFulfillmentOrders, listFulfillmentOrdersForOrders, overallFulfillmentStatus, type OrderFulfillmentStatus } from "./fulfillment-orders";
 import { readPrintineShipments, readPrintineShippingSummary } from "../printine-shipments";
 import { readPrintineChanges } from "../printine-changes";
 import { cleanEmail, cleanText } from "./http";
@@ -34,7 +34,7 @@ type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown
 type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   productId: string; variantId: string; sku: string; currency: "USD"; sourceVariantId: string;
   draftId: string; revision: number; modelId: string; modelVersion: number; appId: string; environment: string;
-  designReference: Record<string, unknown>;
+  designReference?: Record<string, unknown>; designAsset?: CheckoutDesignReference; designPending?: true;
   workId?: string; workRevision?: number;
 } };
 type OrderItemMetadata = StoreOrder["items"][number] & { designSnapshot?: Omit<NonNullable<PrivateOrderItem["designSnapshot"]>, "designReference"> };
@@ -47,15 +47,41 @@ const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((l
   [line.productId, line.variantId, line.quantity, line.designSessionId ?? "", line.designReference ?? ""])
   .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))));
 
-function hydrate(row: OrderRow): DemoOrder {
+function hydrateOrders(rows: OrderRow[]): DemoOrder[] {
+  if (!rows.length) return [];
   const db = getDb();
-  const fulfillmentPending = Boolean(db.prepare(`SELECT 1 FROM checkout_fulfillment_jobs j JOIN printine_order_requests r ON r.id=j.request_id
-    WHERE r.order_id=? AND j.state IN ('pending','running') LIMIT 1`).get(row.id));
-  const groups = listFulfillmentOrders(row.id, db);
+  const ids = rows.map(row => row.id);
+  const groupsByOrder = listFulfillmentOrdersForOrders(ids, db);
+  const metadata = frozenOrderMetadataForOrders(ids, db);
+  const pending = new Set<string>();
+  type Receipt = { order_id: string; fulfillment_order_id: string; receipt_json: string | null };
+  type Tracking = { order_id: string; fulfillment_order_id: string; carrier: string; tracking_number: string };
+  const receiptsByOrder = new Map<string, Receipt[]>(), trackingByOrder = new Map<string, Tracking[]>();
+  for (let offset = 0; offset < ids.length; offset += 80) {
+    const batch = ids.slice(offset, offset + 80), placeholders = batch.map(() => "?").join(",");
+    const jobs = db.prepare(`SELECT DISTINCT r.order_id FROM checkout_fulfillment_jobs j JOIN printine_order_requests r ON r.id=j.request_id
+      WHERE r.order_id IN (${placeholders}) AND j.state IN ('pending','running')`).all(...batch) as { order_id: string }[];
+    for (const job of jobs) pending.add(job.order_id);
+    const receipts = db.prepare(`SELECT order_id,fulfillment_order_id,receipt_json FROM printine_order_requests
+      WHERE order_id IN (${placeholders}) AND state='accepted'`).all(...batch) as Receipt[];
+    for (const receipt of receipts) {
+      const entries = receiptsByOrder.get(receipt.order_id) ?? [];
+      entries.push(receipt); receiptsByOrder.set(receipt.order_id, entries);
+    }
+    const tracking = db.prepare(`SELECT order_id,fulfillment_order_id,carrier,tracking_number FROM demo_order_tracking
+      WHERE order_id IN (${placeholders}) AND voided_at IS NULL`).all(...batch) as Tracking[];
+    for (const entry of tracking) {
+      const entries = trackingByOrder.get(entry.order_id) ?? [];
+      entries.push(entry); trackingByOrder.set(entry.order_id, entries);
+    }
+  }
+  return rows.map(row => {
+  const fulfillmentPending = pending.has(row.id);
+  const groups = groupsByOrder.get(row.id) ?? [];
   const overall = overallFulfillmentStatus(groups);
-  const receipts = db.prepare("SELECT fulfillment_order_id,remote_status,receipt_json FROM printine_order_requests WHERE order_id=? AND state='accepted'").all(row.id) as {fulfillment_order_id:string;remote_status:string;receipt_json:string|null}[];
-  const storeTracking = db.prepare("SELECT fulfillment_order_id,carrier,tracking_number FROM demo_order_tracking WHERE order_id=? AND voided_at IS NULL").all(row.id) as {fulfillment_order_id:string;carrier:string;tracking_number:string}[];
-  const snapshots = frozenOrderItemsMetadata(row.id) as OrderItemMetadata[];
+  const receipts = receiptsByOrder.get(row.id) ?? [];
+  const storeTracking = trackingByOrder.get(row.id) ?? [];
+  const snapshots = metadata.get(row.id)! as OrderItemMetadata[];
   const fulfillments = groups.map((group) => {
     const remote = receipts.find((receipt) => receipt.fulfillment_order_id === group.id);
     const receipt = remote?.receipt_json ? JSON.parse(remote.receipt_json) as {carrier?:string;tracking_number?:string} : null;
@@ -88,10 +114,11 @@ function hydrate(row: OrderRow): DemoOrder {
         detail: `${group.items.reduce((total, item) => total + item.quantity, 0)} item(s) · ${group.provider === "printine" ? "Sandbox provider status" : "Store staff status"}`,
       }))],
   };
+  });
 }
 
 export function listDemoOrders(): DemoOrder[] {
-  return (getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders ORDER BY created_at DESC, id DESC`).all() as OrderRow[]).map(hydrate);
+  return hydrateOrders(getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders ORDER BY created_at DESC, id DESC`).all() as OrderRow[]);
 }
 
 export function demoOrderClock(): number {
@@ -100,7 +127,7 @@ export function demoOrderClock(): number {
 
 export function getDemoOrderForAdmin(id: string): DemoOrder | null {
   const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE id = ?`).get(id) as OrderRow | undefined;
-  return row ? hydrate(row) : null;
+  return row ? hydrateOrders([row])[0] : null;
 }
 
 export function getDemoOrderAdminNote(id: string): DemoOrderAdminNote | null {
@@ -147,17 +174,17 @@ export function updateDemoOrderAddress(id: string, value: Record<string, unknown
 export function getDemoOrderForGuest(orderNo: string, token: string): DemoOrder | null {
   if (!/^P[A-Z0-9]{8,24}$/.test(orderNo) || !/^gst_[a-f0-9-]{36}$/.test(token)) return null;
   const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE order_no = ? AND access_token_hash = ?`).get(orderNo, hash(token)) as OrderRow | undefined;
-  return row ? hydrate(row) : null;
+  return row ? hydrateOrders([row])[0] : null;
 }
 
 export function listDemoOrdersForCustomer(customerId: string): DemoOrder[] {
-  return (getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE customer_id = ? ORDER BY created_at DESC, id DESC`).all(customerId) as OrderRow[]).map(hydrate);
+  return hydrateOrders(getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE customer_id = ? ORDER BY created_at DESC, id DESC`).all(customerId) as OrderRow[]);
 }
 
 export function getDemoOrderForCustomer(orderNo: string, customerId: string): DemoOrder | null {
   if (!/^P[A-Z0-9]{8,24}$/.test(orderNo)) return null;
   const row = getDb().prepare(`SELECT ${orderSummaryColumns} FROM demo_orders WHERE order_no = ? AND customer_id = ?`).get(orderNo, customerId) as OrderRow | undefined;
-  return row ? hydrate(row) : null;
+  return row ? hydrateOrders([row])[0] : null;
 }
 
 export function claimDemoOrderForCustomer(orderNo: string, token: string, customerId: string, customerEmail: string): DemoOrder | null {
@@ -182,7 +209,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     if (existing.request_fingerprint !== requestFingerprint) {
       throw new Error("This checkout request was already used for different order details. Check your existing order before starting a new checkout.");
     }
-    return { order: hydrate(existing), accessToken };
+    return { order: hydrateOrders([existing])[0], accessToken };
   }
   const email = cleanEmail(input.email);
   const raw = input.address && typeof input.address === "object" && !Array.isArray(input.address) ? input.address as Record<string, unknown> : null;
@@ -206,7 +233,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       v.sku, v.source_variant_id, v.price_cents AS price_cents
     FROM store_products p JOIN store_product_variants v ON v.product_id = p.id WHERE p.id = ? AND v.id = ?
       AND p.source_kind IN ('manual', 'model', 'design_product') AND p.status = 'published' AND v.status = 'active' AND v.price_cents IS NOT NULL`);
-  const draft = db.prepare(`SELECT d.*, p.source_id, p.source_version, p.source_app_id, p.source_environment
+  const draft = db.prepare(`SELECT d.owner_kind,d.owner_id,d.revision,d.model_id,d.model_version,d.app_id,d.environment, p.source_id, p.source_version, p.source_app_id, p.source_environment
     FROM customization_drafts d JOIN store_products p ON p.id = d.product_id
     WHERE d.id = ? AND d.product_id = ? AND d.variant_id = ? AND p.source_kind = 'model' AND p.customization_mode = 'full_custom'`);
   const id = `ord_${randomUUID()}`;
@@ -221,8 +248,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       if (!savedCart || cartSignature(savedCart) !== cartSignature(cart)) throw new Error("Your bag changed on another device. Reload checkout and review it again.");
     }
     const orderPreviews: { index: number; mimeType: string; bytes: Uint8Array }[] = [];
-    const artworkOwners = new Map<number, CustomizationOwner>();
-    const approvedArtworks = new Map<number, Map<string, PreparedArtwork>>();
+    const frozenDesigns: { index: number; identity: FrozenDesignIdentity; easy?: PreparedEasyOrderDesign }[] = [];
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model" | "design_product"; customization_mode: string;
         variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
@@ -242,19 +268,23 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
           (row.source_variant_id !== null && row.source_variant_id !== saved.sourceVariantId) || !preview)
           throw new Error("Your Easy Customize design changed or is unavailable. Reopen the product and add it again.");
         orderPreviews.push({ index, mimeType: preview.mime_type, bytes: preview.bytes });
-        artworkOwners.set(index, saved.owner); approvedArtworks.set(index, saved.artworks);
+        frozenDesigns.push({ index, easy: saved, identity: {
+          productId: line.productId, variantId: line.variantId, draftId: saved.id, revision: 1,
+          modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
+          sourceVariantId: saved.sourceVariantId, mode: "easy_customize", owner: saved.owner,
+          workId: saved.workId, workRevision: saved.workRevision, digest: saved.digest,
+        } });
         return { ...base, variant: saved.specificationTitle || base.variant, previewLabel: "Easy Customize", personalizationMode: "easy_customize",
           designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
             sourceVariantId: saved.sourceVariantId, draftId: saved.id, revision: 1,
             modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
-            workId: saved.workId, workRevision: saved.workRevision, designReference: saved.reference } };
+            workId: saved.workId, workRevision: saved.workRevision, designPending: true } };
       }
       if (row.source_kind !== "model") throw new Error("A product in your bag is no longer available.");
       const saved = draft.get(line.designSessionId!, line.productId, line.variantId) as {
         owner_kind: "customer" | "guest"; owner_id: string; revision: number;
         model_id: string; model_version: number; app_id: string; environment: string;
         source_id: string; source_version: number; source_app_id: string; source_environment: string;
-        design_reference_json: string;
       } | undefined;
       const revision = Number(line.designReference);
       const preview = previewBytesForDraftRevision(line.designSessionId!, revision);
@@ -265,13 +295,17 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
         throw new Error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.");
       }
       orderPreviews.push({ index, mimeType: preview.mimeType, bytes: preview.bytes });
-      artworkOwners.set(index, { kind: saved.owner_kind, id: saved.owner_id });
+      frozenDesigns.push({ index, identity: {
+        productId: line.productId, variantId: line.variantId, draftId: line.designSessionId!, revision,
+        modelId: saved.model_id, modelVersion: saved.model_version, appId: saved.app_id, environment: saved.environment,
+        sourceVariantId: row.source_variant_id ?? "", mode: "full_custom", owner: { kind: saved.owner_kind, id: saved.owner_id },
+      } });
       return { ...base, previewLabel: "Full Custom", personalizationMode: "full_custom",
         designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
           sourceVariantId: row.source_variant_id ?? "", draftId: line.designSessionId!, revision,
           modelId: saved.model_id, modelVersion: saved.model_version,
           appId: saved.app_id, environment: saved.environment,
-          designReference: JSON.parse(saved.design_reference_json) as Record<string, unknown> } };
+          designPending: true } };
     });
     const podApps = new Set(items.flatMap((item) => item.designSnapshot ? [`${item.designSnapshot.appId}:${item.designSnapshot.environment}`] : []));
     if (podApps.size > 1) throw new Error("This store currently connects one Printine App at a time. Check out products from different Printine Apps separately.");
@@ -279,10 +313,11 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, orderNo, hash(accessToken), idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
         quote.subtotalCents, quote.shippingCents, quote.totalCents, quote.name, createdAt);
+    for (const design of frozenDesigns) freezeCheckoutDesign(db, id, design.index, design.identity, design.easy);
+    saveFrozenOrderItemsMetadata(db, id, items);
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
-    for (const [index, owner] of artworkOwners) freezeOrderArtworks(db, id, index, items[index].designSnapshot!.designReference, owner, approvedArtworks.get(index));
     allocateFulfillmentOrders(db, id);
     for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine")) {
       const request = stageFulfillment(id, group.id);

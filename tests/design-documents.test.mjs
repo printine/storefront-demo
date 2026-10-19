@@ -99,7 +99,7 @@ test("stored multi-line designs stream one frozen line losslessly without loadin
     const digest=artworks.artworkDigest(references[index]);assert.equal(path,"/v1/orders/design-assets/"+digest);
     return Response.json({data:{schema_version:1,asset_id:assetId,design_sha256:digest,byte_length:Buffer.byteLength(text),file_sha256:sha(text)}});
   },partial=>persisted.push(structuredClone(partial)));
-  assert.equal(uploads,2);assert.equal(reads,8);assert.equal(persisted.length,2);
+  assert.equal(uploads,2);assert.equal(reads,5);assert.equal(persisted.length,2);
   assert.ok(persisted[0].items[0].design_snapshot_reference);assert.ok(persisted[0].items[1]._design_snapshot_pending);
   assert.ok(ready.items.every(item=>item.design_snapshot_reference));
   await assert.rejects(stored.frozenOrderDesignDocument("order",0,"another-app","development"),e=>e.status===409);

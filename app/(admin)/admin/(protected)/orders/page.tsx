@@ -8,6 +8,7 @@ import { OrdersClient } from "./OrdersClient";
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
-  if (!adminFromSessionToken((await cookies()).get(ADMIN_COOKIE)?.value)) redirect("/admin/login");
-  return <OrdersClient orders={listDemoOrdersForAdmin()} now={demoOrderClock()} />;
+  const actor = adminFromSessionToken((await cookies()).get(ADMIN_COOKIE)?.value);
+  if (!actor) redirect("/admin/login");
+  return <OrdersClient orders={listDemoOrdersForAdmin()} now={demoOrderClock()} canPay={actor.role === "owner" || actor.role === "admin"} />;
 }

@@ -2,7 +2,7 @@
 
 [Try the online POD demo](https://demo.printine.dev) · [SEO and public-source setup](docs/seo.md)
 
-Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. App connection, persistent catalog, Full Custom editing and Sandbox fulfillment integration are implemented; live production orders remain future work. See [Sandbox fulfillment](docs/sandbox-fulfillment.md) for account reads, order submission and signed status callbacks.
+Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. App connection, persistent catalog, Full Custom/Easy Customize editing and Sandbox fulfillment are implemented. Checkout saves locally; background jobs archive its frozen designs and submit Printine orders for explicit merchant payment. See [checkout and payments](docs/order-checkout-and-payments.md) for the current contract and release evidence, and [Sandbox fulfillment](docs/sandbox-fulfillment.md) for account reads and signed status callbacks. Live production orders remain future work.
 
 ## Run locally
 
@@ -38,9 +38,10 @@ For the implemented Developer Center API key and product catalog flow, plus late
 | Shipping zones, country coverage, delivery methods, and short-lived quotes | SQLite on the server |
 | Printine App connection (encrypted key), unified products, variants, SKU and merchant prices | SQLite on the server |
 | Manual product checkout and test orders | SQLite on the server; signed-in carts sync across devices, guest carts stay browser local and merge on sign-in |
+| POD checkout preparation and dispatch | Atomic local order, preview, private temporary design/original copies and durable jobs; temporary copies are removed after verified Printine acceptance and archival |
 | Original showcase product pages | Static fixtures |
 
-Manual product demo orders are saved in SQLite and shown in Account → Orders and Admin → Orders. Checkouts made while signed in are linked to the customer account. Earlier guest orders can be linked with their order number and guest access token; matching email alone does not grant access. The Printine Gateway catalog can be connected in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work, and manual creation paths. There is no live Printine order submission, payment, transactional email, or Cloudflare D1 integration yet. Storefront information and policy pages are sample copy and need store-specific review before launch.
+Demo orders are saved in SQLite and shown in Account → Orders and Admin → Orders. Checkouts made while signed in are linked to the customer account. Earlier guest orders can be linked with their order number and guest access token; matching email alone does not grant access. The Printine Gateway catalog connects in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work and manual creation paths. New POD orders submit to Printine asynchronously in Sandbox manual-funding mode: an owner/admin reviews the quote and explicitly pays one order or a batch from the Sandbox test balance. Existing automatic-funding orders keep their original mode. Customer checkout remains a demo and takes no buyer payment; Live charges and live production orders are not enabled. Orders APIs expose metadata, previews and status, with source designs archived privately by Printine. Storefront information and policy pages are sample copy and need store-specific review before launch.
 
 Account holders can manage shipping addresses under **Account → Addresses**. They can add, edit, delete and choose a default address; checkout loads it automatically. Addresses previously stored only in browser local storage are not automatically assigned to an account, because that browser data was not tied to an authenticated customer.
 

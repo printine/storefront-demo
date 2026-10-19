@@ -2,47 +2,65 @@
 
 Scope: approved product/editor data, shop-owned semi-custom cart snapshots and
 Sandbox checkout. Only confirmed-order designs and referenced image bytes are
-archived to Printine. There is no payment or automatic production approval.
+archived to Printine, through background work after local checkout. Merchant
+Sandbox payment requires explicit confirmation; customer checkout takes no payment.
+See [checkout and payments](order-checkout-and-payments.md) for the current
+architecture, compatibility rules and release evidence. There is no automatic
+production approval.
 
-## Easy Customize checkout and order materials — 2026-10-13
+## Easy Customize checkout and order materials — updated 2026-10-19
 
 Easy and Full Custom lines can share checkout. Shipping uses the existing local
 delivery rules and server retail prices. Each Easy line requires an owned saved
 snapshot, its immutable approved work revision/frozen Model and an explicitly
 selected real Model variant. A local Default SKU alone cannot establish this
-mapping. A changed work, unknown specification or missing image is rejected.
+mapping. A changed local work binding, unknown saved specification or missing
+customer-owned image is rejected using local storage.
 
-Checkout prepares only resources authorized by the approved context. It copies
-the actual approved working image renditions, plus customer-uploaded originals,
-into the same immutable order artwork storage used by Full Custom. Template
-renditions are labeled `approved_working_asset` in frozen provenance; the public
-Designer contract does not expose private designer originals, and these copies
-are not claims of original-resolution or production-ready assets. Source bytes
-are never resized. Only the composed display preview is bounded to the existing
-550000-byte Sandbox preview limit; older oversized cart previews need re-adding.
+Cart save validates the edited design against its approved context. Its immutable
+digest covers actual millimetre `print_areas`, layout, chosen Model variant and the
+server-created `_easy_assets` image/role/MIME allowlist. HTTP checkout performs no
+Printine requests: it reads this snapshot, verifies local identity/owner/digest and
+copies referenced owned uploads into private temporary order inputs. It neither
+reloads the context nor downloads approved images before responding.
 
-The order freezes work/revision, Model/version/variant, physical print-area sizes
-and mask identities, layout, edits, images, retail and preview atomically. Live
-asset reads occur before the transaction, with ownership and digest rechecked at
-commit. Missing resources roll back the whole order. Accepted checkout retries
-reuse the frozen order and never fetch a retired work again.
+The order freezes work/revision, Model/version/variant, physical print-area sizes,
+mask identities, edits, upload owners/bytes, retail, preview and durable job in one
+local transaction. Its ordinary item JSON holds only metadata and references;
+complete design documents are separate private job inputs. Accepted checkout
+retries reuse the local order without depending on the current catalog source.
 
-The existing Sandbox request and artwork-manifest/upload paths send those frozen
-files to Fulfillment Center. Its existing order design download and per-face
-image/layout downloads apply to Easy orders as well. No new downstream API or
-funding/production operation is introduced. Font/render support remains subject
-to Fulfillment Center's existing renderer; font paths are not guessed or silently
-replaced to generate a print file.
+The background worker downloads only the fixed approved work/revision's image
+paths using the original App/environment; an old snapshot without `_easy_assets`
+first reads that fixed-revision context to verify its allowlist. Withdrawal,
+permission or missing-resource failures retain the saved local order and private
+inputs for explicit retry. It never follows arbitrary URLs or substitutes a later
+product/draft. Template renditions are labeled `approved_working_asset`; they are
+working images, not private designer originals or a production-ready claim.
+Source bytes are never resized. Approved image reads have a concurrency cap of
+three, 10 MiB per file and the existing 30-file / 20 MB per-item limit. Deterministic
+replacement IDs keep the archived document identical across retries.
+
+The worker archives the complete design, face manifest and originals to Printine
+before submitting a compact asset reference in a manual-funding Sandbox order.
+After verified acceptance and completed archival, it deletes private temporary
+order inputs while retaining metadata, reference, receipt and preview. Order
+responses expose no complete design JSON or original-download API. Authorized
+production access remains within Printine. Font/render support remains subject to
+Fulfillment Center's renderer; font paths are not guessed or silently replaced.
+Only the composed display preview is bounded to the existing 550000-byte Sandbox
+preview limit; older oversized cart previews need re-adding.
 
 The shop admin and buyer order pages display Easy Customize, the selected Model
 specification and the frozen preview. Delivery acceptance, source archival and
 production readiness remain separate states.
 
-Validation: `node --test tests/easy-orders.test.mjs tests/easy-cart.test.mjs`.
-The Easy order tests cover mixed checkout, server price/identity, image copies,
-ownership/version failures, atomic rollback, immutable retries and the actual
-Fulfillment Center manifest/face-layout contract. Service doubles do not establish
-deployed Gateway acceptance or production eligibility.
+Validation: `node --test tests/easy-order-local.test.mjs tests/easy-orders.test.mjs tests/easy-cart.test.mjs`.
+Checks cover offline local preparation, server price/identity, exact owned image
+copies, atomic rollback, fixed-revision background authorization, source limits,
+deterministic retries and the Fulfillment manifest/face-layout contract. Service
+doubles do not establish deployed Gateway acceptance or production eligibility;
+complete test and release evidence belongs in the current checkout guide.
 
 ## Product details
 

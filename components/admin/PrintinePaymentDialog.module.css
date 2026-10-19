@@ -1,0 +1,34 @@
+.dialog { width: min(720px, calc(100% - 24px)); max-height: min(90dvh, 850px); padding: 0; border: 1px solid #dce3e1; border-radius: 15px; color: #29383d; box-shadow: 0 24px 75px #17232a44; }
+.dialog::backdrop { background: #17232a77; }
+.head, .foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 22px; }
+.head { border-bottom: 1px solid #e7ecea; }
+.head h2 { margin: 5px 0 0; font-size: 21px; letter-spacing: -.03em; }
+.eyebrow { color: #6b59bd; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.close { width: 32px; height: 32px; border: 0; border-radius: 7px; background: #f3f5f4; color: #52616a; font-size: 24px; cursor: pointer; }
+.close:disabled { opacity: .5; cursor: wait; }
+.body { display: grid; gap: 14px; max-height: 65dvh; padding: 20px 22px; overflow: auto; overscroll-behavior: contain; }
+.body > p { margin: 0; font-size: 13px; line-height: 1.6; }
+.notice { padding: 12px 14px; border: 1px solid #e0d9f5; border-radius: 9px; background: #f7f4ff; color: #63538a; }
+.skeleton { height: 62px; margin-top: 12px; border-radius: 9px; background: #edf1ef; }
+.card { padding: 15px; border: 1px solid #dde5e0; border-radius: 11px; }
+.cardHead { display: flex; justify-content: space-between; align-items: start; gap: 14px; font-size: 14px; }
+.cardHead small { display: block; margin-top: 5px; color: #78868c; font-size: 11px; overflow-wrap: anywhere; }
+.quote { margin-top: 14px; font-size: 12px; }
+.quote summary { color: #6253a3; cursor: pointer; font-weight: 650; }
+.quote dl { display: grid; gap: 9px; margin: 13px 0 0; }
+.quote dl > div { display: flex; justify-content: space-between; gap: 16px; }
+.quote dt { color: #68757b; }
+.quote dd { margin: 0; text-align: right; white-space: nowrap; }
+.quoteTotal { padding-top: 10px; border-top: 1px solid #e5ebe7; font-weight: 750; }
+.error, .success, .result { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.error { color: #a13f35; }
+.success { color: #26724e; }
+.error span, .success span, .result span { display: block; margin-top: 3px; }
+.totals { display: grid; gap: 10px; padding: 16px; border-radius: 10px; background: #f0f5f1; font-size: 14px; }
+.totals > span { display: flex; justify-content: space-between; gap: 12px; }
+.progress { display: grid; gap: 7px; font-size: 13px; }
+.progress > span { color: #6c7b80; font-size: 12px; }
+.progress progress { width: 100%; accent-color: #6c58c5; }
+.foot { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid #e7ecea; background: #fafbfa; }
+.foot > span { width: 100%; color: #748087; text-align: right; font-size: 11px; }
+@media (max-width: 540px) { .head, .foot, .body { padding: 16px; }.head h2 { font-size: 18px; }.cardHead { flex-wrap: wrap; }.body { max-height: 62dvh; }.quote dl > div { align-items: start; }.quote dt { max-width: 70%; } }

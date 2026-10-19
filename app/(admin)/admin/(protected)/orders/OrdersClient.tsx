@@ -12,6 +12,8 @@ import type { AdminDemoOrder, BulkOrderAction } from "@/lib/server/order-bulk";
 import type { DemoOrder } from "@/lib/server/demo-orders";
 import type { FulfillmentStatus } from "@/lib/server/order-fulfillment";
 import OrderListPeek, { type PeekKind, type PeekPosition } from "./OrderListPeek";
+import PrintinePaymentDialog from "@/components/admin/PrintinePaymentDialog";
+import { printineFundingLabels } from "@/lib/printine-funding";
 
 type DateRange = "all" | "today" | "week";
 type SortOrder = "newest" | "oldest";
@@ -24,13 +26,20 @@ const statusFilters = ["all", "unfulfilled", "in_progress", "on_hold", "partiall
 const markStatuses: FulfillmentStatus[] = ["unfulfilled", "in_progress", "fulfilled", "on_hold", "delivered"];
 type BulkMode = "add_tags" | "remove_tags" | "mark" | null;
 type ActivePeek = { orderId: string; kind: PeekKind; position: PeekPosition; trigger: HTMLButtonElement };
+type PaymentSelection = { orderIds: string[]; fulfillmentOrderId?: string };
+
+function paymentLabel(entry: AdminDemoOrder["printineFunding"][number]) {
+  if (!entry.funding) return entry.submitted ? "Quote pending" : "Not submitted";
+  if (entry.funding.status === "reserved" && entry.funding.mode !== "manual") return "Automatic funds reserved";
+  return printineFundingLabels[entry.funding.status] ?? "Payment status unavailable";
+}
 
 function placedAt(timestamp: number) {
   const date = new Date(timestamp * 1000);
   return { date: dateFormat.format(date), time: timeFormat.format(date) + " UTC", iso: date.toISOString() };
 }
 
-export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: number }) {
+export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDemoOrder[]; now: number; canPay?: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<DateRange>("all");
@@ -48,6 +57,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
   const [busy, setBusy] = useState(false);
   const [bulkError, setBulkError] = useState("");
   const [bulkMessage, setBulkMessage] = useState("");
+  const [payment, setPayment] = useState<PaymentSelection | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const todayStart = Math.floor(now / 86400) * 86400;
@@ -109,10 +119,10 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
       return '"' + safe.replaceAll('"', '""') + '"';
     };
     const csv = [
-      ["Order", "Placed at (UTC)", "Order type", "Customer", "Email", "Items", "Subtotal", "Shipping", "Total", "Payment", "Fulfillment", "Tags"].map(quote).join(","),
+      ["Order", "Placed at (UTC)", "Order type", "Customer", "Email", "Items", "Subtotal", "Shipping", "Total", "Customer payment", "Printine payment", "Fulfillment", "Tags"].map(quote).join(","),
       ...rows.map((order) => [order.orderNo, placedAt(order.createdAt).iso, "Store demo", order.address.firstName + " " + order.address.lastName, order.email,
         order.items.reduce((total, item) => total + item.quantity, 0), order.subtotal, order.shipping, order.total,
-        "Not charged", fulfillmentLabels[order.fulfillmentStatus], order.tags.join(", ")].map(quote).join(",")),
+        "Not charged", order.printineFunding?.map(paymentLabel).join(" | ") || "Not applicable", fulfillmentLabels[order.fulfillmentStatus], order.tags.join(", ")].map(quote).join(",")),
     ].join("\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -145,7 +155,7 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
       <div><div className="eyebrow">SALES <span>·</span> ORDER MANAGEMENT</div><h1>Orders</h1><p className="muted">Track shop orders, payment and fulfillment in one place.</p></div>
       <button className="btn orders-page__export" type="button" onClick={() => { setPeek(null); exportOrders(); }} disabled={!rows.length}><Download size={15} aria-hidden="true" /> Export CSV</button>
     </div>
-    <div className="orders-page__notice"><span className="orders-page__notice-dot" /><div><strong>Demo checkouts</strong><p>These orders were saved locally. No payment was collected and no fulfillment was submitted.</p></div></div>
+    <div className="orders-page__notice"><span className="orders-page__notice-dot" /><div><strong>Customer payment and Printine payment</strong><p>This demo does not charge customers. Printine fulfillment is paid separately from your Sandbox test balance after you review and confirm its quote.</p></div></div>
     <div className="orders-page__metrics" aria-label="Order overview">
       <div className="orders-page__metric"><span>Total orders</span><ClipboardList size={18} aria-hidden="true" /><strong>{orders.length}</strong><small>Saved checkouts</small></div>
       <div className="orders-page__metric"><span>Placed today</span><CalendarDays size={18} aria-hidden="true" /><strong>{todayCount}</strong><small>Today in UTC</small></div>
@@ -167,9 +177,9 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
           return <button key={value} type="button" className={statusFilter === value ? "active" : ""} aria-pressed={statusFilter === value} onClick={() => changeStatus(value)}><span>{label}</span><span className="orders-page__status-count">{count}</span></button>;
         })}
       </div>
-      {selected.length ? <div className="orders-page__bulkbar"><strong>{selected.length} selected</strong><button type="button" onClick={() => setSelected([])}>Clear</button><span className="orders-page__bulkbar-divider" /><button type="button" onClick={() => openBulk("add_tags")}><Tags size={14} /> Add tags</button><button type="button" onClick={() => openBulk("remove_tags")}><Tags size={14} /> Remove tags</button><details className="orders-page__bulk-menu"><summary>Mark as <ChevronDown size={14} /></summary><div>{markStatuses.map((status) => <button key={status} type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); openBulk("mark", status); }}>{fulfillmentLabels[status]}</button>)}</div></details></div> : null}
+      {selected.length ? <div className="orders-page__bulkbar"><strong>{selected.length} selected</strong><button type="button" onClick={() => setSelected([])}>Clear</button><span className="orders-page__bulkbar-divider" />{canPay ? <button type="button" disabled={selected.length > 100} title={selected.length > 100 ? "Select up to 100 orders" : undefined} onClick={() => { setPeek(null); setPayment({ orderIds: [...selected] }); }}>Review Printine payments</button> : null}<button type="button" onClick={() => openBulk("add_tags")}><Tags size={14} /> Add tags</button><button type="button" onClick={() => openBulk("remove_tags")}><Tags size={14} /> Remove tags</button><details className="orders-page__bulk-menu"><summary>Mark as <ChevronDown size={14} /></summary><div>{markStatuses.map((status) => <button key={status} type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); openBulk("mark", status); }}>{fulfillmentLabels[status]}</button>)}</div></details></div> : null}
       {bulkMessage ? <p className="orders-page__bulk-message" role="status">{bulkMessage}</p> : null}
-      <div className="table-scroll"><table><thead><tr><th scope="col" className="orders-page__select-cell"><input ref={selectAllRef} type="checkbox" aria-label="Select all orders on this page" checked={allVisibleSelected} disabled={!visibleIds.length} onChange={(event) => toggleVisible(event.target.checked)} /></th><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Payment</th><th scope="col">Fulfillment</th><th scope="col" aria-label="View order" /></tr></thead><tbody>
+      <div className="table-scroll"><table><thead><tr><th scope="col" className="orders-page__select-cell"><input ref={selectAllRef} type="checkbox" aria-label="Select all orders on this page" checked={allVisibleSelected} disabled={!visibleIds.length} onChange={(event) => toggleVisible(event.target.checked)} /></th><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Customer payment</th><th scope="col">Printine payment</th><th scope="col">Fulfillment</th><th scope="col" aria-label="View order" /></tr></thead><tbody>
         {visibleRows.map((order) => { const placed = placedAt(order.createdAt); const count = order.items.reduce((total, item) => total + item.quantity, 0); return <tr key={order.id}>
           <td className="orders-page__select-cell"><input type="checkbox" aria-label={`Select order ${order.orderNo}`} checked={selected.includes(order.id)} onChange={(event) => toggleRow(order.id, event.target.checked)} /></td>
           <td><Link className="orders-page__order-link" href={"/admin/orders/" + order.id}>#{order.orderNo}</Link><div className="orders-page__subline">Store demo</div>{order.tags.length ? <div className="orders-page__tags">{order.tags.slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}{order.tags.length > 2 && <span>+{order.tags.length - 2}</span>}</div> : null}</td>
@@ -178,10 +188,14 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "items"} aria-label={`View ${count} ${count === 1 ? "item" : "items"} in order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "items")}><span><strong>{count} {count === 1 ? "item" : "items"}</strong><span className="orders-page__subline">{order.items[0]?.title ?? "—"}{order.items.length > 1 ? " +" + (order.items.length - 1) + " more" : ""}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><strong className="orders-page__amount">{money(order.total)}</strong></td>
           <td><span className="orders-page__status orders-page__status--neutral">Not charged</span></td>
+          <td>{order.printineFunding?.length ? order.printineFunding.map(entry => <div key={entry.fulfillmentOrderId} style={{ marginBlock: 5 }}>
+            <span className={`orders-page__status orders-page__status--${entry.funding?.status === "captured" ? "fulfilled" : entry.funding?.mode === "manual" && ["awaiting_payment", "awaiting_funds", "awaiting_quote"].includes(entry.funding.status) ? "pending" : "neutral"}`}>{paymentLabel(entry)}</span>
+            {canPay && entry.submitted && entry.funding?.mode === "manual" && !["captured", "voided"].includes(entry.funding.status) ? <div><button type="button" className="orders-page__peek-trigger" style={{ marginTop: 5, width: "auto", color: "#6253a3" }} onClick={() => { setPeek(null); setPayment({ orderIds: [order.id], fulfillmentOrderId: entry.fulfillmentOrderId }); }}>Review quote</button></div> : null}
+          </div>) : <span className="orders-page__subline">Not applicable</span>}</td>
           <td><span className={`orders-page__status orders-page__status--${order.fulfillmentStatus}`}>{fulfillmentLabels[order.fulfillmentStatus]}</span>{order.fulfillments && order.fulfillments.length > 1 ? <span className="orders-page__subline">{order.fulfillments.length} fulfillment orders</span> : null}</td>
           <td><Link className="orders-page__view" href={"/admin/orders/" + order.id} aria-label={"View order " + order.orderNo}><ArrowRight size={16} aria-hidden="true" /></Link></td>
         </tr>; })}
-        {!rows.length ? <tr><td colSpan={9} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another status, date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); changeStatus("all"); }}>Clear filters</button> : null}</td></tr> : null}
+        {!rows.length ? <tr><td colSpan={10} className="orders-page__empty"><ClipboardList size={26} aria-hidden="true" /><strong>{orders.length ? "No matching orders" : "No orders yet"}</strong><span>{orders.length ? "Try another status, date range or search term." : "Completed demo checkouts will appear here."}</span>{orders.length ? <button type="button" onClick={() => { changeQuery(""); changeRange("all"); changeStatus("all"); }}>Clear filters</button> : null}</td></tr> : null}
       </tbody></table></div>
       {rows.length > PAGE_SIZE ? <div className="orders-page__pagination"><span>Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, rows.length)} of {rows.length}</span><div><button type="button" disabled={currentPage === 1} onClick={() => { setPeek(null); setPage(currentPage - 1); }}>Previous</button><span>Page {currentPage} of {pageCount}</span><button type="button" disabled={currentPage === pageCount} onClick={() => { setPeek(null); setPage(currentPage + 1); }}>Next</button></div></div> : null}
     </div>
@@ -195,5 +209,5 @@ export function OrdersClient({ orders, now }: { orders: AdminDemoOrder[]; now: n
         {bulkError && <p className="err" role="alert">{bulkError}</p>}
       </div><div className="orders-page__bulk-dialog-foot"><button className="btn" type="button" disabled={busy} onClick={() => setMode(null)}>Cancel</button><button className="btn primary" type="submit" disabled={busy || (mode === "remove_tags" && !removeTags.length)}>{busy ? "Saving…" : mode === "mark" ? `Mark as ${fulfillmentLabels[markStatus]}` : mode === "add_tags" ? "Add tags" : "Remove tags"}</button></div>
     </form>}
-  </dialog></>;
+  </dialog>{payment && canPay ? <PrintinePaymentDialog key={payment.orderIds.join(",") + (payment.fulfillmentOrderId ?? "")} {...payment} onClose={() => setPayment(null)} /> : null}</>;
 }

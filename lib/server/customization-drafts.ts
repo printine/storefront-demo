@@ -5,6 +5,7 @@ import { getDb } from "./db";
 import { customizationContext, type CustomizationContext } from "./customization";
 import { MAX_DESIGN_DOCUMENT_BYTES } from "../design-payload";
 import { archiveDesignCliparts } from "./design-cliparts";
+import { collectOrderArtworks } from "./order-artworks";
 
 const COOKIE = "printine_customization_guest";
 const now = () => Math.floor(Date.now() / 1000);
@@ -71,7 +72,7 @@ export function createOrLoadDraft(owner: CustomizationOwner, context: Customizat
   const existing = JSON.parse(row.design_reference_json) as Record<string, unknown>;
   const placements = JSON.stringify(manifest.placements.map((item) => item.id));
   if (existing.sourceVariantId !== sourceVariantId || row.placement_ids_json !== placements) {
-    db.prepare(`UPDATE customization_drafts SET placement_ids_json=?, design_reference_json=?, revision=revision+1, updated_at=? WHERE id=?`)
+    db.prepare(`UPDATE customization_drafts SET placement_ids_json=?, design_reference_json=?, order_artwork_manifest_json=NULL, revision=revision+1, updated_at=? WHERE id=?`)
       .run(placements, JSON.stringify(initialReference), timestamp, row.id);
     return { id: row.id, revision: row.revision + 1, designReference: initialReference };
   }
@@ -139,9 +140,10 @@ export async function saveDraft(owner: CustomizationOwner, id: string, baseRevis
   };
   const encoded = JSON.stringify(reference);
   if (Buffer.byteLength(encoded) > MAX_DESIGN_DOCUMENT_BYTES) throw new CustomizationDraftError("Design draft exceeds the 32 MB editable document limit.", 413);
-  const result = db.prepare(`UPDATE customization_drafts SET design_reference_json=?, revision=revision+1, updated_at=?
+  const { manifest } = collectOrderArtworks(db, reference, owner);
+  const result = db.prepare(`UPDATE customization_drafts SET design_reference_json=?, order_artwork_manifest_json=?, revision=revision+1, updated_at=?
     WHERE id=? AND owner_kind=? AND owner_id=? AND revision=?`)
-    .run(encoded, now(), id, owner.kind, owner.id, baseRevision);
+    .run(encoded, JSON.stringify(manifest), now(), id, owner.kind, owner.id, baseRevision);
   if (!result.changes) throw new CustomizationDraftError("The design changed in another tab. Reload before saving.", 409);
   return { id, revision: baseRevision + 1, designReference: reference };
 }

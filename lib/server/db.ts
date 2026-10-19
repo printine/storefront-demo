@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { CATEGORIES, PRODUCTS } from "../catalog";
 import { seedStoreMenus } from "./menu-defaults";
 import { databaseContext } from "./database-context";
+import { backfillOrderItemsMetadata, frozenOrderItemsMetadata } from "./frozen-order-documents";
 
 const globalDb = globalThis as typeof globalThis & { __printineDb?: DatabaseSync; __printineSchemaVersion?: number };
 const initializedDurableDatabases = new WeakSet<DatabaseSync>();
@@ -25,7 +26,7 @@ export function getDb(): DatabaseSync {
     return durable.db;
   }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 41 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 44 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -45,6 +46,8 @@ function initialize(db: DatabaseSync) {
   for (const column of ["model_variant_id", "specification_title"]) if (!easySnapshotColumns.some(item => item.name === column)) {
     db.exec(`ALTER TABLE easy_customization_snapshots ADD COLUMN ${column} TEXT`);
   }
+  if (!(db.prepare("PRAGMA table_info(customization_drafts)").all() as { name: string }[]).some(column => column.name === "order_artwork_manifest_json")) db.exec("ALTER TABLE customization_drafts ADD COLUMN order_artwork_manifest_json TEXT");
+  if (!(db.prepare("PRAGMA table_info(printine_payment_intents)").all() as { name: string }[]).some(column => column.name === "quote_json")) db.exec("ALTER TABLE printine_payment_intents ADD COLUMN quote_json TEXT NOT NULL DEFAULT '{}'");
   // The first local draft schema indexed the Model version but omitted its ID.
   db.exec(`DROP INDEX IF EXISTS customization_drafts_owner_variant;
     CREATE UNIQUE INDEX customization_drafts_owner_variant ON customization_drafts
@@ -69,8 +72,13 @@ function initialize(db: DatabaseSync) {
   migrateDemoOrderAdminNote(db);
   migrateDemoOrderFulfillment(db);
   migrateDemoOrderRequestFingerprints(db);
+  if (!db.prepare("SELECT 1 FROM catalog_meta WHERE key='order_metadata_v1'").get()) {
+    backfillOrderItemsMetadata(db);
+    db.prepare("INSERT INTO catalog_meta(key,value) VALUES('order_metadata_v1','1')").run();
+  }
   migrateOrderPreviews(db);
   migrateFulfillmentOrders(db);
+  db.exec("CREATE INDEX IF NOT EXISTS printine_order_requests_fulfillment ON printine_order_requests(fulfillment_order_id)");
   if (!(db.prepare("PRAGMA table_info(printine_change_intents)").all() as { name: string }[]).some(column => column.name === "actor_name")) {
     db.exec("ALTER TABLE printine_change_intents ADD COLUMN actor_name TEXT");
   }
@@ -82,7 +90,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 41;
+  globalDb.__printineSchemaVersion = 44;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {
@@ -97,14 +105,14 @@ function demoOrderSchemaReady(db: DatabaseSync): boolean {
 type RoutedItem = { quantity: number; designSnapshot?: { appId?: string; environment?: string } };
 
 export function allocateFulfillmentOrders(db: DatabaseSync, orderId: string, legacy = false) {
-  const order = db.prepare(`SELECT order_no, items_json, created_at, fulfillment_status,
+  const order = db.prepare(`SELECT order_no, created_at, fulfillment_status,
     fulfillment_resume_status, delivered_at FROM demo_orders WHERE id = ?`).get(orderId) as {
-    order_no: string; items_json: string; created_at: number; fulfillment_status: string;
+    order_no: string; created_at: number; fulfillment_status: string;
     fulfillment_resume_status: string | null; delivered_at: number | null;
   } | undefined;
   if (!order) throw new Error("Order not found for fulfillment routing.");
   if (db.prepare("SELECT 1 FROM demo_fulfillment_orders WHERE order_id = ? LIMIT 1").get(orderId)) return;
-  const items = JSON.parse(order.items_json) as RoutedItem[];
+  const items = frozenOrderItemsMetadata(orderId, db) as RoutedItem[];
   if (!Array.isArray(items) || !items.length) throw new Error("Order has no routable items.");
   const groups = new Map<string, { provider: "store" | "printine"; appId: string | null; environment: string | null; indices: number[] }>();
   items.forEach((item, index) => {
@@ -207,22 +215,28 @@ function migrateDemoOrderRequestFingerprints(db: DatabaseSync) {
 }
 
 function migrateOrderPreviews(db: DatabaseSync) {
-  const orders = db.prepare("SELECT id, items_json FROM demo_orders").all() as { id: string; items_json: string }[];
+  if (db.prepare("SELECT 1 FROM catalog_meta WHERE key='order_previews_v1'").get()) return;
+  const orders = db.prepare("SELECT id FROM demo_orders").all() as { id: string }[];
   const findPreview = db.prepare("SELECT mime_type, bytes FROM customization_previews WHERE draft_id = ? AND revision = ?");
+  const hasPreview = db.prepare("SELECT 1 FROM demo_order_item_previews WHERE order_id=? AND item_index=?");
   const insert = db.prepare("INSERT OR IGNORE INTO demo_order_item_previews (order_id, item_index, mime_type, bytes) VALUES (?, ?, ?, ?)");
   for (const order of orders) {
     let items: { designSnapshot?: { draftId?: string; revision?: number } }[];
-    try { items = JSON.parse(order.items_json) as typeof items; }
+    // Old frozen documents can exceed a Worker's memory budget when parsed as
+    // a complete array. Build their bounded metadata projection one at a time.
+    try { items = frozenOrderItemsMetadata(order.id, db) as typeof items; }
     catch { continue; }
     if (!Array.isArray(items)) continue;
     items.forEach((item, index) => {
       const snapshot = item?.designSnapshot;
       const revision = snapshot?.revision;
       if (!snapshot || typeof snapshot.draftId !== "string" || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
+      if (hasPreview.get(order.id, index)) return;
       const preview = findPreview.get(snapshot.draftId, revision) as { mime_type: string; bytes: Uint8Array } | undefined;
       if (preview) insert.run(order.id, index, preview.mime_type, preview.bytes);
     });
   }
+  db.prepare("INSERT INTO catalog_meta(key,value) VALUES('order_previews_v1','1')").run();
 }
 
 function migrateDemoOrderAccounts(db: DatabaseSync) {
