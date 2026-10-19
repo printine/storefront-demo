@@ -21,6 +21,7 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
   const uploading = useRef(false);
   const selected = variants.find(variant => variant.id === state.variantId);
   const background = easyBackgroundSettings(state.context?.designReference.background_customized);
+  const showBackground = background.enabled && (background.custom || background.colors.length > 0);
   const activeBackground = Object.values(state.designData).find(view => typeof view.color === "string")?.color;
   if (!selected) return <p role="status">No specification is currently available.</p>;
   const localOptions = options.some(option => variants.some(variant => variant.optionValues?.[option.name])) || !modelVariants.length;
@@ -72,7 +73,7 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
     <div className="easy-custom-product__panel">
       <span className="easy-custom-product__free">Free Personalization</span>
       <>
-        {background.enabled ? <div className="easy-custom-product__field"><div className="easy-custom-product__label"><strong>Background color</strong></div>
+        {showBackground ? <div className="easy-custom-product__field"><div className="easy-custom-product__label"><strong>Background color</strong></div>
           <div className="easy-custom-product__palette">
             <button type="button" className="easy-custom-product__unset" aria-label="Clear background color" aria-pressed={!activeBackground} onClick={() => state.setBackground("")} />
             {background.custom ? <EasyColorInput palette label="Custom background color" value={activeBackground} onChange={state.setBackground} /> : null}
@@ -134,7 +135,7 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
           })}
           </div>
         </div>)}
-        {!state.fields.length && !background.enabled ? <p role="status">No editable options are configured for this design.</p> : null}
+        {!state.fields.length && !showBackground ? <p role="status">No editable options are configured for this design.</p> : null}
       </>
     </div>
     </> : null}

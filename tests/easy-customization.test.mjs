@@ -133,7 +133,7 @@ test("text font choices preview their font and share one unlabeled row with the 
   assert.match(html, /easy-custom-product__text-style.*aria-label="Name: font".*easy-custom-product__color-input is-rainbow is-palette/);
   assert.ok(html.includes('aria-label="Name: color"'));
 });
-test("global background honors enable and palette independently of predefined colors", (t) => {
+test("global background requires enable and either predefined colors or a custom palette", (t) => {
   const { load } = fixture(t);
   const { EasyConfiguredProductOptions } = load(resolve("components/EasyConfiguredProductOptions.tsx"));
   const state = { variantId: "one", context: { designReference: { background_customized: { enable: true, palette: true, colors: [] } } },
@@ -146,9 +146,15 @@ test("global background honors enable and palette independently of predefined co
   assert.ok(html.indexOf('Clear background color') < html.indexOf('Custom background color'));
   assert.ok(!html.includes('easy-custom-product__color-picker')); assert.ok(!html.includes('Choose color'));
   state.context.designReference.background_customized.palette = false;
-  html = render(); assert.ok(!html.includes('Custom background color')); assert.ok(html.includes('Clear background color'));
+  html = render();
+  assert.ok(!html.includes('Background color')); assert.ok(!html.includes('Clear background color')); assert.ok(!html.includes('Custom background color'));
+  assert.ok(html.includes('No editable options are configured for this design.'));
+  state.context.designReference.background_customized.colors = ['#123abc'];
+  html = render();
+  assert.ok(html.includes('Background color')); assert.ok(html.includes('Clear background color')); assert.ok(html.includes('aria-label="Use #123abc"'));
+  assert.ok(!html.includes('Custom background color')); assert.ok(!html.includes('No editable options are configured for this design.'));
   state.context.designReference.background_customized.enable = false;
-  html = render(); assert.ok(!html.includes('Clear background color')); assert.ok(!html.includes('Custom background color'));
+  html = render(); assert.ok(!html.includes('Background color')); assert.ok(!html.includes('Clear background color')); assert.ok(!html.includes('Custom background color'));
 });
 
 test("native custom colors mirror Printine's palette and element round buttons", (t) => {
