@@ -89,6 +89,90 @@ test("the first text edit waits for lazy text fitting before committing its modi
   assert.equal(calls, 1); assert.equal(state.preparingText, false); assert.equal(state.pendingChanges, 0); assert.equal(state.hasDesignChanges, true);
   assert.equal(state.designData.front.objects[1].text, "Bob"); assert.equal(state.designData.front.objects[1].scaleX, .8);
 });
+test("pending text and color changes commit together when the fitting canvas becomes ready", async () => {
+  const { read, context } = provider();
+  context.designReference.design_data.front.objects[1].customConfig.enableColor = true;
+  let state = read();
+  const text = state.patch(state.fields[1], { text: "Bob" });
+  state = read();
+  const color = state.patch(state.fields[1], { fill: "#123456" });
+  const fitted = [];
+  state.connectRenderer({ updateText: async (_object, changes) => { fitted.push(changes); return { scaleX: .8 }; } });
+  await Promise.all([text, color]); state = read();
+  assert.deepEqual(fitted.at(-1), { text: "Bob", fill: "#123456" });
+  assert.equal(state.designData.front.objects[1].text, "Bob");
+  assert.equal(state.designData.front.objects[1].fill, "#123456");
+  assert.equal(state.pendingChanges, 0);
+});
+test("deleting pending input back to its original text cancels the earlier text update", async () => {
+  const { read } = provider(); let state = read();
+  const changed = state.patch(state.fields[1], { text: "Bob" });
+  state = read();
+  const reverted = state.patch(state.fields[1], { text: "Alice" });
+  state.connectRenderer({ updateText: async () => ({}) });
+  await Promise.all([changed, reverted]); state = read();
+  assert.equal(state.designData.front.objects[1].text, "Alice");
+  assert.equal(state.pendingChanges, 0);
+});
+test("failed merged text/style stays unsaved and a same-style retry preserves the typed text", async () => {
+  const { read, context } = provider();
+  context.designReference.design_data.front.objects[1].customConfig.enableColor = true;
+  let state = read();
+  state.captureOriginalPreview("sku", 0, "front", "/front.webp");
+  const text = state.patch(state.fields[1], { text: "Bob" });
+  state = read();
+  const style = state.patch(state.fields[1], { fill: "#123456" });
+  const failed = assert.rejects(style, /Font unavailable/);
+  state.connectRenderer({ updateText: async (_object, changes) => {
+    if (changes.fill) throw new Error("Font unavailable");
+    return {};
+  } });
+  await Promise.all([text, failed]); state = read();
+  assert.equal(state.designData.front.objects[1].text, "Alice");
+  assert.equal(state.pendingChanges, 1, "a settled failed field must still block checkout");
+  assert.match(state.error, /Font unavailable/);
+  state.choose("another-sku"); state.chooseModelVariant("large"); state.move(state.fields[0]); state = read();
+  assert.equal(state.variantId, "sku"); assert.equal(state.modelVariantId, "small"); assert.equal(state.moving, null);
+  const { EasyAddToCart } = load("components/EasyAddToCart.tsx", new Map([
+    ["next/link", () => null], [resolve("lib/store"), { addToCart() { throw new Error("Must not add an unsaved edit"); } }],
+  ]));
+  const html = renderToStaticMarkup(React.createElement(EasyAddToCart, { state }));
+  assert.match(html, /<button[^>]*disabled=""/, "the old approved preview must not enable adding the old text");
+  const fitted = [];
+  state.connectRenderer({ updateText: async (_object, changes) => { fitted.push(changes); return {}; } });
+  await state.patch(state.fields[1], { fill: "#123456" }); state = read();
+  assert.deepEqual(fitted, [{ text: "Bob", fill: "#123456" }]);
+  assert.equal(state.designData.front.objects[1].text, "Bob");
+  assert.equal(state.designData.front.objects[1].fill, "#123456");
+  assert.equal(state.pendingChanges, 0); assert.equal(state.error, "");
+});
+test("the shared Retry retries the failed merged draft once and clears its checkout block", async () => {
+  const { read } = provider(); let state = read();
+  state.connectRenderer({ updateText: async () => { throw new Error("Retry font load"); } });
+  await assert.rejects(state.patch(state.fields[1], { text: "Bob" }), /Retry font load/);
+  state = read(); assert.equal(state.pendingChanges, 1);
+  let calls = 0;
+  state.connectRenderer({ updateText: async (_object, changes) => { calls++; assert.equal(changes.text, "Bob"); return {}; } });
+  state.retry(); state.retry();
+  await new Promise(resolve => setImmediate(resolve)); state = read();
+  assert.equal(calls, 1, "a second click must not duplicate an active retry");
+  assert.equal(state.designData.front.objects[1].text, "Bob");
+  assert.equal(state.pendingChanges, 0); assert.equal(state.error, "");
+});
+test("an older fitting failure cannot mark a newer successful text/style edit as failed", async () => {
+  const { read, context } = provider();
+  context.designReference.design_data.front.objects[1].customConfig.enableColor = true;
+  let state = read(); let failOld;
+  const old = new Promise((_resolve, reject) => { failOld = reject; });
+  state.connectRenderer({ updateText: async (_object, changes) => changes.fill ? {} : old });
+  const text = state.patch(state.fields[1], { text: "Bob" });
+  state = read();
+  await state.patch(state.fields[1], { fill: "#123456" });
+  failOld(new Error("Old fitting failure")); await text; state = read();
+  assert.equal(state.designData.front.objects[1].text, "Bob");
+  assert.equal(state.designData.front.objects[1].fill, "#123456");
+  assert.equal(state.pendingChanges, 0); assert.equal(state.error, "");
+});
 test("original preview is usable without a renderer, then is invalidated by the first edit", () => {
   const { read } = provider(); let state = read();
   state.captureOriginalPreview("sku", 0, "front", "/api/store/product-media/product/view:front"); state = read();
@@ -126,6 +210,13 @@ test("initial gallery only mounts a paused resource warmer after API resolves, w
 test("the first edit switches to semi preview and waiting-for-current-image loading", () => {
   const html = gallery({ loading: false, hasDesignChanges: true, variantId: "sku", revision: 1, context: approved() });
   assert.ok(!html.includes("View larger")); assert.ok(html.includes("easy-custom-preview__loading"));
+});
+test("first text preparation shows progress before a modified design is committed", () => {
+  const html = gallery({ loading: false, preparingText: true, pendingChanges: 1, hasDesignChanges: false,
+    variantId: "sku", revision: 0, context: approved() });
+  assert.ok(html.includes('aria-busy="true"'));
+  assert.ok(html.includes('aria-label="Preparing preview"'));
+  assert.ok(html.includes("View larger"), "approved gallery stays available while the editor prepares");
 });
 test("unmodified add-to-bag copies the approved image, while modified designs upload their existing blob", async t => {
   const originalFetch = globalThis.fetch;

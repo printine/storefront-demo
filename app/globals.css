@@ -7516,6 +7516,8 @@ nav.desk {
 .skeleton--short { width: 45%; }
 .skeleton--price { height: 30px; width: 110px; }
 .skeleton--pill { width: 88px; height: 38px; border-radius: 999px; flex: none; }
+.easy-custom-product__loading { display: grid; gap: 18px; margin-block: 28px; }
+.easy-custom-product__loading-field { height: 112px; border-radius: 16px; }
 .catalog-loading { padding-block: 48px 80px; min-height: calc(100svh - 96px); }
 .catalog-loading--home { min-height: 560px; }
 .catalog-loading__heading { width: min(360px, 75%); height: 42px; margin-bottom: 40px; }

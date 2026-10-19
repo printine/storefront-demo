@@ -11,6 +11,8 @@ import { useEasyCustomProduct } from "./EasyCustomProductState";
 import { StoreProductGallery } from "./StoreProductGallery";
 import { EasyPreviewLoading } from "./EasyPreviewLoading";
 
+// Switch these imports to @printine/designer/semi-renderer after the SDK
+// maintainer publishes 0.1.14; its local package has passed integration builds.
 const Renderer = dynamic(() => import("@printine/designer").then(module => module.PrintineSemiRenderer), { ssr: false });
 const InteractEditor = dynamic(() => import("@printine/designer").then(module => module.PrintineSemiInteractEditor), { ssr: false });
 // Preloading and text fitting use this inert view; composition stays explicitly disabled.
@@ -87,20 +89,19 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
     setAssetUrls({});
     setSelectedId(id);
   }, []);
-  const data = useMemo(() => printableEasyData(snapshot?.data ?? {}), [snapshot?.data]);
-  const preloadSources = useMemo(() => {
-    if (!context) return [];
-    // Warm once per context, not on every selection/edit. Current rendering promotes its own I/O.
-    return Array.from(new Set(context.basePlate.renders.flatMap(render => render.render_areas.map(area => area.image)).filter(Boolean)));
-  }, [context]);
+  // The paused renderer can prepare the selected design before its first edit.
+  // Other views load on selection instead of downloading every mask in the background.
+  const data = useMemo(() => printableEasyData(snapshot && snapshot.variantId === variantId && hasDesignChanges
+    ? snapshot.data : designData ?? {}), [snapshot, variantId, hasDesignChanges, designData]);
   useEffect(() => () => { previewCache.clear(); }, [previewCache]);
   const galleryMedia = media.map(item => {
     const itemSlot = state && item.viewId ? easyPreviewSlot(state.variantId, state.modelVariantId, item.viewId) : "";
     const previous = hasDesignChanges ? previewCache.get(itemSlot) : undefined;
     return previous ? { ...item, url: previous.url } : item;
   });
-  const loading = !moving && hasDesignChanges && Boolean(job || state?.loading || context && target && !ready);
   const error = state?.error || failed[key];
+  const preparing = Boolean(state?.preparingText || state?.pendingChanges);
+  const loading = !error && !moving && (preparing || hasDesignChanges && Boolean(job || state?.loading || context && target && !ready));
   const background = render?.render_areas.find(area => area.name === "bg" || area.design === 0);
   const scale = background ? Math.min(1, 600 / Math.max(1, background.width, background.height)) : 0.5;
   const movingArea = state?.moving && context?.basePlate.areas.find(area => area.name === state.moving?.placementId);
@@ -111,7 +112,7 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
   const loadingImage = backgroundSource ? assetUrls[backgroundSource] : undefined;
   return <div className="easy-custom-preview" aria-busy={loading}>
     <StoreProductGallery images={images} media={galleryMedia} title={title} onSelectedMediaChange={changed} minimalPreview={semiActive}
-      stageOverlay={loading ? <EasyPreviewLoading image={loadingImage} /> : undefined} />
+      stageOverlay={loading ? <EasyPreviewLoading image={loadingImage} label={preparing ? "Preparing preview" : undefined} /> : undefined} />
     {state?.moving && movingArea ? <div className="easy-custom-preview__interaction">
       <InteractEditor key={`${state.variantId}:${state.moving.placementId}:${state.moving.id}`} viewArea={movingArea}
         viewState={state.designData[state.moving.placementId]} activeObjectId={state.moving.id} onChange={state.applyMovement}
@@ -125,7 +126,7 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
     }}>Retry</button></div> : null}
     {state?.context ? <div className="full-custom-page__render-capture" aria-hidden="true">
       <Renderer ref={rendererCallback} render={renderView ?? TEXT_PREPARATION_VIEW} designData={render ? data : EMPTY_DATA} scale={scale}
-        renderer="pixel-map" enabled={Boolean(job)} preloadSources={preloadSources}
+        renderer="pixel-map" enabled={Boolean(job)}
         preloadDesignData={state.designData} onAssetReady={assetReady}
         onRendered={({ blob, renderId }) => {
           const current = captureKey.current;

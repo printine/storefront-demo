@@ -7,6 +7,7 @@ import { easyBackgroundSettings, easyPickerColor, easyFieldGroups, easyFieldOpti
 import { EasyDescriptionPopover } from "./EasyDescriptionPopover";
 import { EasyColorInput } from "./EasyColorInput";
 import { EasyOptionSelect, easyPreviewFont } from "./EasyOptionSelect";
+import { EasyTextInput } from "./EasyTextInput";
 import { EasyAddToCart } from "./EasyAddToCart";
 import { ProductSpecificationPicker } from "./ProductSpecificationPicker";
 import type { EasyCustomState } from "./EasyCustomProductState";
@@ -61,6 +62,11 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
         if (localOptions) state.choose(id); else state.chooseModelVariant(id);
         setError(null);
       }} /> : null}
+    {state.loading ? <div className="easy-custom-product__loading" role="status" aria-label="Loading personalization">
+      <div className="skeleton skeleton--line skeleton--short" aria-hidden="true" />
+      <div className="skeleton easy-custom-product__loading-field" aria-hidden="true" />
+      <div className="skeleton easy-custom-product__loading-field" aria-hidden="true" />
+    </div> : null}
     {state.context && !state.loading ? <>
     <header className="easy-custom-product__heading"><h2>Personalize this design</h2><span>Easy Customize</span></header>
     <div className="easy-custom-product__panel">
@@ -112,9 +118,9 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
                 </div>
               </div> : textOptions.length ? <EasyOptionSelect id={inputId} label={field.label} value={String(object.text || "")}
                 options={textOptions.map(text => ({ value: text, label: text }))}
-                onChange={text => patch(field, { text })} /> : <textarea id={inputId} rows={2}
-                value={String(object.text || "")} placeholder={String(config.hintText || "")} aria-label={field.label}
-                maxLength={Number(config.maxCount) || undefined} onChange={event => patch(field, { text: event.target.value })} />}
+                onChange={text => patch(field, { text })} /> : <EasyTextInput key={`${state.variantId}:${fieldKey(field)}`} id={inputId}
+                value={String(object.text || "")} placeholder={String(config.hintText || "")} label={field.label}
+                maxLength={Number(config.maxCount) || undefined} onCommit={text => state.patch(field, { text })} />}
               {field.type === "text" && (fonts.length > 0 || enableColor) ? <div className="easy-custom-product__text-style">
                 {fonts.length > 0 ? <EasyOptionSelect id={`${inputId}-font`} label={`${field.label}: font`}
                   value={currentFont < 0 ? "" : String(currentFont)} fallback={String(object.fontFamily || "Select font")} font={easyPreviewFont(object)}

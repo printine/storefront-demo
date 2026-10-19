@@ -177,3 +177,23 @@ All 166 store tests, the production build and actual HTTP integration smoke
 passed; Designer's 19 focused checks and build passed. At a 390 px browser
 viewport, body/document width remained 390 px. This verifies the data handoff,
 not the POD team's future interactive editor or a general latency guarantee.
+
+## Cold preview performance and SDK handoff — 2026-10-19
+
+The gallery prepares only its selected view, shows progress while the first text
+fitting canvas loads, and keeps text input synchronous while fitting runs.
+Overlapping edits retain the latest text and style together. Failed edits keep
+their draft for retry and prevent adding an older document to the bag.
+Concurrent gallery metadata reads share only an in-flight request; completed
+results are not cached, so later reads still observe publication withdrawals.
+
+SDK `0.1.14` is prepared in `printine/printine-designer`, `feat/render`, commit
+`1c7817b73ad403fb766659ded20f545af3b5f5c4`. Its local npm tarball passed the
+storefront typecheck and production Next build. It removes empty design masks
+from pixel-map preparation/composition and adds a lightweight
+`@printine/designer/semi-renderer` entry with lazy legacy Pixi loading.
+The npm maintainer owns publication. Until that release is available, this
+storefront keeps its reproducible `0.1.13` registry dependency and existing SDK
+entry. After publication, install exact `0.1.14`, update both dynamic imports in
+`EasyCustomProductGallery.tsx` to `@printine/designer/semi-renderer`, then run
+the tests, typecheck and Cloudflare build before deploying the SDK upgrade.

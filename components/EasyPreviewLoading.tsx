@@ -3,8 +3,8 @@ import { Sparkles } from "lucide-react";
 const COLORS = ["#FBBF24", "#A78BFA", "#34D399", "#60A5FA", "#F87171", "#FB923C"];
 
 /** Match Printine's semi-design blurred preview, floating sparkles and six colored particles. */
-export function EasyPreviewLoading({ image }: { image?: string }) {
-  return <div className="easy-custom-preview__loading" role="status" aria-label="Rendering preview">
+export function EasyPreviewLoading({ image, label = "Rendering preview" }: { image?: string; label?: string }) {
+  return <div className="easy-custom-preview__loading" role="status" aria-label={label}>
     {image ? <img className="easy-custom-preview__loading-image" src={image} alt="" aria-hidden="true" /> : null}
     <div className="easy-custom-preview__loading-effects" aria-hidden="true">
       <div className="easy-custom-preview__loading-wand">

@@ -78,20 +78,19 @@ test("gallery preloads without rendering, renders only selected stale views, and
   try {
     let output = commit();
     assert.equal(output.renderer.enabled, false);
-    assert.deepEqual(output.renderer.preloadSources, ["/front-bg.png", "/cover.png", "/back-bg.png"]);
+    assert.equal(output.renderer.preloadSources, undefined, "unselected views must not download in the background");
     assert.equal(output.renderer.render.id, 1, 'selected render must be known before the first edit, not an empty placeholder');
     assert.equal(output.renderer.preloadDesignData, state.designData);
     assert.equal(output.gallery.stageOverlay, undefined);
     state.hasDesignChanges = true; state.revision = 1; state.designData = { front: { objects: [{ text: "A" }] } };
     output = commit(); assert.equal(output.renderer.enabled, false, "debounce must pause retained renderer");
     output = settleSnapshot(); assert.equal(output.renderer.enabled, true); assert.equal(output.renderer.render.id, 1);
-    const warmSources = output.renderer.preloadSources;
     output.renderer.onRendered({ renderId: 1, blob: new Blob(["front1"]) });
     output = commit(); assert.equal(output.renderer.enabled, false);
     const frontUrl = output.gallery.media[0].url;
     output.gallery.onSelectedMediaChange("back"); output = commit();
     assert.equal(output.renderer.enabled, true); assert.equal(output.renderer.render.id, 2);
-    assert.equal(output.renderer.preloadSources, warmSources, "selection must not restart all-view warm-up");
+    assert.equal(output.renderer.preloadSources, undefined);
     output.renderer.onAssetReady('/back-bg.png', 'blob:cached-background');
     output = commit();
     assert.equal(output.gallery.stageOverlay.props.image, 'blob:cached-background', 'loading overlay must not remount raw remote bg');

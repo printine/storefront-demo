@@ -39,6 +39,8 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   const [failure, setFailure] = useState<{ variantId: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [pendingChanges, setPendingChanges] = useState(0);
+  const [failedChanges, setFailedChanges] = useState(0);
+  const [editError, setEditError] = useState("");
   const [cartPending, setCartPending] = useState(false);
   const [captured, setCaptured] = useState<Record<string, NonNullable<EasyCustomState["preview"]> & { revision: number }>>({});
   const capturePreview = useCallback((id: string, revision: number, viewId: string, blob: Blob) => {
@@ -70,6 +72,8 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   }
   const sequence = useRef(0);
   const pending = useRef(new Map<string, number>());
+  const pendingEdits = useRef(new Map<string, Record<string, unknown>>());
+  const failedEdits = useRef(new Map<string, { field: EasyDesignField; changes: Record<string, unknown>; message: string }>());
   const context = loaded?.variantId === variantId && loaded?.modelVariantId === modelVariantId ? loaded.data : null;
   const designData = documents[variantId] ?? context?.designReference.design_data ?? EMPTY_DESIGN;
   const fields = useMemo(() => context ? easyDesignFields(context, designData) : [], [context, designData]);
@@ -91,7 +95,10 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
           setDocuments(previous => ({ ...previous, [variantId]: previous[variantId] ?? normalized.designReference.design_data }));
         }
       }).catch(cause => { if (!controller.signal.aborted) setFailure({ variantId, message: cause instanceof Error ? cause.message : "Could not load the approved design." }); });
-    const invalidatePending = () => { sequence.current++; };
+    const invalidatePending = () => {
+      sequence.current++; pendingEdits.current.clear(); failedEdits.current.clear();
+      setFailedChanges(0); setEditError("");
+    };
     return () => { invalidatePending(); controller.abort(); };
   }, [available, productId, variantId, modelVariantId, workId, workRevision, modelId, modelVersion, attempt]);
 
@@ -100,8 +107,14 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     const field = fields.find(item => item.id === selected.id && item.placementId === selected.placementId);
     if (!field || !context) throw new Error("This element cannot be personalized.");
     validateEasyDesignPatch(field, changes);
-    if (Object.entries(changes).every(([key, value]) => field.object[key] === value)) return;
     const id = String(field.config.syncKey || `${field.placementId}:${field.id}`);
+    const failed = failedEdits.current.get(id);
+    const previous = pendingEdits.current.get(id) ?? failed?.changes;
+    if (!failed && Object.entries(changes).every(([key, value]) => (previous && key in previous ? previous[key] : field.object[key]) === value)) return;
+    // Keep text and style edits together while the fitting canvas or font loads.
+    // A later field update supersedes geometry, without dropping earlier input.
+    changes = { ...previous, ...changes };
+    pendingEdits.current.set(id, changes);
     const epoch = sequence.current;
     const token = (pending.current.get(id) ?? 0) + 1; pending.current.set(id, token);
     const targets = easyFieldTargets(designData, field);
@@ -131,7 +144,30 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     });
     setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
     setEdited(previous => ({ ...previous, [variantId]: true }));
-    } finally { setPendingChanges(count => count - 1); setPreparingText(false); textReady.current = null; }
+    failedEdits.current.delete(id);
+    updateFailedEdits();
+    } catch (cause) {
+      if (epoch !== sequence.current || token !== pending.current.get(id)) return;
+      failedEdits.current.set(id, { field, changes, message: cause instanceof Error ? cause.message : "Could not update this element." });
+      updateFailedEdits();
+      throw cause;
+    } finally {
+      if (token === pending.current.get(id)) pendingEdits.current.delete(id);
+      setPendingChanges(count => count - 1); setPreparingText(false); textReady.current = null;
+    }
+  }
+  function updateFailedEdits() {
+    setFailedChanges(failedEdits.current.size);
+    setEditError(failedEdits.current.values().next().value?.message ?? "");
+  }
+  function retry() {
+    if (failedEdits.current.size) {
+      // Retain failed text/style together and avoid starting another retry while
+      // the same field is already fitting. Rejections remain visible in state.
+      for (const [id, failed] of failedEdits.current) {
+        if (!pendingEdits.current.has(id)) void patch(failed.field, failed.changes).catch(() => {});
+      }
+    } else setAttempt(value => value + 1);
   }
   function setBackground(color: string) {
     if (cartPending) return;
@@ -143,15 +179,17 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     setEdited(previous => ({ ...previous, [variantId]: true }));
   }
   function move(field: EasyDesignField | null) {
-    if (cartPending) return;
+    if (cartPending || field && (pendingChanges || failedChanges)) return;
     setMovingKey(field?.config.moveable === true ? { variantId, placementId: field.placementId, id: field.id } : null);
   }
   function applyMovement(view: Record<string, unknown>) {
-    if (cartPending) return;
+    if (cartPending || pendingChanges || failedChanges) return;
     if (!moving || moving.config.moveable !== true) return;
     const merged = mergeEasyInteraction(designData[moving.placementId], view);
     if (JSON.stringify(merged) === JSON.stringify(designData[moving.placementId])) return;
     sequence.current++;
+    pendingEdits.current.clear();
+    failedEdits.current.clear(); updateFailedEdits();
     setDocuments(previous => {
       const document = previous[variantId] ?? designData;
       return { ...previous, [variantId]: { ...document, [moving.placementId]: mergeEasyInteraction(document[moving.placementId], view) } };
@@ -159,18 +197,18 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
     setEdited(previous => ({ ...previous, [variantId]: true }));
   }
-  const error = failure?.variantId === variantId ? failure.message : "";
+  const error = (failure?.variantId === variantId ? failure.message : "") || editError;
   const revision = revisions[variantId] ?? 0;
   const preview = captured[variantId]?.revision === revision ? captured[variantId] : null;
   return <Context.Provider value={{ variantId, modelVariantId, chooseModelVariant: id => {
-    if (cartPending || pendingChanges || id === modelVariantId || !modelVariantIds.includes(id)) return;
+    if (cartPending || pendingChanges || failedChanges || id === modelVariantId || !modelVariantIds.includes(id)) return;
     setModelVariantId(id); setFailure(null); setMovingKey(null);
     setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
   }, choose: id => {
-    if (cartPending || pendingChanges || id === variantId) return;
+    if (cartPending || pendingChanges || failedChanges || id === variantId) return;
     choose(id); setModelVariantId(variantModelIds[id] ?? initialModelVariantId); setFailure(null); setMovingKey(null);
   }, context, designData, fields, revision, hasDesignChanges: edited[variantId] === true, preparingText,
-    loading: available && !context && !error, error, retry: () => setAttempt(value => value + 1), patch, rendererRef,
-    preview, capturePreview, captureOriginalPreview, connectRenderer, pendingChanges, cartPending, setCartPending,
+    loading: available && !context && !error, error, retry, patch, rendererRef,
+    preview, capturePreview, captureOriginalPreview, connectRenderer, pendingChanges: pendingChanges + failedChanges, cartPending, setCartPending,
     setBackground, moving, move, applyMovement }}>{children}</Context.Provider>;
 }
