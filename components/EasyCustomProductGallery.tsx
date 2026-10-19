@@ -11,10 +11,8 @@ import { useEasyCustomProduct } from "./EasyCustomProductState";
 import { StoreProductGallery } from "./StoreProductGallery";
 import { EasyPreviewLoading } from "./EasyPreviewLoading";
 
-// Switch these imports to @printine/designer/semi-renderer after the SDK
-// maintainer publishes 0.1.14; its local package has passed integration builds.
-const Renderer = dynamic(() => import("@printine/designer").then(module => module.PrintineSemiRenderer), { ssr: false });
-const InteractEditor = dynamic(() => import("@printine/designer").then(module => module.PrintineSemiInteractEditor), { ssr: false });
+const Renderer = dynamic(() => import("@printine/designer/semi-renderer").then(module => module.PrintineSemiRenderer), { ssr: false });
+const InteractEditor = dynamic(() => import("@printine/designer/semi-renderer").then(module => module.PrintineSemiInteractEditor), { ssr: false });
 // Preloading and text fitting use this inert view; composition stays explicitly disabled.
 const TEXT_PREPARATION_VIEW: BasePlate["renders"][number] = { id: -1, image: "", render_areas: [] };
 const EMPTY_DATA = {};

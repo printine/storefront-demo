@@ -187,13 +187,12 @@ their draft for retry and prevent adding an older document to the bag.
 Concurrent gallery metadata reads share only an in-flight request; completed
 results are not cached, so later reads still observe publication withdrawals.
 
-SDK `0.1.14` is prepared in `printine/printine-designer`, `feat/render`, commit
+SDK `0.1.14` is implemented in `printine/printine-designer`, `feat/render`, commit
 `1c7817b73ad403fb766659ded20f545af3b5f5c4`. Its local npm tarball passed the
 storefront typecheck and production Next build. It removes empty design masks
 from pixel-map preparation/composition and adds a lightweight
 `@printine/designer/semi-renderer` entry with lazy legacy Pixi loading.
-The npm maintainer owns publication. Until that release is available, this
-storefront keeps its reproducible `0.1.13` registry dependency and existing SDK
-entry. After publication, install exact `0.1.14`, update both dynamic imports in
-`EasyCustomProductGallery.tsx` to `@printine/designer/semi-renderer`, then run
-the tests, typecheck and Cloudflare build before deploying the SDK upgrade.
+The npm maintainer published the package. The storefront pins the official
+registry version `0.1.14` and loads both dynamic components through
+`@printine/designer/semi-renderer`. Keep that lightweight entry when upgrading;
+the root SDK entry also exposes the complete editor and its optional 3D stack.
