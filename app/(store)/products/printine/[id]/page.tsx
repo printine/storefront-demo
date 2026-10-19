@@ -3,7 +3,8 @@ import Link from "next/link";
 import { cache, Fragment } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { connectionStatus, printineRequest } from "@/lib/server/printine";
+import { productSourceJson } from "@/lib/server/product-source-reads";
+import { connectionStatus } from "@/lib/server/printine";
 import { availablePublishedProduct, getProduct } from "@/lib/server/products";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { StoreProductGallery } from "@/components/StoreProductGallery";
@@ -61,7 +62,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     try {
       const connection = connectionStatus();
       if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
-      source = await (await printineRequest(sourcePath)).json() as ProductDetailSource;
+      source = await productSourceJson<ProductDetailSource>(sourcePath);
       if (!preview && product.sourceKind === "design_product" &&
         (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
     } catch { if (!preview) notFound(); }

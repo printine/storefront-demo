@@ -1,6 +1,8 @@
+import { productSourceJson } from "./product-source-reads";
 import type { StoreProduct } from "./products";
 import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
-import { mergeProductMedia, sourceMediaForProduct, type ProductMediaItem } from "../product-media";
+import { mergeProductMedia, sourceMediaForProduct, uploadedMedia, type ProductMediaItem } from "../product-media";
+import { getDb } from "./db";
 
 export const emptyProductMedia = (status: number) => new Response(null, { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 
@@ -10,14 +12,14 @@ export async function productSourceMedia(product: StoreProduct, preview = false,
   if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment)
     throw new PrintineApiError("Reconnect this product's Printine App and environment to load its gallery.", 409);
   const kind = product.sourceKind === "model" ? "models" : "design-products";
-  let data = await (await printineRequest(`/v1/${kind}/${encodeURIComponent(product.sourceId)}`)).json() as { id?: string; publishedVersion?: number; revision?: number; media?: unknown };
+  let data = await productSourceJson<{ id?: string; publishedVersion?: number; revision?: number; media?: unknown }>(`/v1/${kind}/${encodeURIComponent(product.sourceId)}`);
   if (data.id !== product.sourceId) throw new PrintineApiError("Printine returned a gallery for an unexpected product.", 502);
   if (product.sourceKind === "model") {
     if (!Number.isSafeInteger(data.publishedVersion) || Number(data.publishedVersion) < 1) throw new PrintineApiError("Published Model gallery is unavailable.", 502);
     if (version !== undefined) {
       if (!Number.isSafeInteger(version) || version < 1 || version > Number(data.publishedVersion)) throw new PrintineApiError("Published media version not found.", 404);
       if (version !== data.publishedVersion) {
-        const snapshot = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId)}/manifest?version=${version}`)).json() as { id?: string; version?: number; media?: unknown };
+        const snapshot = await productSourceJson<{ id?: string; version?: number; media?: unknown }>(`/v1/models/${encodeURIComponent(product.sourceId)}/manifest?version=${version}`);
         if (snapshot.id !== product.sourceId || snapshot.version !== version || !Array.isArray(snapshot.media)) throw new PrintineApiError("Published media snapshot unavailable.", 404);
         data = { id: snapshot.id, publishedVersion: version, media: snapshot.media.map(item => ({ ...item, version })) };
       }
@@ -29,9 +31,9 @@ export async function productSourceMedia(product: StoreProduct, preview = false,
   return sourceMediaForProduct(data, product, preview);
 }
 
-export async function proxyProductMedia(request: Request, product: StoreProduct, mediaId: string, preview = false) {
+export async function proxyProductMedia(request: Request, product: StoreProduct, mediaId: string, preview = false, resolvedItems?: ProductMediaItem[]) {
   const query = new URL(request.url).searchParams;
-  const items = await productSourceMedia(product, preview, query.has("version") ? Number(query.get("version")) : undefined);
+  const items = resolvedItems ?? await productSourceMedia(product, preview, query.has("version") ? Number(query.get("version")) : undefined);
   const item = items.find((entry) => entry.id === `source:${mediaId}`);
   if (!item || !preview && (product.sourceImageHidden || product.mediaPreferences?.hidden.includes(item.id))) return emptyProductMedia(404);
   const kind = product.sourceKind === "model" ? "models" : "design-products";
@@ -53,5 +55,33 @@ export async function proxyProductMedia(request: Request, product: StoreProduct,
 export async function proxyProductCover(request: Request, product: StoreProduct) {
   const items = await productSourceMedia(product);
   const cover = mergeProductMedia([], items, product.mediaPreferences, product.sourceImageHidden).find(item => item.type === "image");
-  return cover ? proxyProductMedia(request, product, cover.id.slice("source:".length)) : emptyProductMedia(404);
+  const reusable = new URL(request.url).searchParams.has("version") ? undefined : items;
+  return cover ? proxyProductMedia(request, product, cover.id.slice("source:".length), false, reusable) : emptyProductMedia(404);
+}
+
+/** Admin covers also work for drafts and use the merchant's saved media ordering. */
+export async function proxyAdminProductCover(request: Request, product: StoreProduct) {
+  const uploads = uploadedMedia(product.imageIds, product.imageUrls, product.title);
+  const preferences = product.mediaPreferences ?? { order: [], hidden: [] };
+  const visibleUploads = mergeProductMedia(uploads, [], preferences);
+  const firstUpload = visibleUploads[0];
+  const uploadRank = firstUpload ? preferences.order.indexOf(firstUpload.id) : -1;
+  const sourceBeforeUpload = preferences.order.some((id, index) => id.startsWith("source:") && !id.startsWith("source:video:") &&
+    !preferences.hidden.includes(id) && (uploadRank < 0 || index < uploadRank));
+  // Most merchant-uploaded covers can be served without any catalog network request.
+  const needsSource = product.sourceKind !== "manual" && !product.sourceImageHidden && (!firstUpload || sourceBeforeUpload);
+  let source: ProductMediaItem[] = [];
+  if (needsSource) {
+    try { source = await productSourceMedia(product, true); }
+    catch { if (!firstUpload) return emptyProductMedia(404); }
+  }
+  const cover = mergeProductMedia(uploads, source, preferences, product.sourceImageHidden).find(item => item.type === "image");
+  if (!cover) return emptyProductMedia(404);
+  if (cover.id.startsWith("source:")) return proxyProductMedia(request, product, cover.id.slice(7), true);
+  const row = getDb().prepare("SELECT mime_type, bytes FROM catalog_images WHERE id = ?").get(cover.id.slice(7)) as { mime_type: string; bytes: Uint8Array } | undefined;
+  if (!row) return emptyProductMedia(404);
+  return new Response(new Uint8Array(row.bytes), { headers: {
+    "Content-Type": row.mime_type, "Content-Length": String(row.bytes.byteLength),
+    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+  } });
 }

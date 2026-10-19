@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { FullCustomDesigner } from "@/components/FullCustomDesigner";
-import { availablePublishedProducts } from "@/lib/server/products";
+import { availablePublishedProduct } from "@/lib/server/products";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export default async function FullCustomPage({ params, searchParams }: {
 }) {
   const { productId } = await params;
   const { variant: variantId, draft: draftId } = await searchParams;
-  const product = (await availablePublishedProducts()).find((item) => item.id === productId);
+  const product = await availablePublishedProduct(productId);
   if (!product || product.sourceKind !== "model" || product.customizationMode !== "full_custom" || !product.sourceId || !product.sourceVersion) notFound();
   const variant = product.variants.find((item) => item.id === variantId && item.status === "active" && item.priceCents !== null);
   if (!variant) notFound();

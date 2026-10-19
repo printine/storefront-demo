@@ -12,7 +12,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 export default async function ShopPage() {
-  const products = (await availablePublishedProducts()).map(storefrontProduct).filter((item) => item !== null);
+  const products = (await availablePublishedProducts({ displayCache: true })).map(storefrontProduct).filter((item) => item !== null);
   return (
     <Suspense fallback={<div className="w shophead">Loading shop…</div>}>
       <ShopClient categories={listCategories().filter((item) => item.status === "active")} collections={listCollections().filter((item) => item.status === "active")} products={products} />

@@ -1,12 +1,26 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState, type FormEvent, type ComponentProps } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import type { Category, Collection } from "@/lib/server/catalog";
 import { filterStorefrontProducts, type StorefrontProduct } from "@/lib/storefront-products";
+
+function navigateFilters(href: string) {
+  window.history.pushState(null, "", href);
+}
+
+// Keep real links for new tabs and direct visits, but filter the already loaded catalog locally.
+function FilterLink({ onClick, ...props }: ComponentProps<typeof Link>) {
+  return <Link {...props} prefetch={false} onClick={event => {
+    onClick?.(event);
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigateFilters(event.currentTarget.href);
+  }} />;
+}
 
 const TYPES: { label: string; value: StorefrontProduct["customizationMode"] | "all" }[] = [
   { label: "All types", value: "all" },
@@ -38,7 +52,6 @@ function validPrice(value: string | null) {
 }
 
 export function ShopClient({ categories, collections, products }: { categories: Category[]; collections: Collection[]; products: StorefrontProduct[] }) {
-  const router = useRouter();
   const params = useSearchParams();
   const category = params.get("category") ?? "All";
   const collection = params.get("collection");
@@ -73,13 +86,13 @@ export function ShopClient({ categories, collections, products }: { categories: 
     }
     setPriceError("");
     setOpenFilter(null);
-    router.push(shopHref({ min: min || null, max: max || null }), { scroll: false });
+    navigateFilters(shopHref({ min: min || null, max: max || null }));
   }
 
   function selectPrice(min: string | null, max: string | null) {
     setPriceError("");
     setOpenFilter(null);
-    router.push(shopHref({ min, max }), { scroll: false });
+    navigateFilters(shopHref({ min, max }));
   }
 
   const list = useMemo(() => filterStorefrontProducts(products, categories, collections, { category, collection, type, minPrice, maxPrice, sort }), [category, collection, categories, collections, products, type, minPrice, maxPrice, sort]);
@@ -96,10 +109,10 @@ export function ShopClient({ categories, collections, products }: { categories: 
       </div>
       <nav className="filters" aria-label="Product categories">
         {filters.map((f) => (
-          <Link key={f.slug} href={shopHref({ category: f.slug === "All" ? null : f.slug })} className={category === f.slug || category === f.name ? "on" : ""} aria-current={category === f.slug || category === f.name ? "page" : undefined}>{f.imageUrl ? <Image src={f.imageUrl} alt="" width={22} height={22} unoptimized /> : null}{f.name}</Link>
+          <FilterLink key={f.slug} href={shopHref({ category: f.slug === "All" ? null : f.slug })} className={category === f.slug || category === f.name ? "on" : ""} aria-current={category === f.slug || category === f.name ? "page" : undefined}>{f.imageUrl ? <Image src={f.imageUrl} alt="" width={22} height={22} unoptimized /> : null}{f.name}</FilterLink>
         ))}
       </nav>
-      {collections.length > 0 ? <nav className="collection-filters" aria-label="Product collections"><span>Collections</span><Link href={shopHref({ collection: null })} className={!collection ? "on" : ""}>All</Link>{collections.map((item) => <Link key={item.id} href={shopHref({ collection: item.slug })} className={collection === item.slug || collection === item.name ? "on" : ""}>{item.imageUrl ? <Image src={item.imageUrl} alt="" width={24} height={24} unoptimized /> : null}{item.name}</Link>)}</nav> : null}
+      {collections.length > 0 ? <nav className="collection-filters" aria-label="Product collections"><span>Collections</span><FilterLink href={shopHref({ collection: null })} className={!collection ? "on" : ""}>All</FilterLink>{collections.map((item) => <FilterLink key={item.id} href={shopHref({ collection: item.slug })} className={collection === item.slug || collection === item.name ? "on" : ""}>{item.imageUrl ? <Image src={item.imageUrl} alt="" width={24} height={24} unoptimized /> : null}{item.name}</FilterLink>)}</nav> : null}
       <div className="shop-controls" onKeyDown={(event) => { if (event.key === "Escape") setOpenFilter(null); }}>
         <div className="filter-popover">
           <button type="button" className={`filter-pill${minPrice !== null || maxPrice !== null ? " is-active" : ""}`} aria-expanded={openFilter === "price"} aria-controls="price-filter-menu" onClick={() => setOpenFilter(openFilter === "price" ? null : "price")}>Price ($) <span className="filter-chevron" aria-hidden="true" /></button>
@@ -120,18 +133,18 @@ export function ShopClient({ categories, collections, products }: { categories: 
           <button type="button" className={`filter-pill${type !== "all" ? " is-active" : ""}`} aria-expanded={openFilter === "type"} aria-controls="type-filter-menu" onClick={() => setOpenFilter(openFilter === "type" ? null : "type")}>{type === "all" ? "Customize type" : TYPES.find((item) => item.value === type)?.label} <span className="filter-chevron" aria-hidden="true" /></button>
           {openFilter === "type" && <div className="filter-menu" id="type-filter-menu">
             <strong className="filter-menu__title">Customize type</strong>
-            {TYPES.map((item) => <button type="button" key={item.value} className={`filter-option${type === item.value ? " is-selected" : ""}`} aria-pressed={type === item.value} onClick={() => { setOpenFilter(null); router.push(shopHref({ type: item.value === "all" ? null : item.value }), { scroll: false }); }}><span className="filter-radio" aria-hidden="true" />{item.label}</button>)}
+            {TYPES.map((item) => <button type="button" key={item.value} className={`filter-option${type === item.value ? " is-selected" : ""}`} aria-pressed={type === item.value} onClick={() => { setOpenFilter(null); navigateFilters(shopHref({ type: item.value === "all" ? null : item.value })); }}><span className="filter-radio" aria-hidden="true" />{item.label}</button>)}
           </div>}
         </div>
         <div className="filter-popover filter-popover--sort">
           <button type="button" className={`filter-pill${sort !== "featured" ? " is-active" : ""}`} aria-expanded={openFilter === "sort"} aria-controls="sort-filter-menu" onClick={() => setOpenFilter(openFilter === "sort" ? null : "sort")}>{sort === "featured" ? "Sort: Featured" : SORTS.find((item) => item.value === sort)?.label} <span className="filter-chevron" aria-hidden="true" /></button>
           {openFilter === "sort" && <div className="filter-menu filter-menu--sort" id="sort-filter-menu">
             <strong className="filter-menu__title">Sort by</strong>
-            {SORTS.map((item) => <button type="button" key={item.value} className={`filter-option${sort === item.value ? " is-selected" : ""}`} aria-pressed={sort === item.value} onClick={() => { setOpenFilter(null); router.push(shopHref({ sort: item.value === "featured" ? null : item.value }), { scroll: false }); }}><span className="filter-radio" aria-hidden="true" />{item.label}</button>)}
+            {SORTS.map((item) => <button type="button" key={item.value} className={`filter-option${sort === item.value ? " is-selected" : ""}`} aria-pressed={sort === item.value} onClick={() => { setOpenFilter(null); navigateFilters(shopHref({ sort: item.value === "featured" ? null : item.value })); }}><span className="filter-radio" aria-hidden="true" />{item.label}</button>)}
           </div>}
         </div>
       </div>
-      <div className="shop-results"><span>{list.length} {list.length === 1 ? "product" : "products"}</span>{hasRefinements ? <Link href={shopHref({ type: null, min: null, max: null, sort: null })}>Clear filters ↗</Link> : <span>Made for your imagination ✳</span>}</div>
+      <div className="shop-results"><span>{list.length} {list.length === 1 ? "product" : "products"}</span>{hasRefinements ? <FilterLink href={shopHref({ type: null, min: null, max: null, sort: null })}>Clear filters ↗</FilterLink> : <span>Made for your imagination ✳</span>}</div>
       {list.length === 0 ? (
         <div className="shop-empty"><h2>{products.length ? "No products found." : "New products are on the way."}</h2><p>{products.length ? "Try a different price range, type, category, or collection." : "Check back soon to see what you can make yours."}</p>{products.length ? <Link href="/shop">View all products ↗</Link> : null}</div>
       ) : (

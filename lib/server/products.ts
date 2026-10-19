@@ -1,9 +1,11 @@
 import { databaseTransaction } from "./database-transaction";
+import { displayAvailability } from "./display-availability-cache";
+import { productSourceJson } from "./product-source-reads";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ModelDisplayAttribute, ModelPresentation, ModelSizeRow } from "../model-presentation";
 import { getDb } from "./db";
-import { connectionStatus, printineRequest } from "./printine";
+import { connectionStatus } from "./printine";
 import { deleteUnusedImage, imageExists, imageUrl, retainImage } from "./catalog-image";
 import { descriptionImageIds, sanitizeProductDescriptionHtml } from "./product-description";
 import { parseMediaPreferences, type MediaPreferences } from "../product-media";
@@ -33,12 +35,19 @@ function transaction<T>(db: DatabaseSync, work: () => T): T {
 
 function hydrate(rows: ProductRow[], db = getDb()): StoreProduct[] {
   if (!rows.length) return [];
-  const variants = db.prepare("SELECT * FROM store_product_variants ORDER BY sort_order, id").all() as VariantRow[];
-  const images = db.prepare("SELECT p.product_id, p.image_id, i.alt_text FROM store_product_images p JOIN catalog_images i ON i.id = p.image_id ORDER BY p.sort_order").all() as { product_id: string; image_id: string; alt_text: string }[];
-  const categories = db.prepare("SELECT category_id, product_id FROM catalog_category_products").all() as { category_id: string; product_id: string }[];
-  const collections = db.prepare("SELECT collection_id, product_id FROM catalog_collection_products").all() as { collection_id: string; product_id: string }[];
+  if (rows.length > 80) {
+    const products: StoreProduct[] = [];
+    for (let offset = 0; offset < rows.length; offset += 80) products.push(...hydrate(rows.slice(offset, offset + 80), db));
+    return products;
+  }
+  const placeholders = rows.map(() => "?").join(",");
+  const ids = rows.map(row => row.id);
+  const variants = db.prepare(`SELECT * FROM store_product_variants WHERE product_id IN (${placeholders}) ORDER BY sort_order, id`).all(...ids) as VariantRow[];
+  const images = db.prepare(`SELECT p.product_id, p.image_id, i.alt_text FROM store_product_images p JOIN catalog_images i ON i.id = p.image_id WHERE p.product_id IN (${placeholders}) ORDER BY p.sort_order`).all(...ids) as { product_id: string; image_id: string; alt_text: string }[];
+  const categories = db.prepare(`SELECT category_id, product_id FROM catalog_category_products WHERE product_id IN (${placeholders})`).all(...ids) as { category_id: string; product_id: string }[];
+  const collections = db.prepare(`SELECT collection_id, product_id FROM catalog_collection_products WHERE product_id IN (${placeholders})`).all(...ids) as { collection_id: string; product_id: string }[];
   const variantMap = new Map<string, StoreVariant[]>();
-  const mediaRows = db.prepare("SELECT product_id,settings_json FROM store_product_media_preferences").all() as { product_id: string; settings_json: string }[];
+  const mediaRows = db.prepare(`SELECT product_id,settings_json FROM store_product_media_preferences WHERE product_id IN (${placeholders})`).all(...ids) as { product_id: string; settings_json: string }[];
   const mediaMap = new Map(mediaRows.map((row) => [row.product_id, parseMediaPreferences(JSON.parse(row.settings_json))]));
   const imageMap = new Map<string, string[]>();
   const altMap = new Map<string, string[]>();
@@ -77,7 +86,7 @@ function currentConnection() {
 
 async function remoteModel(id: string): Promise<RemoteModel> {
   if (!validId(id)) throw new ProductError("Invalid Model ID.");
-  const item = await (await printineRequest(`/v1/models/${encodeURIComponent(id)}`)).json() as RemoteModel;
+  const item = await productSourceJson<RemoteModel>(`/v1/models/${encodeURIComponent(id)}`);
   if (item.id !== id || !item.name || !Number.isInteger(item.publishedVersion) || !Array.isArray(item.variants)) throw new ProductError("Printine returned incomplete Model details.", 502);
   if (item.variants.some((variant) => !variant.id || !validId(variant.id)) || new Set(item.variants.map((variant) => variant.id)).size !== item.variants.length) throw new ProductError("Printine returned invalid Model variants.", 502);
   return item;
@@ -97,7 +106,7 @@ export type ModelVersionSnapshot = { id: string; version: number; name?: string;
   placements: Record<string, unknown>[]; views: Record<string, unknown>[]; [key: string]: unknown };
 export async function modelVersionSnapshot(id: string, version: number): Promise<ModelVersionSnapshot> {
   if (!validId(id) || !Number.isSafeInteger(version) || version < 1) throw new ProductError("Invalid published Model version.");
-  const snapshot = await (await printineRequest(`/v1/models/${encodeURIComponent(id)}/manifest?version=${version}`)).json() as ModelVersionSnapshot;
+  const snapshot = await productSourceJson<ModelVersionSnapshot>(`/v1/models/${encodeURIComponent(id)}/manifest?version=${version}`);
   if (snapshot.id !== id || snapshot.version !== version || !Array.isArray(snapshot.variants) ||
     !Array.isArray(snapshot.placements) || !Array.isArray(snapshot.views) ||
     snapshot.variants.length > 250 || snapshot.variants.some(item => !item || typeof item.id !== "string" || !validId(item.id)) || new Set(snapshot.variants.map(item => item.id)).size !== snapshot.variants.length) {
@@ -124,7 +133,7 @@ export function assertModelSourceMatches(product: StoreProduct, remote: Pick<Rem
 
 async function remoteDesign(id: string): Promise<RemoteDesign> {
   if (!validId(id)) throw new ProductError("Invalid design product ID.");
-  const item = await (await printineRequest(`/v1/design-products/${encodeURIComponent(id)}`)).json() as RemoteDesign;
+  const item = await productSourceJson<RemoteDesign>(`/v1/design-products/${encodeURIComponent(id)}`);
   if (item.id !== id || !item.title || !item.modelId || !Number.isInteger(item.revision) || !["easy_customize", "ready_to_buy"].includes(item.mode)) throw new ProductError("Printine returned incomplete design product details.", 502);
   return item;
 }
@@ -525,12 +534,25 @@ async function availableProduct(product: StoreProduct, current = connectionStatu
 
 /** A detail/asset request must not revalidate the entire remote catalog. */
 export async function availablePublishedProduct(idOrSlug: string): Promise<StoreProduct | null> {
-  const product = getProduct(idOrSlug) ?? listProducts().find(item => item.slug === idOrSlug);
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM store_products WHERE id = ? OR slug = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1").get(idOrSlug, idOrSlug, idOrSlug) as ProductRow | undefined;
+  const product = row ? hydrate([row], db)[0] : null;
   return product ? availableProduct(product) : null;
 }
 
-export async function availablePublishedProducts(): Promise<StoreProduct[]> {
-  const products = listProducts().filter(item => item.status === "published"), current = connectionStatus();
-  const checked = await Promise.all(products.map(product => availableProduct(product, current)));
+export async function availablePublishedProducts(options: { displayCache?: boolean } = {}): Promise<StoreProduct[]> {
+  const db = getDb(), current = connectionStatus();
+  const products = hydrate(db.prepare("SELECT * FROM store_products WHERE status = 'published' ORDER BY updated_at DESC").all() as ProductRow[], db);
+  // Only catalog cards opt in. Detail, media, customization and order checks remain fresh.
+  const credential = options.displayCache ? db.prepare("SELECT encrypted_key FROM printine_connection WHERE id = 1").get() : null;
+  const identity = JSON.stringify([current, credential]);
+  const checked = await Promise.all(products.map(async product => {
+    if (!options.displayCache || product.sourceKind === "manual") return availableProduct(product, current);
+    const key = JSON.stringify([identity, product.id, product.sourceKind, product.sourceId, product.sourceVersion,
+      product.sourceAppId, product.sourceEnvironment, product.customizationMode,
+      product.variants.map(variant => [variant.sourceVariantId, variant.optionValues])]);
+    const available = await displayAvailability(db, key, async () => Boolean(await availableProduct(product, current)));
+    return available ? product : null;
+  }));
   return checked.filter((product): product is StoreProduct => product !== null);
 }

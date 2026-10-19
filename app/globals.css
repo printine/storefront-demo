@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+.catalog-loading { padding-block: 64px; min-height: 520px; }
+.catalog-loading--home { min-height: 560px; }
+.catalog-loading__heading { width: min(360px, 70%); height: 40px; margin-bottom: 40px; background: #eeeae3; border-radius: 8px; }
+.catalog-loading__card > div { background: #eeeae3; border-radius: 8px; }
+.catalog-loading__card > div:nth-child(2) { width: 80%; height: 20px; margin-top: 18px; }
+.catalog-loading__card > div:nth-child(3) { width: 40%; height: 16px; margin-top: 12px; }
+.product-detail-loading { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.product-detail-loading__image { aspect-ratio: 1; border-radius: 8px; background: #eeeae3; }
+@media (max-width: 700px) { .product-detail-loading { grid-template-columns: 1fr; gap: 24px; } }
+
 * {
   box-sizing: border-box;
 }

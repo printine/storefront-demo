@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { ProductGridLoading } from "@/components/ProductGridLoading";
 import Image from "next/image";
 import { ProductArtwork } from "@/components/ProductArtwork";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
@@ -12,10 +14,8 @@ const tileColors = ["peach", "sage", "butter", "lavender"] as const;
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata("Print on Demand Demo", SITE_DESCRIPTION, "/", { home: true });
 
-export default async function HomePage() {
+export default function HomePage() {
   const activeCategories = listCategories().filter((item) => item.status === "active");
-  const products = (await availablePublishedProducts()).map(storefrontProduct).filter((item) => item !== null);
-  const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
   const homeCategories = activeCategories.filter((item) => !item.parentId).slice(0, 4);
   return (
     <>
@@ -62,14 +62,9 @@ export default async function HomePage() {
         </div>
       </section> : null}
 
-      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}
-
-      <section className="sec home-section home-section--products" aria-labelledby="popular-title">
-        <div className="w">
-          <div className="section-heading"><div><div className="ey">The good stuff</div><h2 id="popular-title">Fresh from the <em>shop.</em></h2></div><Link href="/shop" className="text-link">Shop all products <span aria-hidden="true">↗</span></Link></div>
-          {products.length ? <div className="grid home-products">{products.slice(0, 4).map((product) => <StorefrontProductCard key={product.id} product={product} />)}</div> : <div className="shop-empty"><h3>New products are on the way.</h3><p>Check back soon to see what you can make yours.</p></div>}
-        </div>
-      </section>
+      <Suspense fallback={<ProductGridLoading home />}>
+        <HomeCatalog />
+      </Suspense>
 
       <section className="how-section" aria-labelledby="how-title">
         <div className="w how-section__inner">
@@ -83,4 +78,20 @@ export default async function HomePage() {
       </section>
     </>
   );
+}
+
+async function HomeCatalog() {
+  const products = (await availablePublishedProducts({ displayCache: true })).map(storefrontProduct).filter((item) => item !== null);
+  const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
+  return <>
+      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}
+
+      <section className="sec home-section home-section--products" aria-labelledby="popular-title">
+        <div className="w">
+          <div className="section-heading"><div><div className="ey">The good stuff</div><h2 id="popular-title">Fresh from the <em>shop.</em></h2></div><Link href="/shop" className="text-link">Shop all products <span aria-hidden="true">↗</span></Link></div>
+          {products.length ? <div className="grid home-products">{products.slice(0, 4).map((product) => <StorefrontProductCard key={product.id} product={product} />)}</div> : <div className="shop-empty"><h3>New products are on the way.</h3><p>Check back soon to see what you can make yours.</p></div>}
+        </div>
+      </section>
+
+  </>;
 }
