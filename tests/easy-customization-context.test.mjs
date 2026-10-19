@@ -39,6 +39,7 @@ function fixture() {
       if (target === resolve("lib/server/products.ts")) return { getProduct: id => id === "product" ? state.product : null };
       if (target === resolve("lib/server/printine.ts")) return { PrintineApiError: ApiError, connectionStatus: () => state.connection,
         printineRequest: async path => { state.requests.push(path); state.afterFetch?.();
+          if (state.responseGate) await state.responseGate.promise;
           return path.includes("/customization-context?") ? Response.json(structuredClone(state.response)) : new Response("image-bytes", { headers: { "content-type": "image/webp" } }); } };
       return load(target);
     };
@@ -48,6 +49,44 @@ function fixture() {
   }
   return { state, api: load(resolve("lib/server/easy-customization-context.ts")), load };
 }
+
+const flush = () => new Promise(done => setImmediate(done));
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+test("deferred real Model selection overlaps template I/O without binding the store SKU", async () => {
+  const { state, api } = fixture(), selection = deferred();
+  const reading = api.easyCustomizationContext("product", "store-default", selection.promise);
+  assert.equal(state.requests.length, 1, "template request begins before metadata resolves");
+  selection.resolve("model-large");
+  const result = await reading;
+  assert.equal(result.modelVariantId, "model-large");
+  assert.equal(result.store.sourceVariantId, null);
+  assert.equal(result.capabilities.checkout, true, "the normal validated specification decides checkout capability");
+  assert.equal(state.requests.length, 1);
+});
+
+test("deferred choices keep the same unknown-variant and explicit SKU binding checks as strings", async () => {
+  const unknown = fixture();
+  await assert.rejects(unknown.api.easyCustomizationContext("product", "store-default", Promise.resolve("unknown")), /unavailable/);
+  const bound = fixture(); bound.state.product.variants[0].sourceVariantId = "model-small";
+  await assert.rejects(bound.api.easyCustomizationContext("product", "store-default", Promise.resolve("model-large")), /does not match/);
+});
+
+test("early metadata rejection is observed while template I/O is pending, including a locally rejected request", async () => {
+  const f = fixture(), selection = deferred(), network = deferred(); f.state.responseGate = network;
+  const rejected = assert.rejects(f.api.easyCustomizationContext("product", "store-default", selection.promise), /metadata unavailable/);
+  selection.reject(new Error("metadata unavailable"));
+  await flush(); assert.equal(f.state.requests.length, 1);
+  network.resolve(); await rejected;
+  const local = fixture(), lateSelection = deferred(); local.state.connection.appId = "other";
+  await assert.rejects(local.api.easyCustomizationContext("product", "store-default", lateSelection.promise));
+  lateSelection.reject(new Error("cancelled metadata")); await flush();
+  assert.equal(local.state.requests.length, 0);
+});
 
 test("approved Easy template preserves real Fabric values and separates store SKU from model references", async () => {
   const { state, api } = fixture();

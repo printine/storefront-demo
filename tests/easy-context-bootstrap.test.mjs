@@ -127,23 +127,31 @@ function pageFixture() {
     title: "Hat", description: "", imageIds: [], imageUrls: [], categoryIds: [], collectionIds: [], tags: [], options: [],
     variants: [{ id: "sku-a", status: "active", priceCents: 1000, sourceVariantId: "model-a" }] };
   const state = { item, candidate: item, requests: [], available: async () => state.item,
-    context: async () => approved(), source: { id: "work", revision: 3, mode: "easy_customize", customizationContext: { available: true } } };
+    context: async () => ({ ...approved(), store: { ...approved().store, sourceVariantId: state.item.variants[0].sourceVariantId } }),
+    sourceRead: async () => state.source, modelVariants: [{ id: "model-from-metadata" }],
+    source: { id: "work", revision: 3, mode: "easy_customize", customizationContext: { available: true } } };
   const empty = () => null;
   class PrintineApiError extends Error {}
   const mocks = new Map([
     ["next/link", "a"], ["next/headers", { cookies: async () => ({ get: () => null }) }],
     ["next/navigation", { notFound() { throw new Error("not found"); }, redirect() { throw new Error("redirect"); } }],
     [resolve("lib/server/printine"), { PrintineApiError, connectionStatus: () => ({ connected: true, appId: "app", environment: "development" }) }],
-    [resolve("lib/server/product-source-reads"), { productSourceJson: async () => state.source }],
+    [resolve("lib/server/product-source-reads"), { productSourceJson: () => state.sourceRead() }],
     [resolve("lib/server/products"), { publishedStorefrontProduct: () => state.candidate, availablePublishedProduct: (...args) => state.available(...args), getProduct: () => state.item }],
-    [resolve("lib/server/easy-customization-context"), { easyCustomizationContext(...args) { state.requests.push(args); return state.context(); } }],
+    [resolve("lib/server/easy-customization-context"), { async easyCustomizationContext(...args) {
+      const selected = Promise.resolve(args[2]).then(id => ({ ok: true, id }), cause => ({ ok: false, cause }));
+      state.requests.push(args);
+      const data = await state.context(), selection = await selected;
+      if (!selection.ok) throw selection.cause;
+      return { ...data, modelVariantId: selection.id ?? null };
+    } }],
     [resolve("lib/server/auth"), { ADMIN_COOKIE: "admin", adminFromSessionToken: () => ({}) }],
     [resolve("lib/server/catalog"), { listCategories: () => [], listCollections: () => [] }],
     [resolve("lib/server/product-description"), { sanitizeProductDescriptionHtml: html => html }],
     [resolve("lib/storefront-products"), { storefrontProduct: () => ({ imageUrl: null }) }],
     [resolve("lib/product-media"), { mergeProductMedia: () => [], sourceMediaForProduct: () => [], uploadedMedia: () => [] }],
     [resolve("lib/seo"), { NO_INDEX: {}, pageMetadata: () => ({}) }],
-    [resolve("lib/easy-product-details"), { hasPackageMeasurements: () => false, productDetailPresentation: () => ({ sizeRows: [], attributes: [], specifications: [], modelVariants: [], modelPackageRows: [], frozenModel: { id: "model", version: 7 } }) }],
+    [resolve("lib/easy-product-details"), { hasPackageMeasurements: () => false, productDetailPresentation: () => ({ sizeRows: [], attributes: [], specifications: [], modelVariants: state.modelVariants, modelPackageRows: [], frozenModel: { id: "model", version: 7 } }) }],
     ...["StoreProductGallery", "EasyCustomProductGallery", "ManualProductPurchase", "PrintineCustomizationPicker", "EasyCustomProductOptions"].map(name => [resolve(`components/${name}`), { [name]: empty }]),
     [resolve("components/FullCustomProductState"), { FullCustomProductGallery: empty, FullCustomProductState: empty }],
     [resolve("components/EasyCustomProductState"), { EasyCustomProductState: "easy-state" }],
@@ -160,7 +168,9 @@ test("server context starts before live publication finishes and is passed witho
   const f = pageFixture(), availability = deferred(), context = deferred();
   f.state.available = () => availability.promise; f.state.context = () => context.promise;
   const rendering = f.render(); await flush();
-  assert.deepEqual(f.state.requests, [["product", "sku-a", "model-a"]]);
+  assert.equal(f.state.requests.length, 1);
+  assert.deepEqual(f.state.requests[0].slice(0, 2), ["product", "sku-a"]);
+  assert.ok(f.state.requests[0][2] instanceof Promise);
   availability.resolve(f.state.item);
   const props = await rendering;
   assert.ok(props.initialContext instanceof Promise, "the page streams a pending context rather than awaiting it");
@@ -176,11 +186,36 @@ test("fresh unavailable detail, disabled context and changed product identity ca
   assert.equal((await changed.render()).initialContext, undefined);
 });
 
-test("preview, canonical redirects and unbound SKUs never start speculative context requests", async () => {
+test("preview and canonical redirects never start speculative context requests", async () => {
   const preview = pageFixture(); await preview.render("hat", { preview: "1" }); assert.equal(preview.state.requests.length, 0);
   const canonical = pageFixture(); await assert.rejects(canonical.render("product"), /redirect/); assert.equal(canonical.state.requests.length, 0);
-  const unbound = pageFixture(); unbound.state.item.variants[0].sourceVariantId = null;
-  assert.equal((await unbound.render()).initialContext, undefined); assert.equal(unbound.state.requests.length, 0);
+});
+
+test("unbound store SKUs prepare the template concurrently, then use the real frozen Model metadata selection", async () => {
+  const f = pageFixture(), availability = deferred();
+  f.state.item.variants[0].sourceVariantId = null;
+  f.state.available = () => availability.promise;
+  const rendering = f.render(); await flush();
+  assert.equal(f.state.requests.length, 1, "template I/O starts before the frozen Model selection is known");
+  availability.resolve(f.state.item);
+  const props = await rendering, result = await props.initialContext;
+  assert.equal(props.initialModelVariantId, "model-from-metadata");
+  assert.equal(result.data.modelVariantId, props.initialModelVariantId);
+  assert.equal(result.data.store.sourceVariantId, null, "preparation never invents a priced SKU binding");
+  assert.equal(f.state.requests.length, 1);
+});
+
+test("early metadata failure or redirect ends the page while the already-started context request can settle safely", async () => {
+  for (const kind of ["availability", "source", "redirect"]) {
+    const f = pageFixture(), network = deferred();
+    f.state.context = () => network.promise;
+    if (kind === "availability") f.state.available = async () => null;
+    if (kind === "source") f.state.sourceRead = async () => { throw new Error("source unavailable"); };
+    if (kind === "redirect") f.state.item = { ...f.state.item, id: "hat", slug: "new-canonical-slug" };
+    await assert.rejects(f.render(), kind === "redirect" ? /redirect/ : /not found/);
+    assert.equal(f.state.requests.length, 1);
+    await flush(); network.resolve(approved()); await flush();
+  }
 });
 
 test("an immediate upstream rejection is serialized as a safe result while availability is pending", async () => {

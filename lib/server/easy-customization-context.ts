@@ -85,7 +85,12 @@ async function boundedContext(response: Response): Promise<Row> {
 }
 
 /** Read-only POD handoff. A local store SKU is not an invented model-variant binding. */
-export async function easyCustomizationContext(productId: string, variantId: string, modelVariantId?: string, options: { reuseTemplateForCart?: boolean } = {}) {
+export async function easyCustomizationContext(productId: string, variantId: string, modelVariantSelection?: string | Promise<string | undefined>, options: { reuseTemplateForCart?: boolean } = {}) {
+  // Metadata may fail before the independent template request finishes. Observe
+  // that rejection immediately, including when local product validation fails.
+  const selection = Promise.resolve(modelVariantSelection).then(
+    id => ({ ok: true as const, id }), cause => ({ ok: false as const, cause }),
+  );
   const product = easyCustomizationProduct(productId);
   const variant = product.variants.find(item => item.id === variantId && item.status === "active" && item.priceCents !== null);
   if (!variant || variant.priceCents === null) throw new PrintineApiError("Choose an available store specification.", 409);
@@ -106,6 +111,9 @@ export async function easyCustomizationContext(productId: string, variantId: str
     manifest.views.some(view => !record(view) || !Array.isArray(view.layers) || view.layers.some(layer => !record(layer) || !record(layer.frame) ||
       ![layer.frame.x, layer.frame.y, layer.frame.width, layer.frame.height].every(Number.isFinite))))
     throw new PrintineApiError("The frozen Model geometry is unavailable.", 409);
+  const selected = await selection;
+  if (!selected.ok) throw selected.cause;
+  const modelVariantId = selected.id;
   const selectedModelVariant = modelVariantId ? manifest.variants.find(item => record(item) && item.id === modelVariantId) : null;
   if (modelVariantId && !selectedModelVariant) throw new PrintineApiError("The selected Model specification is unavailable.", 409);
   if (modelVariantId && variant.sourceVariantId && modelVariantId !== variant.sourceVariantId)

@@ -53,49 +53,54 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const candidate = !preview ? publishedStorefrontProduct(id) : null;
   const candidateVariants = candidate?.variants.filter(variant => variant.status === "active" && variant.priceCents !== null) ?? [];
   const candidateVariant = candidateVariants.find(variant => variant.id === query.variant) ?? candidateVariants[0];
-  const bootstrap = candidate?.slug === id && candidate.sourceKind === "design_product" && candidate.customizationMode === "easy_customize" && candidateVariant?.sourceVariantId
-    ? { product: candidate, variantId: candidateVariant.id, modelVariantId: candidateVariant.sourceVariantId,
-      promise: easyCustomizationContext(candidate.id, candidateVariant.id, candidateVariant.sourceVariantId)
+  const metadata = (async () => {
+    const product = await productForView(id, preview);
+    if (!product) notFound();
+    if (!preview && id === product.id) {
+      const selectedQuery = new URLSearchParams();
+      if (query.variant) selectedQuery.set("variant", query.variant);
+      if (query.edit === "1") selectedQuery.set("edit", "1");
+      if (query.draft) selectedQuery.set("draft", query.draft);
+      redirect(`/products/printine/${product.slug}${selectedQuery.size ? `?${selectedQuery}` : ""}`);
+    }
+    const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
+    let source: ProductDetailSource = {};
+    if (product.sourceKind !== "manual") {
+      try {
+        const connection = connectionStatus();
+        if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
+        source = await productSourceJson<ProductDetailSource>(sourcePath);
+        if (!preview && product.sourceKind === "design_product" &&
+          (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
+      } catch { if (!preview) notFound(); }
+    }
+    const presentation = productDetailPresentation(product, source);
+    const activeVariants = product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null);
+    const initialVariant = activeVariants.find(item => item.id === query.variant) ?? activeVariants[0];
+    const initialModelVariantId = initialVariant?.sourceVariantId ?? activeVariants[0]?.sourceVariantId ?? presentation.modelVariants[0]?.id ?? null;
+    return { product, source, presentation, activeVariants, initialVariant, initialModelVariantId };
+  })();
+  const bootstrap = candidate?.slug === id && candidate.id !== id && candidate.sourceKind === "design_product" && candidate.customizationMode === "easy_customize" && candidateVariant
+    ? { product: candidate, variantId: candidateVariant.id,
+      promise: easyCustomizationContext(candidate.id, candidateVariant.id, metadata.then(value => value.initialModelVariantId ?? undefined))
         .then(data => ({ data })).catch(cause => ({ error: cause instanceof PrintineApiError ? cause.message : "Could not load the approved customization template." })) }
     : null;
-  const product = await productForView(id, preview);
-  if (!product) notFound();
-  if (!preview && id === product.id) {
-    const selectedQuery = new URLSearchParams();
-    if (query.variant) selectedQuery.set("variant", query.variant);
-    if (query.edit === "1") selectedQuery.set("edit", "1");
-    if (query.draft) selectedQuery.set("draft", query.draft);
-    redirect(`/products/printine/${product.slug}${selectedQuery.size ? `?${selectedQuery}` : ""}`);
-  }
-  const sourcePath = product.sourceKind === "model" ? `/v1/models/${encodeURIComponent(product.sourceId!)}` : `/v1/design-products/${encodeURIComponent(product.sourceId!)}`;
-  let source: ProductDetailSource = {};
-  if (product.sourceKind !== "manual") {
-    try {
-      const connection = connectionStatus();
-      if (!connection.connected || connection.appId !== product.sourceAppId || connection.environment !== product.sourceEnvironment) throw new Error("Printine connection changed.");
-      source = await productSourceJson<ProductDetailSource>(sourcePath);
-      if (!preview && product.sourceKind === "design_product" &&
-        (source.id !== product.sourceId || source.revision !== product.sourceVersion || source.mode !== product.customizationMode)) notFound();
-    } catch { if (!preview) notFound(); }
-  }
-  const { sizeRows, attributes, productionTime, specifications, modelVariants, modelPackageRows, frozenModel } = productDetailPresentation(product, source);
+  const { product, source, presentation, activeVariants, initialVariant, initialModelVariantId } = await metadata;
+  const { sizeRows, attributes, productionTime, specifications, modelVariants, modelPackageRows, frozenModel } = presentation;
   const hasMeasurements = hasPackageMeasurements(sizeRows);
   const packageRows = hasMeasurements ? sizeRows : modelPackageRows;
   const hasModelMeasurements = !hasMeasurements && hasPackageMeasurements(modelPackageRows);
   const categories = listCategories().filter((item) => item.status === "active" && product.categoryIds.includes(item.id));
   const collections = listCollections().filter((item) => item.status === "active" && product.collectionIds.includes(item.id));
-  const activeVariants = product.variants.filter((variant) => variant.status === "active" && variant.priceCents !== null);
   const startingPrice = activeVariants.length ? Math.min(...activeVariants.map((variant) => variant.priceCents!)) : null;
   const modeLabels = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Regular product" };
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
   const easyCustom = product.sourceKind === "design_product" && product.customizationMode === "easy_customize" && !preview && activeVariants.length > 0;
   const readyToBuy = product.sourceKind === "design_product" && product.customizationMode === "ready_to_buy" && !preview;
-  const initialVariant = activeVariants.find(item => item.id === query.variant) ?? activeVariants[0];
-  const initialModelVariantId = initialVariant?.sourceVariantId ?? activeVariants[0]?.sourceVariantId ?? modelVariants[0]?.id ?? null;
   const initialContext = bootstrap && easyCustom && frozenModel && source.customizationContext?.available &&
     ["id", "sourceId", "sourceVersion", "sourceModelId", "sourceAppId", "sourceEnvironment"].every(key =>
       product[key as keyof typeof product] === bootstrap.product[key as keyof typeof product]) &&
-    bootstrap.variantId === initialVariant?.id && bootstrap.modelVariantId === initialModelVariantId
+    bootstrap.variantId === initialVariant?.id
     ? bootstrap.promise : undefined;
   if (fullCustom && query.edit === "1") {
     const variant = activeVariants.find((item) => item.id === query.variant) ?? activeVariants[0];

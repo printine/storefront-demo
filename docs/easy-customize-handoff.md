@@ -184,10 +184,11 @@ The gallery prepares only its selected view, shows progress while the first text
 fitting canvas loads, and keeps text input synchronous while fitting runs.
 Overlapping edits retain the latest text and style together. Failed edits keep
 their draft for retry and prevent adding an older document to the bag.
-For a canonical published Easy product with a saved Model variant, the server
-starts its approved context read alongside live product metadata. The initial
-client effect consumes that serialized Promise, avoiding a second request after
-HTML/hydration. Live availability checks still gate the page and all context
+For a canonical published Easy product, the server starts its approved context
+read alongside live product metadata. If the store SKU has no saved Model
+variant binding, selection waits for the same verified frozen Model metadata
+used by the page; it never invents or saves a binding. The initial client effect
+consumes that serialized Promise, avoiding a second request after HTML/hydration. Live availability checks still gate the page and all context
 identities are checked again in the client. Changing specifications or retrying
 permanently abandons the initial Promise and performs a fresh API read.
 Concurrent gallery metadata reads share only an in-flight request; completed
