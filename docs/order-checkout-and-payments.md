@@ -180,6 +180,53 @@ for the sidebar summary, without loading design documents. A local synthetic
 23.5 MB document previously made a single-order read take roughly 401–432 ms;
 these are isolated regression measurements, not production browser timings.
 
-Release evidence will record scoped commits, remote schema application, active
-Worker versions and canonical live smoke results after activation. No real
-checkout or payment is used for production verification.
+### Activated release, 2026-10-19
+
+All implementation commits below were pushed and their remote branch tips
+verified. Storefront runs the implementation from `afee02c` on `main`. Gateway
+uses `2bb81c4` on `codex/manual-order-payment`. Fulfillment uses `aeba1d9` plus
+`0e2297c` on `codex/manual-order-payments-release`; the second commit preserves the
+freight bulk-status fix that another task released while this work was underway.
+Its two files exactly match the previously deployed `c821bc8` / main `0341dd9`.
+The isolated release starts at deployed `0758719`, excludes unreleased Customs
+and shipping changes, and does not deploy the unrelated main checkout.
+Developer OpenAPI and integration documentation were pushed as `5ce2e14` on
+`codex/manual-order-payment-docs`; the Developer applications were not redeployed.
+
+| Worker | Active version, 100% traffic |
+| --- | --- |
+| `printine-storefront-demo` | `c9689d38-11e3-43e0-a6d8-b2745fe72698` |
+| `printine-api-gateway` | `a48c1c3a-bde1-452a-8f55-6cfa1dc749e7` |
+| `printine-fulfillment-sandbox` | `cc0a00be-76bb-4f93-b3a9-f353aeb76f1d` |
+| `printine-fulfillment-center` | `22abbefd-729f-46fb-991c-a49f604513af` |
+
+Standard Wrangler migrations applied only `0033_manual_order_payments.sql` and
+`0034_design_asset_artworks.sql` to both existing production D1 databases.
+Read-only ledger checks confirm `0031` / `0032` were not applied. Storefront's
+existing `demo-v1` Durable Object upgrades its local schema and builds historical
+metadata once; the authenticated production Orders view successfully displays
+all 13 existing orders. No local database or fixtures were uploaded.
+
+Fulfillment check, 1,690 tests and release build passed before the concurrent
+freight fix was preserved; the resulting final code also passed check, 162
+targeted logistics/payment/archive tests and release build. Gateway check/build
+and 212 tests passed (three opt-in tests skipped). Developer check, both builds
+and 164 tests passed (three opt-in tests skipped).
+
+Canonical live curl checks return 200 for `/`, `/shop` and the reported Easy
+Customize product. Anonymous admin summary returns 401/no-store; the admin
+payment POST without same-origin/session proof returns 403/no-store. Gateway
+quote and payment routes return 401/private no-store without authentication.
+Authenticated browser verification displays both payment columns and opens the
+read-only quote dialog; an existing automatic order is correctly rejected for
+manual repayment, with no confirm-payment control. The Unfulfilled tab currently
+has zero historical orders. A Products-to-Orders navigation displayed all 13
+orders in about 677 ms in this browser, compared with two pre-release attempts
+exceeding the 3-second wait window. This is a single browser observation, not a
+latency percentile or first-load guarantee.
+
+No real checkout, balance debit, payment or fulfillment execution was used for
+production verification. New manual-order payment, response-loss reconciliation
+and partial batch results were exercised with local controlled transports.
+DSFulfill execution remains disabled. Screenshot evidence is retained at
+`/tmp/printine-orders-release-qa/live-unfulfilled.png` on the release machine.
