@@ -86,7 +86,8 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     if (!available) return;
     const controller = new AbortController();
     if (attempt || bootstrapIdentity.current !== JSON.stringify([productId, workId, workRevision, modelId, modelVersion, variantId, modelVariantId])) bootstrap.current = undefined;
-    const read = bootstrap.current ? bootstrap.current.then(result => {
+    // Flight decodes this prop as a React thenable whose .then() returns void.
+    const read = bootstrap.current ? Promise.resolve(bootstrap.current).then(result => {
       if (result.error) throw new Error(result.error);
       return result.data;
     }) : fetch(easyCustomizationContextUrl(productId, variantId, modelVariantId), { credentials: "same-origin", cache: "no-store", signal: controller.signal })

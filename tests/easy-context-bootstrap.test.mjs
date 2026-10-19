@@ -6,6 +6,9 @@ import { resolve, dirname } from "node:path";
 import * as React from "react";
 import ts from "typescript";
 
+const require = createRequire(import.meta.url);
+const { createFromReadableStream } = require("next/dist/compiled/react-server-dom-turbopack/cjs/react-server-dom-turbopack-client.browser.production.js");
+
 const compile = file => ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
@@ -75,6 +78,35 @@ function provider(initialContext) {
     replayEffects() { cells.filter(cell => cell?.fn).forEach(cell => { cell.cleanup?.(); cell.cleanup = cell.fn(); }); },
   };
 }
+
+async function flightBootstrap() {
+  let controller;
+  const stream = new ReadableStream({ start(value) { controller = value; } });
+  const root = createFromReadableStream(stream, {});
+  // These are real Flight records: the root props reference a streamed Promise.
+  controller.enqueue(new TextEncoder().encode('0:{"initialContext":"$@1"}\n'));
+  const props = await root;
+  return { context: props.initialContext, resolve(result) {
+    controller.enqueue(new TextEncoder().encode(`1:${JSON.stringify(result)}\n`)); controller.close();
+  } };
+}
+
+test("a real production Flight thenable loads streamed context and survives Strict Mode cancellation", async () => {
+  const flight = await flightBootstrap();
+  assert.equal(flight.context.then(() => {}, () => {}), undefined, "React Flight thenables do not return a chained Promise");
+  const f = provider(flight.context);
+  assert.doesNotThrow(() => f.read(), "the provider must first assimilate the Flight thenable into a native Promise");
+  f.replayEffects(); flight.resolve({ data: approved() }); await flush();
+  assert.equal(f.read().context.workId, "work"); assert.equal(f.requests.length, 0);
+});
+
+test("a real Flight error result keeps Retry available without a render crash or duplicate request", async () => {
+  const flight = await flightBootstrap(), f = provider(flight.context);
+  f.read(); flight.resolve({ error: "Template unavailable" }); await flush();
+  assert.match(f.read().error, /Template unavailable/); assert.equal(f.requests.length, 0);
+  f.read().retry(); f.read(); await flush();
+  assert.equal(f.requests.length, 1); assert.ok(f.read().context); assert.equal(f.read().error, "");
+});
 
 test("initial server context loads once without a browser GET and keeps full identity validation", async () => {
   const gate = deferred(), f = provider(gate.promise);
