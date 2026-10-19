@@ -23,11 +23,13 @@ export type EasyCustomState = {
 const Context = createContext<EasyCustomState | null>(null);
 const EMPTY_DESIGN: EasyDesignData = {};
 export const useEasyCustomProduct = () => useContext(Context);
+export type EasyContextBootstrapResult = { data?: unknown; error?: string };
 
-export function EasyCustomProductState({ productId, workId, workRevision, modelId, modelVersion, initialVariantId, initialModelVariantId = null, modelVariantIds = [], variantModelIds = {}, available, children }: {
+export function EasyCustomProductState({ productId, workId, workRevision, modelId, modelVersion, initialVariantId, initialModelVariantId = null, modelVariantIds = [], variantModelIds = {}, initialContext, available, children }: {
   productId: string; workId: string; workRevision: number; modelId?: string; modelVersion?: number;
   initialVariantId: string; available: boolean; children: ReactNode;
   initialModelVariantId?: string | null; modelVariantIds?: string[]; variantModelIds?: Record<string, string>;
+  initialContext?: Promise<EasyContextBootstrapResult>;
 }) {
   const [variantId, choose] = useState(initialVariantId);
   const [modelVariantId, setModelVariantId] = useState<string | null>(initialModelVariantId);
@@ -74,6 +76,8 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   const pending = useRef(new Map<string, number>());
   const pendingEdits = useRef(new Map<string, Record<string, unknown>>());
   const failedEdits = useRef(new Map<string, { field: EasyDesignField; changes: Record<string, unknown>; message: string }>());
+  const bootstrap = useRef(initialContext);
+  const bootstrapIdentity = useRef(JSON.stringify([productId, workId, workRevision, modelId, modelVersion, initialVariantId, initialModelVariantId]));
   const context = loaded?.variantId === variantId && loaded?.modelVariantId === modelVariantId ? loaded.data : null;
   const designData = documents[variantId] ?? context?.designReference.design_data ?? EMPTY_DESIGN;
   const fields = useMemo(() => context ? easyDesignFields(context, designData) : [], [context, designData]);
@@ -81,10 +85,19 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   useEffect(() => {
     if (!available) return;
     const controller = new AbortController();
-    fetch(easyCustomizationContextUrl(productId, variantId, modelVariantId), { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+    if (attempt || bootstrapIdentity.current !== JSON.stringify([productId, workId, workRevision, modelId, modelVersion, variantId, modelVariantId])) bootstrap.current = undefined;
+    const read = bootstrap.current ? bootstrap.current.then(result => {
+      if (result.error) throw new Error(result.error);
+      return result.data;
+    }) : fetch(easyCustomizationContextUrl(productId, variantId, modelVariantId), { credentials: "same-origin", cache: "no-store", signal: controller.signal })
       .then(async response => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not load the approved design.");
+        return data;
+      });
+    read.then(value => {
+        const data = value as EasyPreviewContext;
+        if (!data || typeof data !== "object") throw new Error("Could not load the approved design.");
         if (data.workId !== workId || data.revision !== workRevision || data.modelId !== modelId || data.modelVersion !== modelVersion ||
           data.store?.productId !== productId || data.store?.variantId !== variantId || (data.modelVariantId ?? null) !== modelVariantId || !data.basePlate?.renders || !data.designReference)
           throw new Error("This design changed. Reload the product.");
@@ -161,6 +174,7 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     setEditError(failedEdits.current.values().next().value?.message ?? "");
   }
   function retry() {
+    bootstrap.current = undefined;
     if (failedEdits.current.size) {
       // Retain failed text/style together and avoid starting another retry while
       // the same field is already fitting. Rejections remain visible in state.
@@ -202,10 +216,12 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   const preview = captured[variantId]?.revision === revision ? captured[variantId] : null;
   return <Context.Provider value={{ variantId, modelVariantId, chooseModelVariant: id => {
     if (cartPending || pendingChanges || failedChanges || id === modelVariantId || !modelVariantIds.includes(id)) return;
+    bootstrap.current = undefined;
     setModelVariantId(id); setFailure(null); setMovingKey(null);
     setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
   }, choose: id => {
     if (cartPending || pendingChanges || failedChanges || id === variantId) return;
+    bootstrap.current = undefined;
     choose(id); setModelVariantId(variantModelIds[id] ?? initialModelVariantId); setFailure(null); setMovingKey(null);
   }, context, designData, fields, revision, hasDesignChanges: edited[variantId] === true, preparingText,
     loading: available && !context && !error, error, retry, patch, rendererRef,

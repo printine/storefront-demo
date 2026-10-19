@@ -12,6 +12,19 @@ test("catalog cards read local publications without any Gateway request, even du
   assert.deepEqual(f.state.requests, []);
 });
 
+test("a local single-product preparation candidate uses its canonical slug and respects publication and App isolation", t => {
+  const f = createModelVersionFixture(t);
+  f.state.available = false;
+  assert.equal(f.products.publishedStorefrontProduct("custom-slug").id, "product");
+  assert.equal(f.products.publishedStorefrontProduct("product").id, "product");
+  f.state.connection = { connected: true, appId: "other", environment: "development" };
+  assert.equal(f.products.publishedStorefrontProduct("custom-slug"), null);
+  f.state.connection = { connected: true, appId: "app", environment: "development" };
+  f.db.exec("UPDATE store_products SET status='draft'");
+  assert.equal(f.products.publishedStorefrontProduct("custom-slug"), null);
+  assert.deepEqual(f.state.requests, []);
+});
+
 test("local catalog reads reflect current merchant prices, titles and publication status immediately", t => {
   const f = createModelVersionFixture(t);
   f.products.publishedStorefrontProducts();

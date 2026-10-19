@@ -4,8 +4,9 @@ import { cache, Fragment } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { productSourceJson } from "@/lib/server/product-source-reads";
-import { connectionStatus } from "@/lib/server/printine";
-import { availablePublishedProduct, getProduct } from "@/lib/server/products";
+import { connectionStatus, PrintineApiError } from "@/lib/server/printine";
+import { availablePublishedProduct, getProduct, publishedStorefrontProduct } from "@/lib/server/products";
+import { easyCustomizationContext } from "@/lib/server/easy-customization-context";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { StoreProductGallery } from "@/components/StoreProductGallery";
 import { sanitizeProductDescriptionHtml } from "@/lib/server/product-description";
@@ -47,6 +48,16 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const { id } = await params;
   const query = await searchParams;
   const preview = query.preview === "1";
+  // Start the independent approved context read before live publication metadata.
+  // The candidate never bypasses the fresh checks below or crosses into page props.
+  const candidate = !preview ? publishedStorefrontProduct(id) : null;
+  const candidateVariants = candidate?.variants.filter(variant => variant.status === "active" && variant.priceCents !== null) ?? [];
+  const candidateVariant = candidateVariants.find(variant => variant.id === query.variant) ?? candidateVariants[0];
+  const bootstrap = candidate?.slug === id && candidate.sourceKind === "design_product" && candidate.customizationMode === "easy_customize" && candidateVariant?.sourceVariantId
+    ? { product: candidate, variantId: candidateVariant.id, modelVariantId: candidateVariant.sourceVariantId,
+      promise: easyCustomizationContext(candidate.id, candidateVariant.id, candidateVariant.sourceVariantId)
+        .then(data => ({ data })).catch(cause => ({ error: cause instanceof PrintineApiError ? cause.message : "Could not load the approved customization template." })) }
+    : null;
   const product = await productForView(id, preview);
   if (!product) notFound();
   if (!preview && id === product.id) {
@@ -79,6 +90,13 @@ export default async function PrintineProductPage({ params, searchParams }: Page
   const fullCustom = product.sourceKind === "model" && product.customizationMode === "full_custom" && !preview && activeVariants.length > 0;
   const easyCustom = product.sourceKind === "design_product" && product.customizationMode === "easy_customize" && !preview && activeVariants.length > 0;
   const readyToBuy = product.sourceKind === "design_product" && product.customizationMode === "ready_to_buy" && !preview;
+  const initialVariant = activeVariants.find(item => item.id === query.variant) ?? activeVariants[0];
+  const initialModelVariantId = initialVariant?.sourceVariantId ?? activeVariants[0]?.sourceVariantId ?? modelVariants[0]?.id ?? null;
+  const initialContext = bootstrap && easyCustom && frozenModel && source.customizationContext?.available &&
+    ["id", "sourceId", "sourceVersion", "sourceModelId", "sourceAppId", "sourceEnvironment"].every(key =>
+      product[key as keyof typeof product] === bootstrap.product[key as keyof typeof product]) &&
+    bootstrap.variantId === initialVariant?.id && bootstrap.modelVariantId === initialModelVariantId
+    ? bootstrap.promise : undefined;
   if (fullCustom && query.edit === "1") {
     const variant = activeVariants.find((item) => item.id === query.variant) ?? activeVariants[0];
     const editorParams = new URLSearchParams({ variant: variant.id });
@@ -140,8 +158,8 @@ export default async function PrintineProductPage({ params, searchParams }: Page
       modelId={frozenModel?.id} modelVersion={frozenModel?.version} available={Boolean(frozenModel && source.customizationContext?.available)}
       modelVariantIds={modelVariants.map(variant => variant.id)}
       variantModelIds={Object.fromEntries(activeVariants.filter(variant => variant.sourceVariantId).map(variant => [variant.id, variant.sourceVariantId!]))}
-      initialModelVariantId={activeVariants.find(item => item.id === query.variant)?.sourceVariantId ?? activeVariants[0].sourceVariantId ?? modelVariants[0]?.id ?? null}
-      initialVariantId={activeVariants.find(item => item.id === query.variant)?.id ?? activeVariants[0].id}>{grid}</EasyCustomProductState> : grid}
+      initialContext={initialContext} initialModelVariantId={initialModelVariantId}
+      initialVariantId={initialVariant.id}>{grid}</EasyCustomProductState> : grid}
     {hasMeasurements || hasModelMeasurements ? <section className="printine-store-detail__more"><div><h2>{hasModelMeasurements ? "Model size & package reference" : "Size & package details"}</h2><p>{hasModelMeasurements ? "Package measurements from this design's fixed model. Model configurations are shown for reference." : "Package measurements for each variant."}</p><div className="printine-store-detail__table-wrap"><table><thead><tr><th>{hasModelMeasurements ? "Model configuration" : "Variant"}</th><th>Length</th><th>Width</th><th>Height</th><th>Weight</th><th>Volume</th></tr></thead><tbody>{packageRows.map((row) => <tr key={row.id}><th scope="row">{row.title}</th><td>{measure(row.size?.lengthCm, "cm")}</td><td>{measure(row.size?.widthCm, "cm")}</td><td>{measure(row.size?.heightCm, "cm")}</td><td>{measure(row.size?.weightGrams, "g")}</td><td>{measure(row.size?.volumeCm3, "cm³")}</td></tr>)}</tbody></table></div></div></section> : null}
   </main>;
 }

@@ -92,7 +92,7 @@ function page(remote, item = product()) {
     ["next/headers", { cookies: async () => ({ get: () => undefined }) }],
     ["next/navigation", { notFound: () => { throw new Error("not found"); }, redirect: () => { throw new Error("unexpected redirect"); } }],
     [resolve("lib/server/printine"), { connectionStatus: () => ({ connected: true, appId: "app", environment: "development" }), printineRequest: async () => ({ json: async () => remote }) }],
-    [resolve("lib/server/products"), { availablePublishedProduct: async () => item, availablePublishedProducts: async () => [item], getProduct: () => item }],
+    [resolve("lib/server/products"), { availablePublishedProduct: async () => item, availablePublishedProducts: async () => [item], getProduct: () => item, publishedStorefrontProduct: () => null }],
     [resolve("lib/server/auth"), { ADMIN_COOKIE: "admin", adminFromSessionToken: () => null }],
     [resolve("lib/server/catalog"), { listCategories: () => [], listCollections: () => [] }],
     [resolve("lib/server/product-description"), { sanitizeProductDescriptionHtml: (html) => html }],

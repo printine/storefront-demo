@@ -539,6 +539,15 @@ export async function availablePublishedProduct(idOrSlug: string): Promise<Store
   return product ? availableProduct(product) : null;
 }
 
+/** Local candidate for parallel preparation; detail rendering must still check live availability. */
+export function publishedStorefrontProduct(idOrSlug: string): StoreProduct | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM store_products WHERE status = 'published' AND (id = ? OR slug = ?) ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1").get(idOrSlug, idOrSlug, idOrSlug) as ProductRow | undefined;
+  if (!row) return null;
+  const product = hydrate([row], db)[0], current = connectionStatus();
+  return product.sourceKind === "manual" || current.connected && current.appId === product.sourceAppId && current.environment === product.sourceEnvironment ? product : null;
+}
+
 /** Catalog cards use the merchant's published SQLite data; no upstream request is needed. */
 export function publishedStorefrontProducts(): StoreProduct[] {
   const db = getDb(), current = connectionStatus();
