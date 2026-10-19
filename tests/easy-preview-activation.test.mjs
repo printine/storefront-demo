@@ -104,6 +104,67 @@ test("pending text and color changes commit together when the fitting canvas bec
   assert.equal(state.designData.front.objects[1].fill, "#123456");
   assert.equal(state.pendingChanges, 0);
 });
+test("an already mounted text renderer waits for the saved font before committing a text-only edit", async () => {
+  const { read, context } = provider();
+  const font = { fontFamily: "Yesteryear", fontPath: "/Yesteryear.ttf", fontWeight: 400, fontStyle: "normal" };
+  Object.assign(context.designReference.design_data.front.objects[1], font);
+  let state = read(), release;
+  const loading = new Promise(resolve => { release = resolve; });
+  state.connectRenderer({ updateText: async (_object, changes) => {
+    assert.deepEqual(changes, { ...font, text: "Bob" });
+    await loading;
+    return { scaleX: .8 };
+  } });
+  const editing = state.patch(state.fields[1], { text: "Bob" });
+  await new Promise(resolve => setImmediate(resolve)); state = read();
+  assert.equal(state.pendingChanges, 1); assert.equal(state.hasDesignChanges, false);
+  assert.equal(state.designData.front.objects[1].text, "Alice");
+  release(); await editing; state = read();
+  assert.equal(state.pendingChanges, 0); assert.equal(state.designData.front.objects[1].text, "Bob");
+  assert.equal(state.designData.front.objects[1].scaleX, .8);
+});
+test("synchronized text targets fit with their own saved font metadata", async () => {
+  const { read, context } = provider();
+  const front = context.designReference.design_data.front.objects[1];
+  Object.assign(front, { fontFamily: "Yesteryear", fontPath: "/Yesteryear.ttf", fontWeight: 400, fontStyle: "normal" });
+  front.customConfig.syncKey = "name";
+  const back = { ...front, id: "back-text", fontFamily: "Roboto", fontPath: "/Roboto-bold-italic.ttf", fontWeight: 700, fontStyle: "italic" };
+  context.designReference.design_data.back = { color: "", objects: [back] };
+  let state = read(); const fitted = [];
+  state.connectRenderer({ updateText: async (object, changes) => {
+    fitted.push({ object, changes });
+    return { scaleX: object.id === "text" ? .8 : .9 };
+  } });
+  await state.patch(state.fields[1], { text: "Bob" }); state = read();
+  assert.equal(fitted.length, 2);
+  for (const { object, changes } of fitted) assert.deepEqual(changes, {
+    fontFamily: object.fontFamily, fontPath: object.fontPath, fontWeight: object.fontWeight, fontStyle: object.fontStyle, text: "Bob",
+  });
+  assert.equal(state.designData.front.objects[1].scaleX, .8);
+  assert.equal(state.designData.back.objects[0].scaleX, .9);
+  assert.equal(state.designData.back.objects[0].fontFamily, "Roboto");
+});
+test("the latest text and selected font/style stay merged while the saved font is pending", async () => {
+  const { read, context } = provider();
+  const object = context.designReference.design_data.front.objects[1];
+  Object.assign(object, { fontFamily: "Yesteryear", fontPath: "/Yesteryear.ttf", fontWeight: 400, fontStyle: "normal" });
+  Object.assign(object.customConfig, { enableColor: true, enableOptionalFont: true,
+    optionalFontList: [{ family: "Roboto", files: [{ url: "/Roboto-bold-italic.ttf", weight: 700, style: "italic" }] }] });
+  const selectedFont = { fontFamily: "Roboto", fontPath: "/Roboto-bold-italic.ttf", fontWeight: 700, fontStyle: "italic" };
+  let state = read(), release; const fitted = [];
+  const loading = new Promise(resolve => { release = resolve; });
+  state.connectRenderer({ updateText: async (_object, changes) => { fitted.push(changes); await loading; return { scaleX: .8 }; } });
+  const first = state.patch(state.fields[1], { text: "Bob" });
+  await new Promise(resolve => setImmediate(resolve)); state = read();
+  const latest = state.patch(state.fields[1], { text: "Bobby", fill: "#123456", ...selectedFont });
+  await new Promise(resolve => setImmediate(resolve)); state = read();
+  assert.equal(state.pendingChanges, 2); assert.equal(state.hasDesignChanges, false);
+  assert.deepEqual(fitted.at(-1), { ...selectedFont, text: "Bobby", fill: "#123456" });
+  release(); await Promise.all([first, latest]); state = read();
+  assert.equal(state.pendingChanges, 0); assert.equal(state.revision, 1);
+  for (const [key, value] of Object.entries({ ...selectedFont, text: "Bobby", fill: "#123456" }))
+    assert.equal(state.designData.front.objects[1][key], value);
+});
 test("deleting pending input back to its original text cancels the earlier text update", async () => {
   const { read } = provider(); let state = read();
   const changed = state.patch(state.fields[1], { text: "Bob" });
@@ -200,12 +261,16 @@ function gallery(state) {
   const { EasyCustomProductGallery } = load("components/EasyCustomProductGallery.tsx", mocks);
   return renderToStaticMarkup(React.createElement(EasyCustomProductGallery, { media, images: [], title: "Product" }));
 }
-test("initial gallery only mounts a paused resource warmer after API resolves, without rendering or loading UI", () => {
+test("initial gallery loads the paused SDK alongside context, without rendering or preview loading UI", () => {
   for (const loading of [true, false]) {
     const html = gallery({ loading, hasDesignChanges: false, variantId: "sku", revision: 0, context: loading ? null : approved() });
-    assert.ok(html.includes("View larger")); assert.equal(html.includes("renderer-mounted"), !loading); assert.ok(!html.includes("easy-custom-preview__loading"));
-    if (!loading) assert.ok(html.includes('data-render-enabled="false"'));
+    assert.ok(html.includes("View larger")); assert.ok(html.includes("renderer-mounted")); assert.ok(!html.includes("easy-custom-preview__loading"));
+    assert.ok(html.includes('data-render-enabled="false"'));
   }
+});
+test("unavailable personalization does not load the SDK", () => {
+  const html = gallery({ loading: false, hasDesignChanges: false, variantId: "sku", revision: 0, context: null });
+  assert.ok(!html.includes("renderer-mounted"));
 });
 test("the first edit switches to semi preview and waiting-for-current-image loading", () => {
   const html = gallery({ loading: false, hasDesignChanges: true, variantId: "sku", revision: 1, context: approved() });

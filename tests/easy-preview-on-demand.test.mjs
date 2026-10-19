@@ -31,9 +31,12 @@ test("gallery preloads without rendering, renders only selected stale views, and
   const front = { id: 1, image: "/front.png", render_areas: [{ name: "bg", image: "/front-bg.png" }, { image: "/cover.png" }] };
   const back = { id: 2, image: "/back.png", render_areas: [{ name: "bg", image: "/back-bg.png" }, { image: "/cover.png" }] };
   const captures = [];
-  const state = { variantId: "sku", modelVariantId: "white", revision: 0, designData: {}, hasDesignChanges: false,
-    context: { basePlate: { renders: [front, back], areas: [] }, previewViews: [{ viewId: "front", renderId: 1 }, { viewId: "back", renderId: 2 }] },
+  const approvedContext = { basePlate: { renders: [front, back], areas: [] }, previewViews: [{ viewId: "front", renderId: 1 }, { viewId: "back", renderId: 2 }] };
+  const state = { variantId: "sku", modelVariantId: "white", revision: 0,
+    designData: { retained: { objects: [{ text: "Retained input", src: "/old-context-photo.png" }] } }, hasDesignChanges: false,
+    context: null, loading: true, error: "",
     capturePreview: (...args) => captures.push(args), rendererRef: { current: null },
+    retry: () => { state.loading = true; state.error = ""; },
   };
   const mocks = new Map([
     ["react", hooks], ["next/dynamic", () => "Renderer"],
@@ -69,7 +72,7 @@ test("gallery preloads without rendering, renders only selected stale views, and
     const tree = component(props);
     pending.forEach(item => item.previous?.cleanup?.());
     pending.forEach(item => { cells[item.i].cleanup = item.fn(); });
-    return { renderer: find(tree, "Renderer"), gallery: find(tree, "Gallery") };
+    return { renderer: find(tree, "Renderer"), gallery: find(tree, "Gallery"), button: find(tree, "button") };
   }
   function settleSnapshot() {
     for (const [id, timer] of timers) if (timer.delay === 250) { timers.delete(id); timer.fn(); }
@@ -77,11 +80,36 @@ test("gallery preloads without rendering, renders only selected stale views, and
   }
   try {
     let output = commit();
+    const retained = state.designData;
+    assert.equal(output.renderer.enabled, false, "SDK loads before context without composing");
+    assert.equal(output.renderer.render.image, "");
+    assert.deepEqual(output.renderer.render.render_areas, []);
+    assert.deepEqual(output.renderer.designData, {});
+    assert.deepEqual(output.renderer.preloadDesignData, {}, "pending context must not preload old field resources");
+    assert.equal(output.renderer.preloadSources, undefined);
+    assert.equal(output.gallery.stageOverlay, undefined);
+    state.loading = false; state.error = "Could not load the approved design";
+    output = commit();
+    assert.equal(output.renderer, undefined, "failed context does not leave an active warmer");
+    assert.equal(state.designData, retained, "context failure must not discard retained fields");
+    output.button.onClick(); output = commit();
+    assert.equal(output.renderer.enabled, false);
+    assert.deepEqual(output.renderer.preloadDesignData, {});
+    assert.equal(state.designData, retained, "retry must not discard retained fields");
+    state.context = approvedContext; state.loading = false;
+    output = commit();
     assert.equal(output.renderer.enabled, false);
     assert.equal(output.renderer.preloadSources, undefined, "unselected views must not download in the background");
     assert.equal(output.renderer.render.id, 1, 'selected render must be known before the first edit, not an empty placeholder');
     assert.equal(output.renderer.preloadDesignData, state.designData);
     assert.equal(output.gallery.stageOverlay, undefined);
+    state.context = null; state.loading = true;
+    output = commit();
+    assert.deepEqual(output.renderer.render.render_areas, []);
+    assert.deepEqual(output.renderer.preloadDesignData, {}, "canceling a context returns to the resource-free placeholder");
+    assert.equal(state.designData, retained);
+    state.context = approvedContext; state.loading = false;
+    output = commit();
     state.hasDesignChanges = true; state.revision = 1; state.designData = { front: { objects: [{ text: "A" }] } };
     output = commit(); assert.equal(output.renderer.enabled, false, "debounce must pause retained renderer");
     output = settleSnapshot(); assert.equal(output.renderer.enabled, true); assert.equal(output.renderer.render.id, 1);

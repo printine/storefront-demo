@@ -142,7 +142,10 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
       image = new Image(); image.src = changes.src; await image.decode();
     }
     for (const target of targets) {
-      const geometry = textEditor ? await textEditor.updateText(target.object, changes) :
+      // Fitting must wait for each target's actual font, including text-only edits.
+      const font = Object.fromEntries(["fontFamily", "fontPath", "fontWeight", "fontStyle"]
+        .filter(key => target.object[key] !== undefined).map(key => [key, target.object[key]]));
+      const geometry = textEditor ? await textEditor.updateText(target.object, { ...font, ...changes }) :
         image ? easyImagePatch(target.object, { imageUrl: changes.src as string }, image.naturalWidth, image.naturalHeight) : null;
       fitted.set(`${target.placementId}:${String(target.object.id)}`, { ...changes, ...geometry });
     }

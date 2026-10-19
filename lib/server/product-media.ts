@@ -1,5 +1,5 @@
 import { productSourceJson } from "./product-source-reads";
-import type { StoreProduct } from "./products";
+import { getProduct, type StoreProduct } from "./products";
 import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { mergeProductMedia, sourceMediaForProduct, uploadedMedia, type ProductMediaItem } from "../product-media";
 import { getDb } from "./db";
@@ -36,6 +36,42 @@ export async function proxyProductMedia(request: Request, product: StoreProduct,
   const items = resolvedItems ?? await productSourceMedia(product, preview, query.has("version") ? Number(query.get("version")) : undefined);
   const item = items.find((entry) => entry.id === `source:${mediaId}`);
   if (!item || !preview && (product.sourceImageHidden || product.mediaPreferences?.hidden.includes(item.id))) return emptyProductMedia(404);
+  return proxyMediaBytes(request, product, mediaId, item);
+}
+
+function visibleDesignerView(product: StoreProduct, mediaId: string) {
+  const connection = connectionStatus();
+  return product.status === "published" && product.sourceKind === "design_product" &&
+    typeof product.sourceId === "string" && /^[a-zA-Z0-9._~:-]{1,160}$/.test(product.sourceId) &&
+    Number.isSafeInteger(product.sourceVersion) && Number(product.sourceVersion) > 0 &&
+    /^view:[a-zA-Z0-9._~:-]{1,195}$/.test(mediaId) &&
+    !product.sourceImageHidden && !product.mediaPreferences?.hidden.includes(`source:${mediaId}`) &&
+    connection.connected && !!product.sourceAppId && !!product.sourceEnvironment &&
+    connection.appId === product.sourceAppId && connection.environment === product.sourceEnvironment;
+}
+
+/** Designer's bytes endpoint live-checks publication, revision, App access and view ownership.
+ * The published revision freezes its mode; imports/resync save that mode with the revision.
+ * Covers, Model media and admin previews still resolve their gallery through proxyProductMedia.
+ */
+export async function proxyPublishedDesignerView(request: Request, product: StoreProduct, mediaId: string) {
+  const versions = new URL(request.url).searchParams.getAll("version");
+  if (!visibleDesignerView(product, mediaId) || versions.length > 1 ||
+    versions.length === 1 && versions[0] !== String(product.sourceVersion)) return emptyProductMedia(404);
+  // The local binding supplies the revision; never trust a browser-supplied version.
+  const response = await proxyMediaBytes(request, product, mediaId, {
+    id: `source:${mediaId}`, type: "image", mime: "image/webp", version: product.sourceVersion!, url: "", name: "Printine view",
+  });
+  const current = getProduct(product.id);
+  const identity = ["id", "sourceKind", "sourceId", "sourceVersion", "sourceModelId", "sourceAppId", "sourceEnvironment", "customizationMode"] as const;
+  if (!current || !visibleDesignerView(current, mediaId) || identity.some(key => current[key] !== product[key])) {
+    void response.body?.cancel().catch(() => {});
+    return emptyProductMedia(404);
+  }
+  return response;
+}
+
+async function proxyMediaBytes(request: Request, product: StoreProduct, mediaId: string, item: ProductMediaItem) {
   const kind = product.sourceKind === "model" ? "models" : "design-products";
   const path = item.version === undefined ? `/v1/${kind}/${encodeURIComponent(product.sourceId!)}/${product.sourceKind === "model" ? "cover" : "preview"}` :
     `/v1/${kind}/${encodeURIComponent(product.sourceId!)}/media/${encodeURIComponent(mediaId)}?version=${item.version}`;

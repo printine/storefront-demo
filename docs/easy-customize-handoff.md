@@ -188,7 +188,8 @@ For a canonical published Easy product, the server starts its approved context
 read alongside live product metadata. If the store SKU has no saved Model
 variant binding, selection waits for the same verified frozen Model metadata
 used by the page; it never invents or saves a binding. The initial client effect
-consumes that serialized Promise, avoiding a second request after HTML/hydration. Live availability checks still gate the page and all context
+consumes that serialized Promise, avoiding a second request after HTML/hydration.
+Live availability checks still gate the page and all context
 identities are checked again in the client. Changing specifications or retrying
 permanently abandons the initial Promise and performs a fresh API read.
 Concurrent gallery metadata reads share only an in-flight request; completed
@@ -203,3 +204,19 @@ The npm maintainer published the package. The storefront pins the official
 registry version `0.1.14` and loads both dynamic components through
 `@printine/designer/semi-renderer`. Keep that lightweight entry when upgrading;
 the root SDK entry also exposes the complete editor and its optional 3D stack.
+
+
+The canonical Easy route streams a code-only SDK preparation component and the
+existing detail skeleton while remote metadata is pending. This loads the same
+lightweight SDK entry before the template arrives; it fetches no design resources
+and performs no composition. The gallery can also mount its paused, empty renderer
+while context is pending, then prepares only the currently selected view. Text
+fitting passes each synchronized target's actual font metadata to the SDK and
+waits for it, so earlier renderer availability cannot fit against a fallback font.
+
+Explicit published Designer `view:` images use the local binding and the live
+Designer media-bytes endpoint directly. That endpoint validates current public
+access, the exact frozen publication revision, and view ownership. This avoids an
+extra full-product JSON request per concurrent image group. Local publication,
+connection and visibility are checked before and after the bytes request. Model,
+legacy cover, and admin-preview media retain their existing metadata path.
