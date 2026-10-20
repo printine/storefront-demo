@@ -72,6 +72,7 @@ function fixture(t) {
     INSERT INTO demo_fulfillment_order_lines VALUES('store',2,1);
     INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,app_id,environment,idempotency_key,payload_json,state,printine_order_id,remote_status,receipt_json,created_at,updated_at)
       VALUES('request','order','pod','app','development','request-key','{}','accepted','remote-order','production','{}',1,1)`);
+  load(resolve("lib/server/frozen-order-documents.ts")).saveFrozenOrderItemsMetadata(db,"order",items);
   return { sqlite, db, state, items, input, orders: load(resolve("lib/server/demo-orders.ts")), prices: load(resolve("lib/server/order-prices.ts")) };
 }
 
@@ -87,12 +88,12 @@ test("admin and buyer order reads retain public item details while skipping priv
     assert.deepEqual(order.fulfillments.find(group => group.provider === "printine").items, [{ index: 0, quantity: 1 }, { index: 1, quantity: 2 }]);
     assert.equal(JSON.stringify(order).includes("designReference"), false);
   }
-  assert.equal(state.reads, 5);
+  assert.equal(state.reads, 0, "admin and buyer reads only open the prepared metadata projection");
   assert.equal(orders.getDemoOrderForGuest("PORDER123456", "gst_33333333-3333-4333-8333-333333333333"), null);
   assert.equal(orders.getDemoOrderForCustomer("PORDER123456", "another-customer"), null);
   assert.deepEqual(orders.listDemoOrdersForCustomer("another-customer"), []);
   assert.equal(orders.getDemoOrderForAdmin("missing"), null);
-  assert.equal(state.reads, 5, "unauthorized or missing orders must not open their design data");
+  assert.equal(state.reads, 0, "unauthorized or missing orders must not open their design data");
 });
 
 test("an idempotent checkout replay returns metadata without loading designs or creating another order", t => {
@@ -100,11 +101,11 @@ test("an idempotent checkout replay returns metadata without loading designs or 
   const before = sqlite.prepare("SELECT * FROM demo_orders").get();
   const replay = orders.createDemoOrder(input, "customer");
   assert.equal(replay.order.id, "order"); assert.equal(replay.accessToken, token);
-  assert.equal(replay.order.items[1].quantity, 2); assert.equal(state.reads, 1);
+  assert.equal(replay.order.items[1].quantity, 2); assert.equal(state.reads, 0);
   assert.deepEqual(sqlite.prepare("SELECT * FROM demo_orders").get(), before);
   assert.throws(() => orders.createDemoOrder({ ...input, cart: [] }), /different order details/);
   assert.throws(() => orders.createDemoOrder({ ...input, accessToken: "gst_33333333-3333-4333-8333-333333333333" }), /already used/);
-  assert.equal(state.reads, 1);
+  assert.equal(state.reads, 0);
 });
 
 function remoteItems() {
@@ -117,7 +118,7 @@ function remoteItems() {
 test("price sync uses frozen retail and exact model/variant metadata without opening any design AST", async t => {
   const { prices, state } = fixture(t);
   await prices.syncOrderItemPrices("order", remoteItems());
-  assert.equal(state.reads, 1); assert.equal(state.requests.length, 2);
+  assert.equal(state.reads, 0); assert.equal(state.requests.length, 2);
   assert.deepEqual(state.requests.map(request => JSON.parse(request.init.body).merchant_unit_price), [{ amount_minor: 7100, currency: "USD" }, { amount_minor: 2800, currency: "USD" }]);
   assert.deepEqual(state.requests.map(request => JSON.parse(request.init.body).developer_catalog_price.amount_minor), [5400, 2400]);
   assert.ok(state.requests.every(request => request.init.method === "POST" && request.path.endsWith("/commercial-snapshot")));

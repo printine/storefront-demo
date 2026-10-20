@@ -51,6 +51,15 @@ export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: nu
   approvedArtworks: ReadonlyMap<string, PreparedArtwork> = new Map()) {
   const existing = db.prepare("SELECT manifest_json FROM demo_order_item_artwork_manifests WHERE order_id=? AND item_index=?").get(orderId, index) as { manifest_json: string } | undefined;
   if (existing) return JSON.parse(existing.manifest_json) as Row;
+  const { manifest, originals } = collectOrderArtworks(db, snapshot, owner, approvedArtworks);
+  db.prepare("INSERT INTO demo_order_item_artwork_manifests(order_id,item_index,manifest_json) VALUES(?,?,?)").run(orderId, index, JSON.stringify(manifest));
+  const insert = db.prepare("INSERT INTO demo_order_item_artworks(order_id,item_index,sha256,mime_type,bytes) VALUES(?,?,?,?,?)");
+  for (const original of originals.values()) insert.run(orderId, index, original.sha256, original.mime_type, original.bytes);
+  return manifest;
+}
+/** Resolve customer-owned or approved artwork only during checkout preparation. */
+export function collectOrderArtworks(db: DatabaseSync, snapshot: Row, owner: CustomizationOwner,
+  approvedArtworks: ReadonlyMap<string, PreparedArtwork> = new Map()) {
   const data = record(snapshot.design_data) ? snapshot.design_data : {};
   const originals = new Map<string, Original>(), idsByFace = new Map<string, string[]>();
   const find = db.prepare("SELECT id,file_name,mime_type,bytes FROM customization_images WHERE id=? AND owner_kind=? AND owner_id=?");
@@ -85,10 +94,7 @@ export function freezeOrderArtworks(db: DatabaseSync, orderId: string, index: nu
     }),
     artworks: [...originals.values()].map(({ bytes, ...metadata }) => { void bytes; return metadata; }),
   };
-  db.prepare("INSERT INTO demo_order_item_artwork_manifests(order_id,item_index,manifest_json) VALUES(?,?,?)").run(orderId, index, JSON.stringify(manifest));
-  const insert = db.prepare("INSERT INTO demo_order_item_artworks(order_id,item_index,sha256,mime_type,bytes) VALUES(?,?,?,?,?)");
-  for (const original of originals.values()) insert.run(orderId, index, original.sha256, original.mime_type, original.bytes);
-  return manifest;
+  return { manifest, originals };
 }
 /** Legacy recovery uses the original frozen order design and its draft owner, never a later draft's design. */
 export function ensureFrozenOrderArtworks(orderId: string, index: number) {

@@ -6,7 +6,7 @@ import { customerFromRequest } from "@/lib/server/auth";
 import { customizationOwners } from "@/lib/server/customization-drafts";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { getDb } from "@/lib/server/db";
-import { prepareEasyOrderDesigns } from "@/lib/server/easy-order-designs";
+import { prepareEasyOrderDesignsLocal } from "@/lib/server/easy-order-designs";
 
 export const runtime = "nodejs";
 
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     const owners = customizationOwners(request);
     // Accepted retries must use the original frozen order, even after the source work is retired.
     const existing = typeof body.idempotencyKey === "string" && getDb().prepare("SELECT id FROM demo_orders WHERE idempotency_key=?").get(body.idempotencyKey);
-    const easyDesigns = existing ? undefined : await prepareEasyOrderDesigns(body.cart, owners, request.nextUrl.origin);
+    const easyDesigns = existing ? undefined : prepareEasyOrderDesignsLocal(body.cart, owners);
     const preparedAt = performance.now();
     const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns);
     if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;

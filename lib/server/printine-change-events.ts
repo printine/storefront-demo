@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { printineChangeLabels, readPrintineChanges, type PrintineChangeEvent } from "../printine-changes";
+import { orderItemsMetadata } from "./frozen-order-documents";
 
 type Row = Record<string, unknown>;
 type Action = PrintineChangeEvent["action"];
@@ -69,8 +70,7 @@ export function listPrintineChangeEvents(orderId: string): PrintineChangeEvent[]
   const db = getDb();
   const requests = db.prepare("SELECT id,receipt_json FROM printine_order_requests WHERE order_id=?").all(orderId) as { id: string; receipt_json: string | null }[];
   for (const request of requests) reconcilePrintineChangeEvents(request.id);
-  const order = db.prepare("SELECT items_json FROM demo_orders WHERE id=?").get(orderId) as { items_json: string } | undefined;
-  const items = JSON.parse(order?.items_json || "[]") as { title: string }[];
+  const items = requests.length ? orderItemsMetadata(orderId, db) as { title: string }[] : [];
   const itemTitles = new Map<string, string>();
   for (const request of requests) {
     const receipt = JSON.parse(request.receipt_json || "{}") as Row;

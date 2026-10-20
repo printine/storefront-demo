@@ -4,8 +4,9 @@ import { HOLD_REASONS } from "../order-fulfillment-options";
 import { getDb } from "./db";
 import { listDemoOrders, type DemoOrder } from "./demo-orders";
 import { FulfillmentError, type FulfillmentStatus } from "./order-fulfillment";
+import { readPrintineFunding, type PrintineFunding } from "../printine-funding";
 
-export type AdminDemoOrder = DemoOrder & { tags: string[] };
+export type AdminDemoOrder = DemoOrder & { tags: string[]; printineFunding: { fulfillmentOrderId: string; funding: PrintineFunding | null; submitted: boolean }[] };
 export type BulkOrderAction =
   | { action: "add_tags"; orderIds: string[]; tags: string[] }
   | { action: "remove_tags"; orderIds: string[]; tags: string[] }
@@ -16,7 +17,16 @@ export function listDemoOrdersForAdmin(): AdminDemoOrder[] {
   const tags = getDb().prepare("SELECT order_id, tag FROM demo_order_tags ORDER BY created_at, tag").all() as { order_id: string; tag: string }[];
   const byOrder = new Map<string, string[]>();
   for (const row of tags) byOrder.set(row.order_id, [...(byOrder.get(row.order_id) ?? []), row.tag]);
-  return orders.map((order) => ({ ...order, tags: byOrder.get(order.id) ?? [] }));
+  const funding = getDb().prepare(`SELECT f.order_id,f.id,r.printine_order_id,r.receipt_json FROM demo_fulfillment_orders f
+    LEFT JOIN printine_order_requests r ON r.fulfillment_order_id=f.id
+    WHERE f.provider='printine' ORDER BY f.created_at,f.id`).all() as { order_id: string; id: string; printine_order_id: string | null; receipt_json: string | null }[];
+  const fundingByOrder = new Map<string, AdminDemoOrder["printineFunding"]>();
+  for (const row of funding) {
+    const entries = fundingByOrder.get(row.order_id) ?? [];
+    entries.push({ fulfillmentOrderId: row.id, funding: readPrintineFunding(row.receipt_json ? JSON.parse(row.receipt_json) : null), submitted: Boolean(row.printine_order_id) });
+    fundingByOrder.set(row.order_id, entries);
+  }
+  return orders.map((order) => ({ ...order, tags: byOrder.get(order.id) ?? [], printineFunding: fundingByOrder.get(order.id) ?? [] }));
 }
 
 export function getDemoOrderTags(orderId: string): string[] {

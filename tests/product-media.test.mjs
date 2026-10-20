@@ -14,14 +14,14 @@ const source = { id: "model", publishedVersion: 2, name: "Gallery", variants: [{
 const product = { id: "product", sourceKind: "model", sourceId: "model", sourceVersion: 2, sourceAppId: "app", sourceEnvironment: "development", sourceImageHidden: false, mediaPreferences: { order: [], hidden: [] } };
 function fixture(t) {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("db/schema.sql", "utf8")); t.after(() => db.close());
-  const state = { connection: { connected: true, appId: "app", environment: "development" }, requests: [], remote: structuredClone(source), rangeStatus: 206, mime: null };
+  const state = { connection: { connected: true, appId: "app", environment: "development" }, requests: [], remote: structuredClone(source), rangeStatus: 206, mime: null, denyBytes: false, beforeBytes: null };
   const cache = new Map();
   const load = (file) => {
     if (cache.has(file)) return cache.get(file).exports;
     const mod = new Module(file); cache.set(file, mod); const require = createRequire(file);
     mod.require = (id) => {
-      if (!id.startsWith(".")) return require(id);
-      const path = resolve(dirname(file), `${id}.ts`);
+      if (!id.startsWith(".") && !id.startsWith("@/")) return require(id);
+      const path = id.startsWith("@/") ? resolve(`${id.slice(2)}.ts`) : resolve(dirname(file), `${id}.ts`);
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
       if (path === resolve("lib/server/printine.ts")) return {
         connectionStatus: () => ({ ...state.connection }),
@@ -30,6 +30,11 @@ function fixture(t) {
           state.requests.push({ path, init, accepted });
           if (!path.includes("/media/") && !path.endsWith("/cover") && !path.endsWith("/preview")) return Response.json(state.remote);
           const item = state.remote.media?.find(item => item.id === decodeURIComponent(path.split("/").at(-1).split("?")[0]));
+          if (state.beforeBytes) await state.beforeBytes();
+          if (state.denyBytes || path.startsWith("/v1/design-products/") && path.includes("/media/") &&
+            (!item || new URL(path, "https://printine.test").searchParams.get("version") !== String(state.remote.revision))) {
+            throw Object.assign(new Error("Published media not found"), { status: 404 });
+          }
           const status = init?.headers?.Range ? state.rangeStatus : 200;
           return new Response(status === 416 ? null : new Uint8Array([1, 2]), { status, headers: { "content-type": state.mime ?? item?.mime ?? "image/webp", ...(init?.headers?.Range ? { "content-range": status === 416 ? "bytes */10" : "bytes 0-1/10", "accept-ranges": "bytes" } : {}) } });
         },
@@ -39,8 +44,147 @@ function fixture(t) {
     mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
     return mod.exports;
   };
-  return { db, state, media: load(resolve("lib/server/product-media.ts")), products: () => load(resolve("lib/server/products.ts")) };
+  return { db, state, media: load(resolve("lib/server/product-media.ts")), products: () => load(resolve("lib/server/products.ts")),
+    storeMedia: () => load(resolve("app/api/store/product-media/[id]/[mediaId]/route.ts")) };
 }
+
+function publishedDesigner(f) {
+  f.db.exec(`INSERT INTO store_products(id,source_kind,customization_mode,source_id,source_version,source_model_id,source_app_id,source_environment,title,slug,status,created_at,updated_at)
+    VALUES('product','design_product','easy_customize','work',2,'model','app','development','Hat','hat','published',1,1)`);
+  f.state.remote = { id: "work", modelId: "model", title: "Hat", revision: 2, mode: "easy_customize", media: [image("view:front", { viewId: "front" })] };
+  return (mediaId = "view:front", request = new Request("https://shop/media")) => f.storeMedia().GET(request, { params: Promise.resolve({ id: "product", mediaId }) });
+}
+
+test("published Designer view bytes need one live bytes request and no product-detail request", async (t) => {
+  const f = fixture(t), get = publishedDesigner(f);
+  const response = await get();
+  assert.equal(response.status, 200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([1, 2]));
+  assert.deepEqual(f.state.requests.map(row => row.path), ["/v1/design-products/work/media/view%3Afront?version=2"]);
+  assert.equal(response.headers.get("content-type"), "image/webp");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("Designer bytes keep live withdrawal, revision and view-ownership authorization on every request", async (t) => {
+  for (const denied of ["withdrawal or App grant", "revision", "foreign view"]) await t.test(denied, async (t) => {
+    const f = fixture(t), get = publishedDesigner(f);
+    assert.equal((await get()).status, 200);
+    if (denied === "withdrawal or App grant") f.state.denyBytes = true;
+    else if (denied === "revision") f.state.remote.revision = 3;
+    else f.state.remote.media = [image("view:another-work")];
+    const response = await get();
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "");
+    assert.deepEqual(f.state.requests.map(row => row.path), Array(2).fill("/v1/design-products/work/media/view%3Afront?version=2"));
+  });
+});
+
+test("Designer local publication, App/environment and hidden preferences reject before requesting bytes", async (t) => {
+  for (const denied of ["draft", "source hidden", "view hidden", "disconnected", "App", "environment"]) await t.test(denied, async (t) => {
+    const f = fixture(t), get = publishedDesigner(f);
+    if (denied === "draft") f.db.exec("UPDATE store_products SET status='draft'");
+    else if (denied === "source hidden") f.db.exec("UPDATE store_products SET source_image_hidden=1");
+    else if (denied === "view hidden") f.db.prepare("INSERT INTO store_product_media_preferences VALUES(?,?)").run("product", JSON.stringify({ order: [], hidden: ["source:view:front"] }));
+    else if (denied === "disconnected") f.state.connection.connected = false;
+    else if (denied === "App") f.state.connection.appId = "another-app";
+    else f.state.connection.environment = "live";
+    assert.equal((await get()).status, 404);
+    assert.deepEqual(f.state.requests, []);
+  });
+});
+
+test("Designer view syntax and requested version cannot override the locally pinned revision", async (t) => {
+  const f = fixture(t), get = publishedDesigner(f);
+  for (const mediaId of ["view:", "view:../private", "view:front?version=3", `view:${"a".repeat(196)}`]) {
+    assert.equal((await get(mediaId)).status, 404);
+  }
+  for (const query of ["version=3", "version=02", "version=", "version=2&version=3", "version=2.0", "version=9007199254740993"]) {
+    assert.equal((await get("view:front", new Request(`https://shop/media?${query}`))).status, 404);
+  }
+  assert.deepEqual(f.state.requests, []);
+  assert.equal((await get("view:front", new Request("https://shop/media?version=2"))).status, 200);
+  assert.equal(f.state.requests[0].path, "/v1/design-products/work/media/view%3Afront?version=2");
+});
+
+test("invalid local Designer revision or source identity cannot construct a bytes URL", async (t) => {
+  for (const sql of ["source_version=0", "source_version=-1", "source_version=2.5", "source_version=1e100", "source_id='../private'", "source_app_id=NULL", "source_environment=NULL"]) await t.test(sql, async (t) => {
+    const f = fixture(t), get = publishedDesigner(f);
+    f.db.exec(`UPDATE store_products SET ${sql}`);
+    assert.equal((await get()).status, 404);
+    assert.deepEqual(f.state.requests, []);
+  });
+});
+
+test("Designer media refuses stale local bindings or visibility changes while upstream bytes are loading", async (t) => {
+  for (const changed of ["deleted", "draft", "source", "revision", "model", "App", "environment", "mode", "hidden", "view hidden", "connection"]) await t.test(changed, async (t) => {
+    const f = fixture(t), get = publishedDesigner(f);
+    f.state.beforeBytes = async () => {
+      if (changed === "deleted") f.db.exec("DELETE FROM store_products");
+      else if (changed === "draft") f.db.exec("UPDATE store_products SET status='draft'");
+      else if (changed === "source") f.db.exec("UPDATE store_products SET source_id='another-work'");
+      else if (changed === "revision") f.db.exec("UPDATE store_products SET source_version=3");
+      else if (changed === "model") f.db.exec("UPDATE store_products SET source_model_id='another-model'");
+      else if (changed === "App") f.db.exec("UPDATE store_products SET source_app_id='another-app'");
+      else if (changed === "environment") f.db.exec("UPDATE store_products SET source_environment='live'");
+      else if (changed === "mode") f.db.exec("UPDATE store_products SET customization_mode='ready_to_buy'");
+      else if (changed === "hidden") f.db.exec("UPDATE store_products SET source_image_hidden=1");
+      else if (changed === "view hidden") f.db.prepare("INSERT INTO store_product_media_preferences VALUES(?,?)").run("product", JSON.stringify({ order: [], hidden: ["source:view:front"] }));
+      else f.state.connection.appId = "another-app";
+    };
+    const response = await get();
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "");
+    assert.equal(f.state.requests.length, 1);
+  });
+});
+
+test("Designer direct media preserves range responses and refuses unsafe MIME or multiple ranges", async (t) => {
+  const f = fixture(t), get = publishedDesigner(f);
+  const request = new Request("https://shop/media", { headers: { Range: "bytes=0-1" } });
+  const response = await get("view:front", request);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("content-range"), "bytes 0-1/10");
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.equal(f.state.requests.at(-1).init.headers.Range, "bytes=0-1");
+  assert.deepEqual(f.state.requests.at(-1).accepted, [416]);
+  f.state.rangeStatus = 416;
+  assert.equal((await get("view:front", request)).headers.get("content-range"), "bytes */10");
+  f.state.mime = "image/png";
+  assert.equal((await get()).status, 502);
+  assert.equal(f.state.requests.length, 3);
+  assert.equal((await get("view:front", new Request("https://shop/media", { headers: { Range: "bytes=0-1,3-4" } }))).status, 416);
+  assert.equal(f.state.requests.length, 3);
+});
+
+test("Designer cover and admin preview keep catalogue resolution and preview visibility semantics", async (t) => {
+  const f = fixture(t), get = publishedDesigner(f);
+  f.state.remote.media = [];
+  assert.equal((await get("cover")).status, 200);
+  assert.deepEqual(f.state.requests.map(row => row.path), ["/v1/design-products/work", "/v1/design-products/work/preview"]);
+  f.state.requests.length = 0;
+  f.state.remote.media = [image("view:front")];
+  f.db.exec("UPDATE store_products SET status='draft',source_image_hidden=1");
+  f.db.prepare("INSERT INTO store_product_media_preferences VALUES(?,?)").run("product", JSON.stringify({ order: [], hidden: ["source:view:front"] }));
+  const preview = await f.media.proxyProductMedia(new Request("https://shop/admin/media"), f.products().getProduct("product"), "view:front", true);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(f.state.requests.map(row => row.path), ["/v1/design-products/work", "/v1/design-products/work/media/view%3Afront?version=2"]);
+});
+
+test("Model view media retains its catalogue availability and gallery-version checks", async (t) => {
+  const f = fixture(t);
+  f.db.exec(`INSERT INTO store_products(id,source_kind,customization_mode,source_id,source_version,source_app_id,source_environment,title,slug,status,created_at,updated_at)
+    VALUES('product','model','full_custom','model',2,'app','development','Hat','hat','published',1,1);
+    INSERT INTO store_product_variants(id,product_id,source_variant_id,title,option_values_json,sku)
+      VALUES('variant','product','remote-variant','One size','{"Size":"One size"}','HAT-ONE')`);
+  const response = await f.storeMedia().GET(new Request("https://shop/media?version=2"), { params: Promise.resolve({ id: "product", mediaId: "view:front" }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(f.state.requests.map(row => row.path), ["/v1/models/model", "/v1/models/model/media/view%3Afront?version=2"]);
+  f.db.exec("UPDATE store_product_variants SET source_variant_id='another-variant'");
+  f.state.requests.length = 0;
+  assert.equal((await f.storeMedia().GET(new Request("https://shop/media?version=2"), { params: Promise.resolve({ id: "product", mediaId: "view:front" }) })).status, 404);
+  assert.deepEqual(f.state.requests.map(row => row.path), ["/v1/models/model"]);
+});
 
 test("source URLs are derived locally; invalid or duplicate media IDs are ignored", () => {
   const rows = sourceMedia({ media: [...source.media, image("cover"), image("../private")] }, "shop/id");

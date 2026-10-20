@@ -6,6 +6,7 @@ import { adminRequest } from "@/lib/admin/auth-client";
 import { readPrintineShipments, readPrintineShippingSummary, type PrintineShipment, type PrintineShippingSummary } from "@/lib/printine-shipments";
 import PrintineOrderChanges from "@/components/admin/PrintineOrderChanges";
 import { readPrintineFunding, printineFundingLabels } from "@/lib/printine-funding";
+import PrintinePaymentDialog from "@/components/admin/PrintinePaymentDialog";
 type Fulfillment = {
     state: string;
     environment: string;
@@ -21,7 +22,7 @@ type Fulfillment = {
         shipping_summary?: PrintineShippingSummary;
     } | null;
 };
-export default function PrintineFulfillment({ orderId, fulfillmentOrderId, externalOrderId, requiredAppId, requiredEnvironment, connectedAppId, connectedEnvironment, items }: {
+export default function PrintineFulfillment({ orderId, fulfillmentOrderId, externalOrderId, requiredAppId, requiredEnvironment, connectedAppId, connectedEnvironment, items, canPay = false }: {
     orderId: string;
     fulfillmentOrderId: string;
     externalOrderId: string | null;
@@ -30,9 +31,11 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
     connectedAppId: string | null;
     connectedEnvironment: string | null;
     items: { title: string; quantity: number; index: number }[];
+    canPay?: boolean;
 }) {
     const connectionMatches = Boolean(requiredAppId && connectedAppId === requiredAppId && connectedEnvironment === requiredEnvironment);
     const [data, setData] = useState<Fulfillment | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+    const [paymentOpen, setPaymentOpen] = useState(false);
     const load = useCallback(async () => { try {
         const response = await adminRequest<{
             fulfillment: Fulfillment | null;
@@ -58,7 +61,8 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
     } }
     const shipments = readPrintineShipments(data?.receipt), summary = readPrintineShippingSummary(data?.receipt);
     const funding = readPrintineFunding(data?.receipt);
-    const progressLabel = data?.status === "exception" ? "Needs attention" : summary?.status === "partially_shipped" ? "Partially shipped" : summary?.status === "partially_delivered" ? "Partially delivered" : data?.status || data?.state;
+    const manualWaiting = funding?.mode === "manual" && !["captured", "voided"].includes(funding.status);
+    const progressLabel = data?.status === "exception" ? "Needs attention" : summary?.status === "partially_shipped" ? "Partially shipped" : summary?.status === "partially_delivered" ? "Partially delivered" : data?.status === "created" && manualWaiting ? "Awaiting Printine payment" : data?.status || data?.state;
     const statusLabel = progressLabel ? ({ production: "In production", fulfillment: "Preparing shipment" }[progressLabel] || progressLabel.replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase())) : "Not submitted";
     const statusTone = ["exception", "failed"].includes(data?.status || data?.state || "") ? "attention" : ["shipped", "delivered"].includes(progressLabel || "") ? "success" : progressLabel === "cancelled" || !data ? "neutral" : "progress";
     return <section className="box fulfillment-assignment printine-fulfillment" aria-label="Printine fulfillment">
@@ -71,7 +75,7 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
       </div>
 
       <div className="printine-fulfillment__sandbox"><FlaskConical size={14} aria-hidden="true" /><span>Sandbox · simulated funds only, no real payment or DSFulfill execution</span></div>
-      {funding ? <div className="fulfillment-assignment__notice" role="status"><strong>{printineFundingLabels[funding.status]}{funding.review_required ? " · Finance review required" : ""}</strong>{["awaiting_quote", "awaiting_funds"].includes(funding.status) ? <p>Order accepted; production is blocked until a quote is approved and account funds are reserved. Do not submit a duplicate order.</p> : null}{funding.required_minor != null ? <p>Approved Sandbox fulfillment quote: {funding.currency} {(funding.required_minor / 100).toFixed(2)}</p> : null}</div> : null}
+      {funding ? <div className="fulfillment-assignment__notice" role="status"><strong>{printineFundingLabels[funding.status]}{funding.review_required ? " · Finance review required" : ""}</strong>{manualWaiting ? <p>Review the current fulfillment quote, then confirm payment from your Printine Sandbox test balance to start production.</p> : ["awaiting_quote", "awaiting_funds", "reserved"].includes(funding.status) ? <p>This order uses the automatic funding workflow. Its existing funding must be reconciled with Printine; another manual payment is unavailable.</p> : null}{funding.required_minor != null ? <p>Sandbox fulfillment quote: {funding.currency} {(funding.required_minor / 100).toFixed(2)}</p> : null}</div> : null}
       <div className="fulfillment-assignment__items">{items.map((item, index) => <div key={index}><span>{item.title}</span><b>× {item.quantity}</b></div>)}</div>
 
       {data ? <>
@@ -92,16 +96,18 @@ export default function PrintineFulfillment({ orderId, fulfillmentOrderId, exter
             {data.sourceAssetsArchived ? "Artworks archived" : "Artwork archive pending"}
           </span><span className="printine-fulfillment__details-label">Details<ChevronDown size={14} aria-hidden="true" /></span></summary>
           <dl><div><dt>Printine order ID</dt><dd>{data.printineOrderId ? <code>{data.printineOrderId}</code> : "Not accepted by Printine yet."}</dd></div><div><dt>Version</dt><dd>{data.version}</dd></div></dl>
-          <p>{data.sourceAssetsArchived ? "Original artworks archived with Printine." : "Sync fulfillment to send the frozen original artwork files."}</p>
+          <p>{data.sourceAssetsArchived ? "Original artworks archived with Printine." : "Sync fulfillment to check Printine artwork archive status."}</p>
         </details>
         {data.error && connectionMatches ? <p className="printine-fulfillment__error" role="alert">{data.error}</p> : null}
       </> : <p className="printine-fulfillment__empty">This POD fulfillment order has not been submitted to Printine.</p>}
 
       {!connectionMatches && <div className="fulfillment-assignment__notice" role="status"><strong>This order belongs to a different Printine App.</strong><p>Order App: {requiredAppId || "Unknown"} ({requiredEnvironment || "unknown"}). Connected App: {connectedAppId || "None"} ({connectedEnvironment || "unknown"}). The saved design and request cannot be reassigned. Reconnect the order’s original App on the configured Gateway to retry it.</p><Link className="btn" href="/admin/settings">View Printine connection</Link></div>}
       {connectionMatches ? <div className="printine-fulfillment__actions">
+        {canPay && data?.printineOrderId && manualWaiting ? <button className="btn primary" disabled={busy} onClick={() => setPaymentOpen(true)}>Review Printine payment</button> : null}
         {!data?.printineOrderId ? <button className="btn primary" disabled={busy} onClick={() => void action("submit")}>{busy ? "Submitting…" : data ? "Retry Printine request" : "Request Sandbox fulfillment"}</button> : <><span>Update status, artworks and prices</span><button className="btn" disabled={busy} onClick={() => void action("sync")}><RefreshCw size={14} aria-hidden="true" />{busy ? "Syncing…" : "Sync fulfillment"}</button></>}
       </div> : null}
       {data?.printineOrderId && connectionMatches ? <PrintineOrderChanges orderId={orderId} groupId={fulfillmentOrderId} remoteVersion={data.version} titles={Object.fromEntries(items.map(item => [String(item.index), item.title]))} /> : null}
       {error ? <p className="printine-fulfillment__error" role="alert">{error}</p> : null}
+      {paymentOpen && canPay ? <PrintinePaymentDialog orderIds={[orderId]} fulfillmentOrderId={fulfillmentOrderId} onClose={() => setPaymentOpen(false)} onPaid={() => void load()} /> : null}
     </section>;
 }

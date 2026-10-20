@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { resolve, dirname } from "node:path";
 import * as React from "react";
+import { renderToReadableStream } from "react-dom/server";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
@@ -154,6 +155,7 @@ test("a late bootstrap result cannot replace the subsequently selected SKU", asy
 });
 
 function pageFixture() {
+  const EasyState = ({ children }) => React.createElement(React.Fragment, null, children);
   const item = { id: "product", slug: "hat", status: "published", sourceKind: "design_product", customizationMode: "easy_customize",
     sourceId: "work", sourceVersion: 3, sourceModelId: "model", sourceAppId: "app", sourceEnvironment: "development",
     title: "Hat", description: "", imageIds: [], imageUrls: [], categoryIds: [], collectionIds: [], tags: [], options: [],
@@ -186,15 +188,44 @@ function pageFixture() {
     [resolve("lib/easy-product-details"), { hasPackageMeasurements: () => false, productDetailPresentation: () => ({ sizeRows: [], attributes: [], specifications: [], modelVariants: state.modelVariants, modelPackageRows: [], frozenModel: { id: "model", version: 7 } }) }],
     ...["StoreProductGallery", "EasyCustomProductGallery", "ManualProductPurchase", "PrintineCustomizationPicker", "EasyCustomProductOptions"].map(name => [resolve(`components/${name}`), { [name]: empty }]),
     [resolve("components/FullCustomProductState"), { FullCustomProductGallery: empty, FullCustomProductState: empty }],
-    [resolve("components/EasyCustomProductState"), { EasyCustomProductState: "easy-state" }],
+    [resolve("components/EasyCustomProductState"), { EasyCustomProductState: EasyState }],
+    [resolve("components/EasyRendererPreparation"), { EasyRendererPreparation: "code-warmup" }],
+    [resolve("components/ProductGridLoading"), { ProductDetailLoading: "detail-skeleton" }],
   ]);
   const page = loader(mocks)(resolve("app/(store)/products/printine/[id]/page.tsx")).default;
-  const find = node => {
-    if (node?.type === "easy-state") return node.props;
-    for (const child of React.Children.toArray(node?.props?.children)) { const match = find(child); if (match) return match; }
+  const shell = (id = "hat", query = {}) => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) });
+  const find = async node => {
+    node = await node;
+    if (node?.type === EasyState) return node.props;
+    for (const child of [node?.props?.children].flat(Infinity)) { const match = child && await find(child); if (match) return match; }
   };
-  return { state, render: async (id = "hat", query = {}) => find(await page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) })) };
+  return { state, shell, render: async (id = "hat", query = {}) => find(await shell(id, query)) };
 }
+
+test("the code-only warmup and detail skeleton stream before metadata without exposing product content", async () => {
+  const f = pageFixture(), gate = deferred(); f.state.available = () => gate.promise;
+  const tree = await f.shell();
+  const [warmup, detail] = tree.props.children;
+  assert.equal(warmup.type, "code-warmup"); assert.deepEqual(warmup.props, {});
+  assert.equal(detail.type, React.Suspense); assert.equal(detail.props.fallback.type, "detail-skeleton");
+  assert.ok(detail.props.children instanceof Promise, "content stays pending behind the live metadata gate");
+  gate.resolve(f.state.item); await detail.props.children;
+  const preview = await f.shell("hat", { preview: "1" }); assert.notEqual(preview.type, React.Fragment);
+});
+
+test("production React HTML streaming accepts pending detail children and sends preparation before the detail gate", async () => {
+  const f = pageFixture(), gate = deferred(); f.state.available = () => gate.promise;
+  const tree = React.createElement("html", null, React.createElement("head"), React.createElement("body", null, await f.shell()));
+  const stream = await renderToReadableStream(tree, { bootstrapScripts: ["/framework.js"] });
+  const reader = stream.getReader(), decoder = new TextDecoder();
+  const first = decoder.decode((await reader.read()).value);
+  assert.ok(first.includes("<code-warmup")); assert.ok(first.includes("<detail-skeleton"));
+  assert.ok(!first.includes("<h1"), "unverified product details cannot enter the initial chunk");
+  gate.resolve(f.state.item);
+  let remainder = "";
+  for (;;) { const { value, done } = await reader.read(); if (done) break; remainder += decoder.decode(value); }
+  assert.match(remainder, /<h1[^>]*>Hat<\/h1>/);
+});
 
 test("server context starts before live publication finishes and is passed without another read", async () => {
   const f = pageFixture(), availability = deferred(), context = deferred();

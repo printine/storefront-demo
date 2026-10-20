@@ -72,7 +72,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", refreshVisible);
       window.removeEventListener(ORDER_COUNTS_UPDATED, refreshVisible);
     };
-  }, [pathname, ready]);
+  }, [ready]);
 
   const crumb = useMemo(() => {
     const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));

@@ -1,4 +1,5 @@
 import { databaseTransaction } from "./database-transaction";
+import { archiveCheckoutDesign, releaseCheckoutDesigns, type CheckoutDesignReference } from "./checkout-design-assets";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { getDb } from "./db";
 import { connectionStatus, printineRequest, verifySavedConnection, PrintineApiError, protectCredential, revealCredential } from "./printine";
@@ -15,6 +16,7 @@ type Row = Record<string, unknown>;
 type RequestRow = {
     id: string;
     order_id: string;
+    external_order_id: string | null;
     app_id: string;
     environment: string;
     idempotency_key: string;
@@ -31,6 +33,7 @@ type RequestRow = {
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const now = () => Math.floor(Date.now() / 1000);
 async function uploadOrderArtworks(row: RequestRow, remote: Row) {
+    if (row.artwork_archived_at) return;
     const items = Array.isArray(remote.items) ? remote.items as Row[] : [];
     for (const item of items) {
         const index = Number(item.external_item_id);
@@ -117,7 +120,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         const item = metadata[index] as {
             title: string; quantity: number;
             designSnapshot?: { appId: string; environment: string; modelId: string; modelVersion: number;
-                sourceVariantId: string; sku: string; revision: number };
+                sourceVariantId: string; sku: string; revision: number; designPending?: boolean; designAsset?: { asset_id: string; design_sha256: string; artwork_archive_required: true } };
         };
         if (!item || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity)
             throw new PrintineApiError("The fulfillment quantity exceeds its purchased line.", 422);
@@ -131,8 +134,11 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         if (!Number.isSafeInteger(design.modelVersion) || design.modelVersion < 1 ||
             !Number.isSafeInteger(design.revision) || design.revision < 1)
             throw new PrintineApiError("This customized design snapshot is not ready for Printine. Reopen the product and save it again.", 422);
-        const document = frozenOrderDesignInfo(orderId, index);
-        designDigests.set(String(index), document.designSha256);
+        const asset = design.designAsset;
+        if (asset && (!/^fda_[a-f0-9-]{36}$/.test(asset.asset_id) || !/^[a-f0-9]{64}$/.test(asset.design_sha256) || asset.artwork_archive_required !== true))
+            throw new PrintineApiError("The Printine design archive reference is invalid.", 422);
+        const document = asset || design.designPending ? null : frozenOrderDesignInfo(orderId, index);
+        if (document) designDigests.set(String(index), document.designSha256);
         const preview = db.prepare("SELECT mime_type,bytes FROM demo_order_item_previews WHERE order_id=? AND item_index=?").get(orderId, index) as {
             mime_type: string;
             bytes: Uint8Array;
@@ -142,12 +148,12 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         if (preview.bytes.byteLength > 550000 || !["image/png", "image/jpeg", "image/webp"].includes(preview.mime_type))
             throw new PrintineApiError("This customized preview exceeds Printine's Sandbox image limit. Save a smaller preview before checkout.", 422);
         return { external_item_id: String(index), model_id: design.modelId, model_version: design.modelVersion, variant_id: design.sourceVariantId, sku: design.sku, title: item.title, quantity, design_revision: design.revision,
-            ...(document.inlineDesign ? { design_snapshot: document.inlineDesign } : { _design_snapshot_pending: { design_sha256: document.designSha256 } }),
+            ...(asset ? { design_snapshot_reference: asset } : design.designPending ? { _checkout_design_pending: { item_index: index } } : document!.inlineDesign ? { design_snapshot: document!.inlineDesign } : { _design_snapshot_pending: { design_sha256: document!.designSha256 } }),
             preview: { mime_type: preview.mime_type, base64: Buffer.from(preview.bytes).toString("base64") } };
     });
     if (!items.length)
         throw new PrintineApiError("This order has no Printine POD lines. Manual products stay in the shop.", 422);
-    const result = { external_order_id: fulfillmentOrder.external_order_id, recipient: { name: address.firstName + " " + address.lastName, country_code: country, address1: address.address1, address2: address.address2 || "", city: address.city, province: address.state || "", postal_code: address.postal || "", phone: address.phone || "", email: row.email }, items };
+    const result = { funding_mode: "manual", external_order_id: fulfillmentOrder.external_order_id, recipient: { name: address.firstName + " " + address.lastName, country_code: country, address1: address.address1, address2: address.address2 || "", city: address.city, province: address.state || "", postal_code: address.postal || "", phone: address.phone || "", email: row.email }, items };
     if (JSON.stringify(result).length > 3000000) {
         for (const item of items) if (item.design_snapshot) {
             delete item.design_snapshot;
@@ -156,6 +162,21 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
     }
     if (JSON.stringify(result).length > 3000000) throw new PrintineApiError("The order previews exceed Printine's Sandbox request limit.", 422);
     return result;
+}
+function saveArchivedDesignReference(orderId: string, index: number, reference: CheckoutDesignReference) {
+    const db = getDb();
+    databaseTransaction(db, () => {
+        const items = frozenOrderItemsMetadata(orderId);
+        const snapshot = items[index]?.designSnapshot as Row | undefined;
+        if (!snapshot?.designPending) return;
+        const { designPending, ...identity } = snapshot;
+        void designPending;
+        items[index] = { ...items[index], designSnapshot: { ...identity, designAsset: reference } };
+        // New orders contain metadata only; this never opens a historical design document.
+        const encoded = JSON.stringify(items);
+        db.prepare("UPDATE demo_order_items_metadata SET metadata_json=? WHERE order_id=?").run(encoded, orderId);
+        db.prepare("UPDATE demo_orders SET items_json=? WHERE id=?").run(encoded, orderId);
+    });
 }
 export function stageFulfillment(orderId: string, fulfillmentOrderId: string) {
     const db = getDb();
@@ -169,8 +190,9 @@ export function stageFulfillment(orderId: string, fulfillmentOrderId: string) {
         const payload = JSON.stringify(payloadForOrder(orderId, fulfillmentOrderId, appId, environment));
         if (payload.length > 3000000)
             throw new PrintineApiError("This customized order exceeds Printine's Sandbox request limit.", 422);
-        db.prepare("INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
-            .run(randomUUID(), orderId, fulfillmentOrderId, externalId, appId, environment, "fulfill_" + randomUUID(), payload, now(), now());
+        const archived = (JSON.parse(payload).items as Row[]).every(item => (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true);
+        db.prepare("INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,artwork_archived_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+            .run(randomUUID(), orderId, fulfillmentOrderId, externalId, appId, environment, "fulfill_" + randomUUID(), payload, archived ? now() : null, now(), now());
         row = db.prepare("SELECT * FROM printine_order_requests WHERE fulfillment_order_id=?").get(fulfillmentOrderId) as RequestRow;
     }
     return row;
@@ -193,6 +215,20 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
         if (!connection.scopes?.includes("orders:write"))
             throw new PrintineApiError("The connected Printine App needs orders:write permission to submit this fulfillment order.", 403);
         const staged = JSON.parse(row.payload_json) as Row;
+        for (const item of staged.items as Row[]) if (item._checkout_design_pending) {
+            const index = Number((item._checkout_design_pending as Row).item_index);
+            if (!Number.isSafeInteger(index) || index < 0 || String(index) !== item.external_item_id) throw new PrintineApiError("The frozen checkout line identity is invalid.", 409);
+            const reference = await archiveCheckoutDesign(orderId, index);
+            item.design_snapshot_reference = reference;
+            delete item._checkout_design_pending;
+            saveArchivedDesignReference(orderId, index, reference);
+            row.payload_json = JSON.stringify(staged);
+            db.prepare("UPDATE printine_order_requests SET payload_json=?,updated_at=? WHERE id=? AND printine_order_id IS NULL").run(row.payload_json, now(), row.id);
+        }
+        if ((staged.items as Row[]).every(item => (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true)) {
+            row.artwork_archived_at ??= now();
+            db.prepare("UPDATE printine_order_requests SET artwork_archived_at=COALESCE(artwork_archived_at,?),updated_at=? WHERE id=?").run(row.artwork_archived_at, now(), row.id);
+        }
         if ((staged.items as Row[]).some(item => item._design_snapshot_pending)) {
             const prepared = await prepareDesignDocuments(staged,
                 item => frozenOrderDesignDocument(row!.order_id, Number(item.external_item_id), row!.app_id, row!.environment),
@@ -208,6 +244,7 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
             data: Row;
         };
         saveReceipt(row, data);
+        if (row.artwork_archived_at) releaseCheckoutDesigns(orderId, group.id);
         await uploadOrderArtworks(row, data);
         await syncOrderItemPrices(row.order_id, data);
         return fulfillmentReceipt(orderId, group.id);
@@ -217,15 +254,22 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
         throw cause;
     }
 }
-function saveReceipt(row: RequestRow, data: Row) {
-    if (typeof data.id !== "string" || data.app_id !== row.app_id || data.environment !== row.environment || data.external_order_id !== (JSON.parse(row.payload_json) as Row).external_order_id || !Number.isSafeInteger(data.order_version) || Number(data.order_version) < 1)
+function saveReceipt(row: Pick<RequestRow, "id" | "app_id" | "environment" | "external_order_id"> & { payload_json?: string }, data: Row) {
+    const externalId = row.external_order_id ?? (row.payload_json ? (JSON.parse(row.payload_json) as Row).external_order_id : null);
+    if (typeof data.id !== "string" || data.app_id !== row.app_id || data.environment !== row.environment || !externalId || data.external_order_id !== externalId || !Number.isSafeInteger(data.order_version) || Number(data.order_version) < 1)
         throw new PrintineApiError("Printine returned an invalid order receipt.", 502);
     const db = getDb();
     db.prepare("UPDATE printine_order_requests SET state='accepted',printine_order_id=?,remote_status=?,remote_version=?,receipt_json=?,last_error=NULL,updated_at=? WHERE id=? AND remote_version<=?").run(data.id, String(data.status), Number(data.order_version), JSON.stringify(data), now(), row.id, Number(data.order_version));
     applyPendingEvents(row.id);
 }
+/** Payment reconciliation reads only identity fields, never the frozen order design. */
+export function reconcileFulfillmentPayment(orderId: string, fulfillmentOrderId: string, data: Row) {
+    const row = getDb().prepare("SELECT id,app_id,environment,external_order_id FROM printine_order_requests WHERE order_id=? AND fulfillment_order_id=?").get(orderId, fulfillmentOrderId) as Pick<RequestRow, "id" | "app_id" | "environment" | "external_order_id"> | undefined;
+    if (!row) throw new PrintineApiError("Printine fulfillment order not found.", 404);
+    saveReceipt(row, data);
+}
 async function changeOrder(orderId: string, fulfillmentOrderId: string) {
-    const row = getDb().prepare("SELECT * FROM printine_order_requests WHERE order_id=? AND fulfillment_order_id=?").get(orderId, fulfillmentOrderId) as RequestRow | undefined;
+    const row = getDb().prepare("SELECT id,order_id,external_order_id,app_id,environment,state,printine_order_id,remote_status,remote_version,receipt_json,last_error,updated_at,artwork_archived_at FROM printine_order_requests WHERE order_id=? AND fulfillment_order_id=?").get(orderId, fulfillmentOrderId) as RequestRow | undefined;
     if (!row?.printine_order_id) throw new PrintineApiError("Submit this fulfillment order first.", 409);
     const connection = await verifySavedConnection();
     if (connection.appId !== row.app_id || connection.environment !== row.environment || connection.environment !== "development") throw new PrintineApiError("Reconnect the Sandbox App that owns this order.", 403);
@@ -285,8 +329,8 @@ export async function requestOrderChange(orderId: string, fulfillmentOrderId: st
     }
 }
 export async function syncFulfillment(orderId: string, fulfillmentOrderId?: string) {
-    const row = fulfillmentOrderId ? getDb().prepare("SELECT * FROM printine_order_requests WHERE order_id=? AND fulfillment_order_id=?").get(orderId, fulfillmentOrderId) as RequestRow | undefined :
-        getDb().prepare("SELECT * FROM printine_order_requests WHERE order_id=? ORDER BY created_at DESC LIMIT 1").get(orderId) as RequestRow | undefined;
+    const row = fulfillmentOrderId ? getDb().prepare("SELECT id,order_id,external_order_id,app_id,environment,state,printine_order_id,remote_status,remote_version,receipt_json,last_error,updated_at,artwork_archived_at FROM printine_order_requests WHERE order_id=? AND fulfillment_order_id=?").get(orderId, fulfillmentOrderId) as RequestRow | undefined :
+        getDb().prepare("SELECT id,order_id,external_order_id,app_id,environment,state,printine_order_id,remote_status,remote_version,receipt_json,last_error,updated_at,artwork_archived_at FROM printine_order_requests WHERE order_id=? ORDER BY created_at DESC LIMIT 1").get(orderId) as RequestRow | undefined;
     if (!row?.printine_order_id)
         throw new PrintineApiError("Submit this order to Printine first.", 409);
     const connection = await verifySavedConnection();
@@ -296,9 +340,10 @@ export async function syncFulfillment(orderId: string, fulfillmentOrderId?: stri
         data: Row;
     };
     saveReceipt(row, data);
+    if (row.artwork_archived_at && fulfillmentOrderId) releaseCheckoutDesigns(orderId, fulfillmentOrderId);
     try {
-        if (connection.scopes?.includes("orders:write")) { await uploadOrderArtworks(row, data); await syncOrderItemPrices(row.order_id, data); }
-        else if (!row.artwork_archived_at) throw new PrintineApiError("Status synced, but orders:write is required to archive the original artworks.", 403);
+        if (connection.scopes?.includes("orders:write")) await syncOrderItemPrices(row.order_id, data);
+        if (!row.artwork_archived_at) throw new PrintineApiError("Status synced. Complete this historical order’s source archive through Printine; Orders cannot retrieve design files.", 409);
     }
     catch (cause) {
         getDb().prepare("UPDATE printine_order_requests SET last_error=?,updated_at=? WHERE id=?").run(cause instanceof Error ? cause.message : "Artwork archival failed.", now(), row.id);

@@ -122,10 +122,10 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
         setFailed(previous => { const next = { ...previous }; delete next[key]; return next; });
       }
     }}>Retry</button></div> : null}
-    {state?.context ? <div className="full-custom-page__render-capture" aria-hidden="true">
+    {state?.loading || state?.context ? <div className="full-custom-page__render-capture" aria-hidden="true">
       <Renderer ref={rendererCallback} render={renderView ?? TEXT_PREPARATION_VIEW} designData={render ? data : EMPTY_DATA} scale={scale}
         renderer="pixel-map" enabled={Boolean(job)}
-        preloadDesignData={state.designData} onAssetReady={assetReady}
+        preloadDesignData={state.context ? state.designData : EMPTY_DATA} onAssetReady={assetReady}
         onRendered={({ blob, renderId }) => {
           const current = captureKey.current;
           if (!current || current !== key || renderId !== job?.id || !variantId || revision === undefined || !view) return;

@@ -1,15 +1,28 @@
 # Sandbox Printine fulfillment
 
+The current checkout and manual-payment contract is in
+[Local checkout, background fulfillment and Printine payments](order-checkout-and-payments.md).
+The dated milestones below retain historical compatibility and verification notes.
+
 ## Confirmed order design transfer
 
 Editable drafts remain owned and stored by the shop. Only an accepted checkout's
 frozen design is transferred to Printine; this does not synchronize all drafts.
-Initial fulfillment staging and order display read bounded metadata, without
-assembling every line's vector object graph. Transfer selects one frozen design
-at a time. Each verified asset reference is saved before preparing the next line, so
-retries reuse completed uploads and the existing order idempotency key. Original
-artwork files are also loaded and uploaded individually. This transfer does not
-request a Render job or generate factory print files.
+Checkout performs local SQLite checks only, then saves order metadata, previews,
+private temporary frozen documents/originals, outbound metadata and durable jobs
+in one transaction. It calls no Printine context, resource, key-info or archive API.
+Initial staging and order display read bounded metadata without assembling every
+line's vector object graph.
+
+The background worker selects one frozen design at a time, resolves Easy approved
+images against the saved work/revision, archives its document, manifest and
+originals, then submits a compact reference in a `funding_mode: "manual"` order.
+Each completed reference is saved before preparing another line; retries preserve
+successful uploads and the order idempotency key. Any failure retains private
+inputs and the saved shop order for retry. Verified Printine acceptance plus
+completed archival permits cleanup of these temporary private copies. Order reads
+expose metadata, preview and status only, with no complete design or original-file
+download. This transfer does not request a Render job or generate factory files.
 
 `node scripts/smoke-order-documents.workerd.mjs` exercises the real SQLite Durable
 Object adapter and actual initial fulfillment staging with two synthetic 23.5 MB
@@ -21,10 +34,10 @@ release verifies archive ownership, compressed file length and wire digest durin
 order ingress, without decompressing and parsing the complete design again.
 Upload and later source reads retain full document verification.
 
-Historical orders missing a frozen artwork manifest still use the existing full
-document recovery path and require their original files. Current checkout freezes
-the manifest in advance. Metadata reads are memory bounded but still scan the
-stored order; a separate stored metadata projection is not part of this release.
+Historical orders missing a frozen artwork manifest retain their existing private
+recovery path and require their original files. New checkout freezes private
+inputs locally and builds the final manifest in the background. A small item
+metadata/reference projection keeps full documents out of normal Orders reads.
 
 ## Large design document handoff — 2026-10-10
 
@@ -32,7 +45,7 @@ Large frozen designs use `PUT /v1/orders/design-assets/{canonical_sha256}` throu
 
 ## Sandbox funding gate — 2026-10-06
 
-New Printine orders are accepted even with no account balance, but wait for an explicitly approved fulfillment quote and sufficient available funds. Merchant order details show Awaiting fulfillment quote / Awaiting account funds / Funds reserved / Simulation settled independently of shipping status; do not create a duplicate shop order when funds are missing. The account view separates total, reserved and available amounts; absent available data is unknown, not the total or zero. Subscribe explicitly to `order.funding.updated`, or use Sync fulfillment to reconcile. Existing subscriptions are not modified and signed events remain App/environment scoped and version ordered.
+New Storefront submissions use manual funding: Printine acceptance and an approved quote do not reserve or capture funds. Unfulfilled and order detail show Awaiting Printine payment when payable. An owner/admin reviews the quote and explicitly confirms one payment or a batch; successful confirmation debits the Sandbox test balance. Checkout, alarms, sync and webhooks cannot pay. Existing automatic-funding orders keep their previous reservation/capture behavior and are not changed to manual. Do not create a duplicate shop order when funds are missing. The account view separates total, reserved and available amounts; absent available data is unknown, not the total or zero. Subscribe explicitly to `order.funding.updated`, or use Sync fulfillment to reconcile. Existing subscriptions are not modified and signed events remain App/environment scoped and version ordered.
 
 Simulation quote/refund controls belong to Fulfillment staff, not Storefront or public Gateway writes. Approved cancellation/address changes can release reservations before production, or require financial review after capture; cancellation is not an automatic refund. Buyer order hydration does not expose account balances or funding amounts. Old Printine receipts remain legacy and are never backcharged. No Storefront database migration, actual buyer payment, account recharge provider, Live charge or DSFulfill call is introduced. See [Fulfillment funding runbook](../../printine-fulfillment-center/docs/SANDBOX_FUNDING.md).
 
@@ -54,7 +67,7 @@ Implemented locally on 2026-10-04, not deployed. An owner/admin can read the con
 
 After staff create an account and the App owner manually binds fbind_ in Developer Center, connect the App's development key in Storefront Settings. API base and credential encryption settings reuse the existing connection. Financial queries are owner/admin-only. Order operations require an authenticated active store admin and same-origin JSON mutations.
 
-Sandbox checkout now stages a Printine request in the same SQLite transaction as the shop order and frozen design previews, then automatically submits it after the shop order commits. Full Custom and Easy Customize POD lines with matching App/environment, an explicitly validated remote variant mapping and a saved preview are sent; manual lines and their fulfillment history stay local. Checkout rejects POD snapshots that cannot meet the current Sandbox request limits (10 POD lines, 550000 bytes per preview, 512000 characters per inline design snapshot, 3000000 characters per order request; larger designs use the private 32 MiB design-document asset contract with an 8 MiB gzip upload). The stored payload and stable idempotency key are reused on every retry. A network or remote rejection does not turn a saved shop order into a checkout failure: Admin → Orders → detail shows the submission error and offers Retry Printine request. Printine acceptance, production status and checkout success remain separate concepts.
+Sandbox checkout stages local outbound metadata and a durable job in the same SQLite transaction as the shop order, preview and private temporary frozen design/original copies. Full Custom and Easy Customize POD lines require matching local App/environment, a saved real Model variant mapping and preview; manual lines stay local. Checkout makes no Printine requests. Background preparation archives the private 32 MiB design document (up to 8 MiB compressed), manifest and originals, then submits a compact reference. The existing 10-POD-line, 550000-byte-per-preview and 3000000-character request limits remain; inline design support is retained for historical payloads. Stable keys and saved references are reused on retry. A network or remote rejection leaves the local order saved, with its private inputs retained and an actionable admin error. Printine acceptance, explicit Sandbox payment, production status and checkout success remain separate states.
 
 The App ID and environment are frozen with the order. Replacing the connected App key does not transfer old designs or requests to the new App. The order page shows both App identities and suppresses retry when they differ. Reconnect the original App on the configured Gateway to retry its frozen request, or make a new test order from products imported under the current local App. Replacing the connected App deliberately unpublishes the previously imported products; they must be reviewed before publication under a restored connection.
 
@@ -76,7 +89,7 @@ No online payment, automatic recharge/debit, live orders, trusted production-fil
 
 Full Custom saves now pin printable area IDs, names and millimetre dimensions with the design. Checkout copies every image used in each face (including nested groups and backgrounds) from the design owner's private image library into immutable order snapshots, alongside the preview. Source bytes are not resized or recompressed; SHA-256 links repeated originals to each face. Guest image-library expiry and later design edits no longer remove a new order's source files. Limits are 10 MiB per original, 30 originals / faces and 20 MB of originals per item.
 
-After Printine accepts the child fulfillment order, the server registers its frozen face/original manifest and uploads the original bytes through Gateway using the connected App's orders:write scope. The manifest is bound to the frozen design digest; retries reuse the same child order, item IDs and hashes. If artwork upload fails, the Printine order remains accepted and the admin sees the error and archive-pending state; do not create a replacement order or change its idempotency key.
+For new orders, background preparation registers the frozen design/face/original archive through Gateway using the original App's orders:write scope before child-order submission. The manifest is bound to the final canonical design digest and the order request uses its completed private asset reference. Failed archival leaves the local order and private inputs available for retry. Existing accepted orders retain their prior post-acceptance archive/recovery path; retry uses the same child order, item IDs and hashes, without creating a replacement order or key.
 
 Admin → Orders → Printine fulfillment → **Sync fulfillment** also retries archival. Historical orders recover only from their frozen order design and the original draft owner, not the current draft. Recovery requires those original files still to exist; missing owners/files give an explicit error. Older designs without pinned physical dimensions keep them unknown rather than fetching a potentially changed model. No automatic historical-data rewrite or upstream submit is performed by a migration.
 
@@ -109,10 +122,10 @@ Restart Storefront for schema initialization; do not reseed, resend old orders, 
 
 ### Checkout latency and durable dispatch
 
-Schema version 41 adds `checkout_fulfillment_jobs`. Checkout freezes the local order, previews, artwork bytes and outbound request together, then returns 201 before awaiting Printine acceptance, artifact uploads or commercial-snapshot synchronization. These continue through Next `after` and a persisted Durable Object alarm. Only new confirmed checkouts enqueue jobs; existing historical orders are not automatically resubmitted. An order can be saved while Printine confirmation is pending, which the confirmation page indicates.
+Schema version 41 introduced `checkout_fulfillment_jobs`; the current private-attachment implementation is described in the checkout guide. Checkout freezes the local order, previews, original owners/bytes, private design documents and outbound metadata/job together, then returns 201 using local SQLite only. Approved resource resolution, Printine authorization, artifact uploads, order acceptance and commercial-snapshot synchronization continue through Next `after` and a persisted Durable Object alarm. Only new confirmed checkouts enqueue jobs; historical orders are not automatically resubmitted. The confirmation page indicates pending Printine confirmation. Failed preparation retains its private inputs; only verified acceptance and required archival permits their cleanup.
 
 All checkout dispatchers share a maximum of two active fulfillment jobs per storefront. Each job has an atomic claim and a 120-second lease. Interrupted jobs recover after lease expiry using the same frozen payload and idempotency key. Temporary failures retry up to eight attempts with backoff capped at five minutes. Client errors other than 429 pause for merchant attention; Admin retains its existing explicit retry. A validated replay can resume its own pending/failed job. The internal alarm route cannot be authorized with an HTTP header. Daily storage GC remains daily even when job alarms run more often.
 
-`POST /api/store/orders` exposes `Server-Timing` for design preparation, local save and total response work. Logs contain phase durations only. Approved Easy image reads overlap with a concurrency cap of three and deduplicate within one checkout. They still validate current approved context and archive exact working-image bytes locally before returning; those upstream reads remain part of initial checkout latency.
+`POST /api/store/orders` exposes `Server-Timing` for local design preparation, local save and total response work. Logs contain phase durations only. Approved Easy image reads run in the background with a concurrency cap of three and deduplicate within a design. Their fixed work/revision URLs remain subject to Printine authorization and withdrawal checks. Background failure never converts a committed local order into a failed checkout response.
 
-Adding an Easy item validates the design on snapshot save. It may reuse the template just validated for the editor for up to two minutes, scoped to database, exact connected credential, Gateway, App/environment, product, work revision and Model, with an 8 MiB memory budget. Public context reads and checkout always fetch fresh upstream context. Cached data is copied before validation, and local publication/SKU/connection checks still run on every save. Preview upload checks ownership, current local publication, App/environment, work revision and SKU provenance without reloading the entire remote template. Unchanged previews reuse decoded gallery pixels when possible and otherwise fall back to fetching the approved preview. Checkout always revalidates upstream authorization and frozen Model data. Original artwork is never resized by the display-preview optimization.
+Adding an Easy item validates the design on snapshot save. It may reuse the editor's recently validated template for up to two minutes, scoped to database, exact connected credential, Gateway, App/environment, product, work revision and Model, with an 8 MiB memory budget. Public context reads fetch fresh upstream context. Cached data is copied before validation, and local publication/SKU/connection checks still run on every save. The saved canonical digest covers actual physical print areas and the approved image allowlist. Preview upload checks owner, local publication, App/environment, work revision and SKU provenance without reloading the template. Unchanged previews reuse decoded gallery pixels when possible. Checkout validates the frozen snapshot locally; only background work resolves fixed-revision approved resources, with a fixed-revision context read for old snapshots missing an allowlist. Original artwork is never resized by the display-preview optimization.

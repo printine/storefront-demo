@@ -39,6 +39,14 @@ export async function runCheckoutFulfillmentJobs(orderId?: string) {
         AND (SELECT COUNT(*) FROM checkout_fulfillment_jobs WHERE state='running' AND lease_until>?)<2`)
       .run(now + LEASE_MS, token, now, job.request_id, now, now, now);
     if (!claim.changes) continue;
+    // A large archive can span many bounded upstream requests. Keep this claim
+    // alive while the worker is healthy; interruption still recovers by lease.
+    const heartbeat = setInterval(() => {
+      try {
+        db.prepare("UPDATE checkout_fulfillment_jobs SET lease_until=?,updated_at=? WHERE request_id=? AND state='running' AND lease_token=?")
+          .run(Date.now() + LEASE_MS, Date.now(), job.request_id, token);
+      } catch { /* An interrupted database will recover through its persisted lease. */ }
+    }, LEASE_MS / 4);
     try {
       await submitFulfillment(job.order_id, job.fulfillment_order_id);
       db.prepare(`UPDATE checkout_fulfillment_jobs SET state='done',lease_until=NULL,lease_token=NULL,updated_at=?
@@ -50,6 +58,8 @@ export async function runCheckoutFulfillmentJobs(orderId?: string) {
       db.prepare(`UPDATE checkout_fulfillment_jobs SET state=?,next_attempt_at=?,lease_until=NULL,lease_token=NULL,updated_at=?
         WHERE request_id=? AND lease_token=?`).run(retry ? "pending" : "failed", Date.now() + delay, Date.now(), job.request_id, token);
       // submitFulfillment already persists its error and original payload/key for the admin retry action.
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 }

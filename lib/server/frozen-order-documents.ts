@@ -26,8 +26,8 @@ function orderBytes(db: StreamingDatabase, orderId: string): Iterable<Uint8Array
   })();
 }
 
-function* selectedOrderChunks(orderId: string, path: string, omit?: string | RegExp): Generator<Uint8Array> {
-  const iterator = orderBytes(getDb(), orderId)[Symbol.iterator]();
+function* selectedOrderChunks(orderId: string, path: string, omit?: string | RegExp, db: DatabaseSync = getDb()): Generator<Uint8Array> {
+  const iterator = orderBytes(db, orderId)[Symbol.iterator]();
   // jsonParser is the documented synchronous tokenizer; 3.7.0 omits its named
   // export from the declaration file. Feed decoded UTF-8 directly into it.
   type TextTokenizer = (input: string | typeof none) => ReturnType<TokenSource>;
@@ -101,37 +101,82 @@ function bounded(stream: ReadableStream<Uint8Array>, maximum: number, count?: (s
 /** Select only line metadata; other lines and their vector geometry are never assembled. */
 export function frozenOrderItemMetadataSync(orderId: string, index: number): Row {
   if (!Number.isSafeInteger(index) || index < 0) throw new PrintineApiError("Invalid order item.", 422);
-  const decoder = new TextDecoder("utf-8", { fatal: true }); let text = "", bytes = 0;
-  for (const chunk of selectedOrderChunks(orderId, String(index), "designSnapshot.designReference")) {
-    bytes += chunk.byteLength;
-    if (bytes > 65536) throw new PrintineApiError("The frozen order item metadata is too large.", 422);
-    text += decoder.decode(chunk, { stream: true });
-  }
-  text += decoder.decode();
-  if (!bytes) throw new PrintineApiError("The frozen order item is missing.", 422);
-  const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new PrintineApiError("Invalid frozen order item.", 422);
-  return value as Row;
+  const item = frozenOrderItemsMetadata(orderId)[index];
+  if (!item) throw new PrintineApiError("The frozen order item is missing.", 422);
+  if (Buffer.byteLength(JSON.stringify(item)) > 65536) throw new PrintineApiError("The frozen order item metadata is too large.", 422);
+  return item;
 }
 
 export async function frozenOrderItemMetadata(orderId: string, index: number): Promise<Row> {
   return frozenOrderItemMetadataSync(orderId, index);
 }
 
-/** One bounded scan for order views and price sync; no private geometry is assembled. */
-export function frozenOrderItemsMetadata(orderId: string): Row[] {
-  const decoder = new TextDecoder("utf-8", { fatal: true }); let text = "", bytes = 0;
-  for (const chunk of selectedOrderChunks(orderId, "", /^\d+\.designSnapshot\.designReference$/)) {
-    bytes += chunk.byteLength;
-    if (bytes > 1024 * 1024) throw new PrintineApiError("The frozen order metadata is too large.", 422);
-    text += decoder.decode(chunk, { stream: true });
-  }
-  text += decoder.decode();
-  if (!bytes) throw new PrintineApiError("The frozen order document is missing.", 422);
+const MAX_ORDER_METADATA_BYTES = 1024 * 1024;
+
+function parseOrderMetadata(text: string): Row[] {
+  if (Buffer.byteLength(text) > MAX_ORDER_METADATA_BYTES) throw new PrintineApiError("The frozen order metadata is too large.", 422);
   const value: unknown = JSON.parse(text);
   if (!Array.isArray(value) || value.some(item => !item || typeof item !== "object" || Array.isArray(item)))
     throw new PrintineApiError("Invalid frozen order items.", 422);
   return value as Row[];
+}
+
+/** Save alongside the order, before its private design leaves checkout memory. */
+export function saveFrozenOrderItemsMetadata(db: DatabaseSync, orderId: string, items: readonly object[]): Row[] {
+  const metadata = items.map(item => {
+    const row = item as Row, snapshot = row.designSnapshot;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return row;
+    const { designReference, ...identity } = snapshot as Row;
+    void designReference;
+    return { ...row, designSnapshot: identity };
+  });
+  const text = JSON.stringify(metadata);
+  parseOrderMetadata(text);
+  // Frozen order lines never change. Keep the first projection on retries.
+  db.prepare("INSERT OR IGNORE INTO demo_order_items_metadata(order_id,metadata_json) VALUES(?,?)").run(orderId, text);
+  return metadata;
+}
+
+function legacyOrderMetadata(orderId: string, db: DatabaseSync): Row[] {
+  const decoder = new TextDecoder("utf-8", { fatal: true }); let text = "", bytes = 0;
+  for (const chunk of selectedOrderChunks(orderId, "", /^\d+\.designSnapshot\.designReference$/, db)) {
+    bytes += chunk.byteLength;
+    if (bytes > MAX_ORDER_METADATA_BYTES) throw new PrintineApiError("The frozen order metadata is too large.", 422);
+    text += decoder.decode(chunk, { stream: true });
+  }
+  text += decoder.decode();
+  if (!bytes) throw new PrintineApiError("The frozen order document is missing.", 422);
+  return saveFrozenOrderItemsMetadata(db, orderId, parseOrderMetadata(text));
+}
+
+/** Historical orders are streamed once; later reads only open the small projection. */
+export function frozenOrderItemsMetadata(orderId: string, db: DatabaseSync = getDb()): Row[] {
+  const row = db.prepare("SELECT metadata_json FROM demo_order_items_metadata WHERE order_id=?").get(orderId) as { metadata_json: string } | undefined;
+  return row ? parseOrderMetadata(row.metadata_json) : legacyOrderMetadata(orderId, db);
+}
+
+/** Display and payment paths must never recover metadata by opening design documents. */
+export function orderItemsMetadata(orderId: string, db: DatabaseSync = getDb()): Row[] {
+  const row = db.prepare("SELECT metadata_json FROM demo_order_items_metadata WHERE order_id=?").get(orderId) as { metadata_json: string } | undefined;
+  if (!row) throw new PrintineApiError("Order metadata is unavailable. Complete the order metadata migration before browsing this order.", 409);
+  return parseOrderMetadata(row.metadata_json);
+}
+
+/** Called only by the database upgrade, outside order browsing and payment handlers. */
+export function backfillOrderItemsMetadata(db: DatabaseSync): void {
+  const missing = db.prepare("SELECT o.id FROM demo_orders o LEFT JOIN demo_order_items_metadata m ON m.order_id=o.id WHERE m.order_id IS NULL").all() as { id: string }[];
+  for (const row of missing) legacyOrderMetadata(row.id, db);
+}
+
+export function frozenOrderMetadataForOrders(orderIds: string[], db: DatabaseSync = getDb()): Map<string, Row[]> {
+  const metadata = new Map<string, Row[]>();
+  for (let offset = 0; offset < orderIds.length; offset += 80) {
+    const ids = orderIds.slice(offset, offset + 80), placeholders = ids.map(() => "?").join(",");
+    const rows = db.prepare(`SELECT order_id,metadata_json FROM demo_order_items_metadata WHERE order_id IN (${placeholders})`).all(...ids) as { order_id: string; metadata_json: string }[];
+    for (const row of rows) metadata.set(row.order_id, parseOrderMetadata(row.metadata_json));
+    for (const id of ids) if (!metadata.has(id)) throw new PrintineApiError("Order metadata is unavailable. Complete the order metadata migration before browsing orders.", 409);
+  }
+  return metadata;
 }
 
 /** Synchronous checkout staging retains only a bounded legacy inline design. */

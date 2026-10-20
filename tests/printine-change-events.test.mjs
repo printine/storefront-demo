@@ -18,6 +18,7 @@ function fixture(t) {
     VALUES('fo_fixture','ord_fixture','printine','printine','app_fixture','development','ORDER-FIXTURE-P1',1)`);
   db.exec(`INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,state,printine_order_id,remote_version,created_at,updated_at)
     VALUES('req_fixture','ord_fixture','fo_fixture','ORDER-FIXTURE-P1','app_fixture','development','remote-key','{"external_order_id":"ORDER-FIXTURE-P1"}','accepted','po_fixture',1,1,1)`);
+  db.exec("INSERT INTO demo_order_items_metadata(order_id,metadata_json) SELECT id,items_json FROM demo_orders");
   const state = { posts: [], changes: [], recipient: { ...recipient }, version: 1, postResult: null, error: null };
   const receipt = () => ({ id: "po_fixture", app_id: "app_fixture", environment: "development", external_order_id: "ORDER-FIXTURE-P1", order_version: state.version, status: "created", items: [{ id: "item_fixture", external_item_id: "0" }] });
   class PrintineApiError extends Error { constructor(message, status) { super(message); this.status = status; } }

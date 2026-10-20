@@ -20,6 +20,9 @@ function fixture(t) {
   ] }, empty: { objects: [] } };
   const context = { workId: "work", revision: 4, modelId: "model", modelVersion: 2, store: { productId: "product", variantId: "variant" },
     model: { variants: [] }, modelVariantId: null,
+    printAreas: [{ id: "front", name: "Front", widthMm: 200, heightMm: 100 }],
+    assets: [{ id: "fixed", url: design.front.objects[0].src, role: "artwork", mime: "image/png" },
+      { id: "photo", url: design.front.objects[2].src, role: "image", mime: "image/png" }],
     designReference: { design_data: design, background_customized: { enable: true, palette: true } },
     previewViews: [{ viewId: "studio", renderId: 1 }], basePlate: { areas: [{ name: "front", width: 500, height: 500 }], renders: [] } };
   const product = { id: "product", sourceAppId: "app", sourceEnvironment: "development", sourceId: "work", sourceVersion: 4, sourceModelId: "model", variants: [{id: "variant", status: "active", priceCents: 2600}] };
@@ -65,6 +68,7 @@ test("snapshot keeps edited design immutable and deduplicates retries", async t 
   const saved = JSON.parse(db.prepare("SELECT design_reference_json FROM easy_customization_snapshots WHERE id=?").get(one.id).design_reference_json);
   assert.equal(saved.design_data.front.objects[1].text,"Name");
   assert.deepEqual(saved.design_data.empty.objects,[]);
+  assert.equal(saved.print_areas[0].widthMm,200); assert.deepEqual(saved._easy_assets.map(asset => asset.id),["fixed","photo"]);
 });
 
 test("private preview requires current provenance, correct MIME and owner; upload is immutable", async t => {

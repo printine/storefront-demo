@@ -119,3 +119,13 @@ test("concurrent checkouts share a maximum of two active fulfillment jobs",async
   assert.equal(f.db.prepare("SELECT state FROM checkout_fulfillment_jobs WHERE request_id='request3'").get().state,"pending");
   release();await Promise.all([one,two]);await f.jobs.runCheckoutFulfillmentJobs();assert.equal(f.state.calls.length,3);
 });
+
+test('a healthy long archive renews its lease while interrupted workers remain recoverable',async t=>{
+  t.mock.timers.enable({apis:['setInterval','Date'],now:1_000_000});
+  const f=fixture(t);f.jobs.enqueueCheckoutFulfillment('request');
+  let release;f.state.gate=new Promise(resolve=>{release=resolve;});
+  const running=f.jobs.runCheckoutFulfillmentJobs('order'),first=f.row().lease_until;
+  t.mock.timers.tick(30_000);assert.equal(f.row().lease_until,first+30_000);
+  assert.equal(f.row().state,'running');release();await running;assert.equal(f.row().state,'done');
+  t.mock.timers.tick(120_000);assert.equal(f.row().lease_until,null);
+});

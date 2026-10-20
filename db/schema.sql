@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS customization_drafts (
   environment TEXT NOT NULL,
   placement_ids_json TEXT NOT NULL,
   design_reference_json TEXT NOT NULL DEFAULT '{}',
+  order_artwork_manifest_json TEXT,
   revision INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -358,6 +359,13 @@ CREATE TABLE IF NOT EXISTS demo_orders (
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
 
+-- A bounded projection of immutable line metadata. Private vector documents
+-- remain in demo_orders.items_json and are only opened for fulfillment.
+CREATE TABLE IF NOT EXISTS demo_order_items_metadata (
+  order_id TEXT PRIMARY KEY REFERENCES demo_orders(id) ON DELETE CASCADE,
+  metadata_json TEXT NOT NULL
+);
+
 -- A checkout remains one commercial order. Each fulfillment order owns an
 -- immutable allocation of purchased item indices and quantities.
 CREATE TABLE IF NOT EXISTS demo_fulfillment_orders (
@@ -569,6 +577,33 @@ CREATE TABLE IF NOT EXISTS printine_order_requests (
 CREATE TABLE IF NOT EXISTS printine_webhook_settings (
  id INTEGER PRIMARY KEY CHECK(id=1), app_id TEXT NOT NULL, environment TEXT NOT NULL,
  secret_encrypted TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+
+-- Immutable merchant-reviewed payment requests; retries reuse the original upstream key.
+CREATE TABLE IF NOT EXISTS printine_payment_intents (
+ id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES printine_order_requests(id),
+ quote_id TEXT NOT NULL, quote_version INTEGER NOT NULL, order_version INTEGER NOT NULL,
+ currency TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+ request_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, quote_json TEXT NOT NULL DEFAULT '{}',
+ actor_id TEXT NOT NULL, actor_name TEXT NOT NULL,
+ state TEXT NOT NULL DEFAULT 'prepared' CHECK(state IN ('prepared','pending','succeeded','failed','unknown')),
+ response_json TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(request_id,quote_id,quote_version,order_version)
+);
+
+-- Private checkout outbox attachments; never returned by Orders APIs.
+-- Remove only after Printine acknowledges the same frozen archive and order.
+CREATE TABLE IF NOT EXISTS demo_order_item_designs (
+ order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE, item_index INTEGER NOT NULL CHECK(item_index>=0),
+ identity_json TEXT NOT NULL, design_reference_json TEXT NOT NULL,
+ prepared_reference_json TEXT, manifest_json TEXT, archive_reference_json TEXT,
+ created_at INTEGER NOT NULL, PRIMARY KEY(order_id,item_index)
+);
+CREATE TABLE IF NOT EXISTS demo_order_item_checkout_images (
+ order_id TEXT NOT NULL REFERENCES demo_orders(id) ON DELETE CASCADE, item_index INTEGER NOT NULL CHECK(item_index>=0),
+ source_id TEXT NOT NULL, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL,
+ file_name TEXT NOT NULL, mime_type TEXT NOT NULL, bytes BLOB NOT NULL,
+ PRIMARY KEY(order_id,item_index,source_id)
 );
 
 -- New confirmed checkouts only; stable Printine request keys remain the authoritative idempotency keys.
