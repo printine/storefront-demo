@@ -198,8 +198,8 @@ SDK `0.1.14` is implemented in `printine/printine-designer`, `feat/render`, comm
 `1c7817b73ad403fb766659ded20f545af3b5f5c4`. Its local npm tarball passed the
 storefront typecheck and production Next build. It removes empty design masks
 from pixel-map preparation/composition and adds a lightweight
-`@printine/designer/semi-renderer` entry with lazy legacy Pixi loading.
+`@printine/pod-editor/semi-renderer` entry with lazy legacy Pixi loading.
 The npm maintainer published the package. The storefront pins the official
 registry version `0.1.14` and loads both dynamic components through
-`@printine/designer/semi-renderer`. Keep that lightweight entry when upgrading;
+`@printine/pod-editor/semi-renderer`. Keep that lightweight entry when upgrading;
 the root SDK entry also exposes the complete editor and its optional 3D stack.

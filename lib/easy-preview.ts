@@ -1,4 +1,4 @@
-import type { BasePlate } from "@printine/designer";
+import type { BasePlate } from "@printine/pod-editor";
 import type { EasyCustomizationValue } from "./easy-customization";
 
 type Row = Record<string, unknown>;
@@ -68,9 +68,11 @@ export function easyDesignFields(context: EasyPreviewContext, data = context.des
     }
     const current = easyObjects(data[placementId]?.objects).find(item => item.id === object.id) ?? object;
     const area = context.basePlate.areas.find(item => item.name === placementId);
-    fields.push({ id: object.id, type, label: String(config.name || object.name || object.text || "Custom element"),
+    fields.push({
+      id: object.id, type, label: String(config.name || object.name || object.text || "Custom element"),
       placementId, areaName: area?.display_name || placementId, object: current, config,
-      originalText: typeof object.text === "string" ? object.text : undefined });
+      originalText: typeof object.text === "string" ? object.text : undefined
+    });
   }
   return fields;
 }
@@ -95,8 +97,10 @@ export function easyFieldGroups(fields: EasyDesignField[]) {
 }
 export function easyBackgroundSettings(value: unknown) {
   const config = record(value) ? value : {};
-  return { enabled: config.enable === true, custom: config.palette === true,
-    colors: Array.isArray(config.colors) ? config.colors.filter((color): color is string => typeof color === "string") : [] };
+  return {
+    enabled: config.enable === true, custom: config.palette === true,
+    colors: Array.isArray(config.colors) ? config.colors.filter((color): color is string => typeof color === "string") : []
+  };
 }
 export function easyPickerColor(value: unknown): string {
   if (typeof value !== "string") return "#000000";
@@ -112,8 +116,10 @@ export function easyFontChoices(field: EasyDesignField): { label: string; patch:
   if (field.config.enableOptionalFont !== true || !Array.isArray(field.config.optionalFontList)) return [];
   return field.config.optionalFontList.filter(record).flatMap(font => {
     if (typeof font.family !== "string" || !Array.isArray(font.files)) return [];
-    return font.files.filter(record).map(file => ({ label: `${font.family} ${file.weight ?? ""} ${file.style ?? ""}`.trim(),
-      patch: { fontFamily: font.family, fontWeight: file.weight, fontStyle: file.style, fontPath: file.url || "" } }));
+    return font.files.filter(record).map(file => ({
+      label: `${font.family} ${file.weight ?? ""} ${file.style ?? ""}`.trim(),
+      patch: { fontFamily: font.family, fontWeight: file.weight, fontStyle: file.style, fontPath: file.url || "" }
+    }));
   });
 }
 export function easyFieldTargets(data: EasyDesignData, field: EasyDesignField) {
@@ -157,7 +163,7 @@ export function easyInitialValues(fields: EasyDesignField[]) {
 export function patchEasyObject(data: EasyDesignData, field: EasyDesignField, changes: Row): EasyDesignData {
   const patch = (nodes: unknown[], placementId: string): unknown[] => nodes.map(node => !record(node) ? node :
     placementId === field.placementId && node.id === field.id || field.config.syncKey && record(node.customConfig) && node.customConfig.syncKey === field.config.syncKey
-    ? { ...node, ...changes } : Array.isArray(node.objects) ? { ...node, objects: patch(node.objects, placementId) } : node);
+      ? { ...node, ...changes } : Array.isArray(node.objects) ? { ...node, objects: patch(node.objects, placementId) } : node);
   if (!data[field.placementId]) throw new Error("The design element is unavailable.");
   return Object.fromEntries(Object.entries(data).map(([placementId, state]) => {
     const rest = { ...state }; delete rest.object;
@@ -195,8 +201,10 @@ export function easyImagePatch(object: Row, value: EasyCustomizationValue, width
   const boxHeight = Number(object.height) * Math.abs(Number(object.scaleY ?? 1));
   if (![width, height, boxWidth, boxHeight].every(n => Number.isFinite(n) && n > 0)) throw new Error("The image dimensions are invalid.");
   const scale = Math.max(boxWidth / width, boxHeight / height);
-  return { src: value.imageUrl, originSrc: value.imageUrl, fullSizeSrc: value.imageUrl,
+  return {
+    src: value.imageUrl, originSrc: value.imageUrl, fullSizeSrc: value.imageUrl,
     width: boxWidth / scale, height: boxHeight / scale,
     scaleX: scale * Math.sign(Number(object.scaleX ?? 1)), scaleY: scale * Math.sign(Number(object.scaleY ?? 1)),
-    cropX: (width - boxWidth / scale) / 2, cropY: (height - boxHeight / scale) / 2 };
+    cropX: (width - boxWidth / scale) / 2, cropY: (height - boxHeight / scale) / 2
+  };
 }

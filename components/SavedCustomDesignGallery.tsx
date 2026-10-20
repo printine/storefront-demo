@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import type { BasePlate } from "@printine/designer";
+import type { BasePlate } from "@printine/pod-editor";
 import type { CustomizationPreviewView } from "@/lib/customization-gallery";
 import { semiRendererView } from "@/lib/semi-renderer-view";
 import { StoreProductGallery } from "./StoreProductGallery";
 
-const PrintineSemiRenderer = dynamic(() => import("@printine/designer").then((module) => module.PrintineSemiRenderer), { ssr: false });
+const PrintineSemiRenderer = dynamic(() => import("@printine/pod-editor").then((module) => module.PrintineSemiRenderer), { ssr: false });
 const EMPTY_VIEWS: CustomizationPreviewView[] = [];
 
 export type SavedPreview = {
@@ -177,8 +177,10 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
       if (!active.current) return;
       uploadRetry.current.delete(viewId);
       setUnsavedViews(current => current.filter(id => id !== viewId));
-      setSaved(current => current ? { ...current, previewUrl: data.primaryPreviewUrl || current.previewUrl,
-        views: current.views?.map(view => view.viewId === viewId ? { ...view, previewUrl: data.previewUrl! } : view) } : current);
+      setSaved(current => current ? {
+        ...current, previewUrl: data.primaryPreviewUrl || current.previewUrl,
+        views: current.views?.map(view => view.viewId === viewId ? { ...view, previewUrl: data.previewUrl! } : view)
+      } : current);
     } catch (cause) {
       if (active.current) {
         uploadRetry.current.set(viewId, blob);
@@ -219,13 +221,13 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
 
   const statusText = pending ? "Loading another view…"
     : savingViews.length ? "Saving preview…"
-    : unsavedViews.length ? `${completed.length} views ready · ${unsavedViews.length} not saved`
-    : `${completed.length || (saved?.previewUrl ? 1 : 0)} design views ready`;
+      : unsavedViews.length ? `${completed.length} views ready · ${unsavedViews.length} not saved`
+        : `${completed.length || (saved?.previewUrl ? 1 : 0)} design views ready`;
 
   return <div>
     {previewImages.length ? <StoreProductGallery images={previewImages} altTexts={previewNames} title={`${title} · your design`} />
       : loading || saved || error ? <div className="printine-store-detail__image" role={error || unavailableMessage ? "alert" : "status"} aria-live="polite">{error || unavailableMessage || "Preparing your design previews…"}</div>
-      : <StoreProductGallery images={images} altTexts={altTexts} media={media} title={title} />}
+        : <StoreProductGallery images={images} altTexts={altTexts} media={media} title={title} />}
     {saved && views.length > 1 ? <div className="saved-design-gallery-status">
       <span role="status" aria-live="polite">{statusText}</span>
       {nextView && saved.needsRender && !error ? <button type="button" disabled={Boolean(pending)} onClick={loadNextView}>Load another view</button> : null}

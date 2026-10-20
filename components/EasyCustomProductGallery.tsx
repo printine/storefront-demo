@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import type { BasePlate, PrintineSemiRendererHandle } from "@printine/designer";
+import type { BasePlate, PrintineSemiRendererHandle } from "@printine/pod-editor";
 import type { ProductMediaItem } from "@/lib/product-media";
 import { printableEasyData, type EasyDesignData } from "@/lib/easy-preview";
 import { semiRendererView } from "@/lib/semi-renderer-view";
@@ -11,8 +11,8 @@ import { useEasyCustomProduct } from "./EasyCustomProductState";
 import { StoreProductGallery } from "./StoreProductGallery";
 import { EasyPreviewLoading } from "./EasyPreviewLoading";
 
-const Renderer = dynamic(() => import("@printine/designer/semi-renderer").then(module => module.PrintineSemiRenderer), { ssr: false });
-const InteractEditor = dynamic(() => import("@printine/designer/semi-renderer").then(module => module.PrintineSemiInteractEditor), { ssr: false });
+const Renderer = dynamic(() => import("@printine/pod-editor/semi-renderer").then(module => module.PrintineSemiRenderer), { ssr: false });
+const InteractEditor = dynamic(() => import("@printine/pod-editor/semi-renderer").then(module => module.PrintineSemiInteractEditor), { ssr: false });
 // Preloading and text fitting use this inert view; composition stays explicitly disabled.
 const TEXT_PREPARATION_VIEW: BasePlate["renders"][number] = { id: -1, image: "", render_areas: [] };
 const EMPTY_DATA = {};

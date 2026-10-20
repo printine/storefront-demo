@@ -1,4 +1,4 @@
-import type { DesignerLibraryAdapters } from "@printine/designer";
+import type { DesignerLibraryAdapters } from "@printine/pod-editor";
 
 type Catalog<T> = { success: true; data: T[]; pagination?: { page: number; limit?: number; total: number; total_pages: number } };
 type Image = { id: string; name?: string; asset_url: string; thumbnail_url?: string | null };
@@ -22,28 +22,36 @@ export function editorLibraryAdapters(onFailure: (message: string) => void): Des
   }
   const image = (row: Image) => ({ id: row.id, name: row.name || "", url: row.asset_url, ...(row.thumbnail_url ? { thumbnailUrl: row.thumbnail_url } : {}) });
   return {
-    colors: { list: async () => {
-      const colors = (await catalog<string>("/api/v1/editor/colors")).data;
-      if (colors.some(color => typeof color !== "string" || !/^#[0-9A-F]{6}$/.test(color))) {
-        const message = "The store returned an invalid color palette."; onFailure(message); throw new Error(message);
+    colors: {
+      list: async () => {
+        const colors = (await catalog<string>("/api/v1/editor/colors")).data;
+        if (colors.some(color => typeof color !== "string" || !/^#[0-9A-F]{6}$/.test(color))) {
+          const message = "The store returned an invalid color palette."; onFailure(message); throw new Error(message);
+        }
+        return colors;
       }
-      return colors;
-    } },
-    fonts: { list: async () => (await catalog<Font>("/api/v1/editor/fonts")).data.map(font => {
-      const files = font.variants.map(file => {
-        const style = file.style === "italic" ? "italic" as const : "normal" as const;
-        const variant = `${file.weight}${style === "italic" ? "italic" : ""}`;
-        return { weight: file.weight, style, variant, label: variant, url: file.url };
-      });
-      return { family: font.name, category: "", variants: [...new Set(files.map(file => file.variant))], files };
-    }) },
-    shapes: { list: async ({ page, pageSize }) => {
-      const data = await catalog<Image>(`/api/v1/editor/shapes?page=${page}&limit=${pageSize}`);
-      if (!data.pagination) { const message = "The shape catalog is missing its pagination."; onFailure(message); throw new Error(message); }
-      return { items: data.data.map(image), page: data.pagination.page, pageSize: data.pagination.limit ?? pageSize, total: data.pagination.total };
-    } },
-    clipart: { listCategories: async () => (await catalog<Category>("/api/v1/editor/clipart-categories")).data.map(category => ({
-      id: category.id, name: category.name, cliparts: category.cliparts.map(image),
-    })) },
+    },
+    fonts: {
+      list: async () => (await catalog<Font>("/api/v1/editor/fonts")).data.map(font => {
+        const files = font.variants.map(file => {
+          const style = file.style === "italic" ? "italic" as const : "normal" as const;
+          const variant = `${file.weight}${style === "italic" ? "italic" : ""}`;
+          return { weight: file.weight, style, variant, label: variant, url: file.url };
+        });
+        return { family: font.name, category: "", variants: [...new Set(files.map(file => file.variant))], files };
+      })
+    },
+    shapes: {
+      list: async ({ page, pageSize }) => {
+        const data = await catalog<Image>(`/api/v1/editor/shapes?page=${page}&limit=${pageSize}`);
+        if (!data.pagination) { const message = "The shape catalog is missing its pagination."; onFailure(message); throw new Error(message); }
+        return { items: data.data.map(image), page: data.pagination.page, pageSize: data.pagination.limit ?? pageSize, total: data.pagination.total };
+      }
+    },
+    clipart: {
+      listCategories: async () => (await catalog<Category>("/api/v1/editor/clipart-categories")).data.map(category => ({
+        id: category.id, name: category.name, cliparts: category.cliparts.map(image),
+      }))
+    },
   };
 }

@@ -40,7 +40,7 @@ TTC 的元数据可能仍为 format=ttf；URL 必须保留 `.ttc`，响应为 `f
 
 ## 原生 SDK 接入
 
-实际安装版本已固定为 npm 正式包 `@printine/designer 0.1.13`。`FullCustomDesigner` 使用它正式的 `adapters.library.fonts.list`、`shapes.list`、`clipart.listCategories`，由 `lib/editor-assets-client.ts` 直接调用上述三个标准目录，随后转换为 SDK 视图模型。后端响应格式没有改为 SDK 的 items/pageSize。字体错误会先交给宿主 alert 再抛出，避免 SDK 内部 catch 把权限故障表现为空目录。
+实际安装版本已固定为 npm 正式包 `@printine/pod-editor 0.1.13`。`FullCustomDesigner` 使用它正式的 `adapters.library.fonts.list`、`shapes.list`、`clipart.listCategories`，由 `lib/editor-assets-client.ts` 直接调用上述三个标准目录，随后转换为 SDK 视图模型。后端响应格式没有改为 SDK 的 items/pageSize。字体错误会先交给宿主 alert 再抛出，避免 SDK 内部 catch 把权限故障表现为空目录。
 
 `assetBaseUrl` 设置为当前店铺 origin，阻止默认访问旧 Asset Center。现有顾客私有图片 adapters、Model 和 Easy Customize 固定 revision 代理继续使用各自的访问规则，不混入公共库。
 
@@ -75,4 +75,4 @@ node scripts/preview-editor-assets.mjs
 
 ## 依赖基线说明
 
-`package.json` 固定 `@printine/designer` 为 `0.1.13`，`pnpm-lock.yaml` 从旧 sibling link 更新为正式注册表包，并记录完整性摘要。已在隔离目录用 `pnpm install --frozen-lockfile` 全新安装和 `pnpm build:cloudflare` 构建，不依赖普通目录已有 node_modules 或临时 npm pack 包。既有独立脏文件 `package-lock.json` 未纳入本次依赖更新；本次可复现构建使用 pnpm 锁文件。
+`package.json` 固定 `@printine/pod-editor` 为 `0.1.13`，`pnpm-lock.yaml` 从旧 sibling link 更新为正式注册表包，并记录完整性摘要。已在隔离目录用 `pnpm install --frozen-lockfile` 全新安装和 `pnpm build:cloudflare` 构建，不依赖普通目录已有 node_modules 或临时 npm pack 包。既有独立脏文件 `package-lock.json` 未纳入本次依赖更新；本次可复现构建使用 pnpm 锁文件。

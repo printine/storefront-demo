@@ -1,5 +1,5 @@
-import type { BasePlate } from "@printine/designer";
-import { BLEND_MODES_MAP } from "@printine/designer/engine/constants";
+import type { BasePlate } from "@printine/pod-editor";
+import { BLEND_MODES_MAP } from "@printine/pod-editor/engine/constants";
 
 type RenderView = BasePlate["renders"][number];
 const normalizedViews = new WeakMap<RenderView, RenderView>();
@@ -18,8 +18,12 @@ export function semiRendererView(view: RenderView): RenderView {
       const transform = area.texture_transform;
       const mode = transform?.blendMode;
       if (typeof mode !== "string" || !Object.prototype.hasOwnProperty.call(BLEND_MODES_MAP, mode)) return area;
-      return { ...area, texture_transform: { ...transform,
-        blendMode: BLEND_MODES_MAP[mode as keyof typeof BLEND_MODES_MAP] } };
+      return {
+        ...area, texture_transform: {
+          ...transform,
+          blendMode: BLEND_MODES_MAP[mode as keyof typeof BLEND_MODES_MAP]
+        }
+      };
     }),
   };
   normalizedViews.set(view, normalized);

@@ -32,7 +32,7 @@
 
 宿主 `editorLibraryAdapters` 提供 `colors.list: () => Promise<string[]>`，调用上述接口，错误同时交给宿主提示并拒绝 Promise。契约对应 SDK 维护者修复源码提交 `cc7d30d5f7e8ef0334bb010a788f0944b0773477`，不修改 SDK 安装文件。
 
-商城依赖已固定为 npm 正式包 `@printine/designer 0.1.13`，pnpm 锁文件记录真实注册表版本和完整性摘要，移除了旧本地链接。宿主使用 SDK 自带的 `DesignerLibraryAdapters` 类型，无补丁、类型扩展或临时包路径。
+商城依赖已固定为 npm 正式包 `@printine/pod-editor 0.1.13`，pnpm 锁文件记录真实注册表版本和完整性摘要，移除了旧本地链接。宿主使用 SDK 自带的 `DesignerLibraryAdapters` 类型，无补丁、类型扩展或临时包路径。
 
 已使用正式发布的 `0.1.13` 在隔离环境复验：后台保存三色后，实际 SDK Background → Swatches 按相同顺序显示三个颜色，选择预设色能更新当前颜色和画布。初始化不再调用旧 `/api/v1/settings/editor`。
 
@@ -46,7 +46,7 @@
 node --test tests/editor-colors.test.mjs tests/editor-assets-client.test.mjs
 node scripts/preview-editor-colors.mjs
 # 使用已安装的正式 SDK，额外验证 /sdk。
-EDITOR_QA_SDK_ROOT=node_modules/@printine/designer node scripts/preview-editor-colors.mjs
+EDITOR_QA_SDK_ROOT=node_modules/@printine/pod-editor node scripts/preview-editor-colors.mjs
 ```
 
 预览脚本复用实际组件和 API，使用内存 SQLite 与合成 owner 会话，只监听 loopback。色板链路验证真实颜色回调，其他公共素材目录在该专用色板 fixture 中为空；素材链路有独立的验收脚本。

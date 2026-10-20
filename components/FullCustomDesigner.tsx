@@ -4,15 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/designer";
+import type { BasePlate, DesignerAdapters, DesignerProductInfo, DesignerSaveInput } from "@printine/pod-editor";
 import { editorLibraryAdapters } from "@/lib/editor-assets-client";
 import { addToCart } from "@/lib/store";
 import { designRequestBody } from "@/lib/design-payload";
 import { semiRendererView } from "@/lib/semi-renderer-view";
-import "@printine/designer/styles.css";
+import "@printine/pod-editor/styles.css";
 
-const PrintineDesigner = dynamic(() => import("@printine/designer").then((module) => module.PrintineDesigner), { ssr: false });
-const PrintineSemiRenderer = dynamic(() => import("@printine/designer").then((module) => module.PrintineSemiRenderer), { ssr: false });
+const PrintineDesigner = dynamic(() => import("@printine/pod-editor").then((module) => module.PrintineDesigner), { ssr: false });
+const PrintineSemiRenderer = dynamic(() => import("@printine/pod-editor").then((module) => module.PrintineSemiRenderer), { ssr: false });
 
 type Draft = { id: string; revision: number; designReference: Record<string, unknown> };
 type ImageResponse = { id: string; url: string };
@@ -125,8 +125,10 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
     setMessage("");
     setSaveStage("Preparing your design…");
     try {
-      const payload = await designRequestBody({ baseRevision: draft.revision, variantId, designData: input.design_data,
-        backgroundCustomized: input.background_customized, isPartiallyCustomized: input.is_partially_customized });
+      const payload = await designRequestBody({
+        baseRevision: draft.revision, variantId, designData: input.design_data,
+        backgroundCustomized: input.background_customized, isPartiallyCustomized: input.is_partially_customized
+      });
       // The official SDK composes the current cover from its completed preview
       // layers. Persist it directly instead of rebuilding every SVG path.
       const previewPromise = (async (): Promise<{ body: Blob; headers: Record<string, string> }> => {
@@ -140,8 +142,12 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
         method: "PUT", credentials: "same-origin",
         headers: { ...payload.headers, "x-printine-request": "1" }, body: payload.body,
       }).then(responseData<Pick<Draft, "id" | "revision">>).then(result => {
-        setDraft({ ...draft, ...result, designReference: { ...draft.designReference, design_data: input.design_data,
-          background_customized: input.background_customized, is_partially_customized: input.is_partially_customized } });
+        setDraft({
+          ...draft, ...result, designReference: {
+            ...draft.designReference, design_data: input.design_data,
+            background_customized: input.background_customized, is_partially_customized: input.is_partially_customized
+          }
+        });
         return result;
       });
       const [savedDraft, previewUpload] = await Promise.all([draftPromise, previewPromise]);
@@ -151,8 +157,10 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
       });
       const { previewUrl } = await responseData<PreviewResponse>(previewResponse);
       setSaveStage("Updating your bag…");
-      await addToCart({ productId, variantId, quantity: 1, personalizationMode: "full_custom",
-        designSessionId: savedDraft.id, designReference: String(savedDraft.revision), previewUrl });
+      await addToCart({
+        productId, variantId, quantity: 1, personalizationMode: "full_custom",
+        designSessionId: savedDraft.id, designReference: String(savedDraft.revision), previewUrl
+      });
       setOpen(false);
       setNavigateAfterClose("/cart");
     } catch (cause) {

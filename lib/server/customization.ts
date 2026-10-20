@@ -1,4 +1,4 @@
-import type { BasePlate, DesignerProductInfo } from "@printine/designer";
+import type { BasePlate, DesignerProductInfo } from "@printine/pod-editor";
 import { connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { getProduct, type StoreProduct, type StoreVariant } from "./products";
 import type { CustomizationPreviewView } from "../customization-gallery";
@@ -11,8 +11,10 @@ type ManifestLayer = {
 type Manifest = {
   id: string; version: number;
   variants: { id: string }[];
-  placements: { id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null;
-    editorAssetId?: string | null; maskUrl?: string | null; editorUrl?: string | null }[];
+  placements: {
+    id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null;
+    editorAssetId?: string | null; maskUrl?: string | null; editorUrl?: string | null
+  }[];
   views: { id: string; name: string; sourceAssetId: string | null; layers: ManifestLayer[] }[];
   assetFiles?: Record<string, { fileName: string }>;
 };
@@ -109,14 +111,18 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
       const image = imageFor(layer.assetId);
       if (!image || layer.role === "thumbnail") return;
       const frame = layer.frame || { x: 0, y: 0, width: 0, height: 0 };
-      const common = { id: viewIndex * 1000 + layerIndex, name: layer.name || layer.role, image,
-        width: frame.width, height: frame.height, x: frame.x, y: frame.y, texture: "" };
+      const common = {
+        id: viewIndex * 1000 + layerIndex, name: layer.name || layer.role, image,
+        width: frame.width, height: frame.height, x: frame.x, y: frame.y, texture: ""
+      };
       const area = areas.find((item) => item.id === layer.placementId);
       if (layer.role === "printable" && area) {
-        renderAreas.push({ ...common, design: 1, area, texture_transform: {
-          ...(layer.warp || {}), blendMode: layer.warp?.blendMode || layer.blendMode || "multiply",
-          opacity: layer.warp?.opacity ?? layer.opacity ?? 1,
-        } });
+        renderAreas.push({
+          ...common, design: 1, area, texture_transform: {
+            ...(layer.warp || {}), blendMode: layer.warp?.blendMode || layer.blendMode || "multiply",
+            opacity: layer.warp?.opacity ?? layer.opacity ?? 1,
+          }
+        });
       } else {
         renderAreas.push({ ...common, design: 0, export: { blend: layer.blendMode || "normal", opacity: layer.opacity ?? 1 } });
       }
@@ -124,8 +130,10 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
     const image = imageFor(view.sourceAssetId) || imageFor(background.assetId);
     return [{ id: viewIndex + 1, image, preview_image: image, render_areas: renderAreas }];
   });
-  return { id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
-    custom_shape: 0, areas, renders, render_list: renders.map((item) => ({ id: item.id })), td_renders: [] };
+  return {
+    id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
+    custom_shape: 0, areas, renders, render_list: renders.map((item) => ({ id: item.id })), td_renders: []
+  };
 }
 
 export function customizationPreviewViews(context: CustomizationContext, basePlate = customizationBasePlate(context)): CustomizationPreviewView[] {
@@ -137,8 +145,10 @@ export function customizationPreviewViews(context: CustomizationContext, basePla
 
 export function customizationProductInfo(context: CustomizationContext): DesignerProductInfo {
   const imageUrl = context.product.imageUrls[0] || (!context.product.sourceImageHidden ? `/api/store/printine-images/${context.product.id}` : null);
-  return { title: context.product.title, imageUrl, price: context.variant.priceCents / 100,
-    currency: context.product.currency, variantTitle: context.variant.title };
+  return {
+    title: context.product.title, imageUrl, price: context.variant.priceCents / 100,
+    currency: context.product.currency, variantTitle: context.variant.title
+  };
 }
 
 export function manifestAsset(context: CustomizationContext, assetId: string, filename: string) {

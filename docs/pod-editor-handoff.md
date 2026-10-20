@@ -10,7 +10,7 @@ Easy works are not enabled by this data-only handoff.
 
 ## Large design saves (2026-10-10)
 
-The storefront uses the official `@printine/designer@0.1.11` package. Its `DesignerSaveInput.previewBlob` supplies the already composed cover; the host uploads that image directly rather than creating a second hidden Fabric renderer. The renderer remains a fallback if a valid SDK preview is unavailable. No package patch is required. Other saved design angles continue through the existing per-view gallery flow.
+The storefront uses the official `@printine/pod-editor@0.1.11` package. Its `DesignerSaveInput.previewBlob` supplies the already composed cover; the host uploads that image directly rather than creating a second hidden Fabric renderer. The renderer remains a fallback if a valid SDK preview is unavailable. No package patch is required. Other saved design angles continue through the existing per-view gallery flow.
 
 Large draft PUTs use native gzip, with an 8 MiB encoded limit and a 32 MiB editable document limit. The server also bounds decompression, keeps every vector path and transform, validates the owner, revision, App/environment, pinned Model and placements, and imports only official raster clipart originals into the owner's private library without recompression, using the same 10 MiB original-image limit as user uploads. `?response=summary` returns only the saved ID/revision; older callers retain their full response. Draft and preview preparation run concurrently, with visible saving progress.
 
@@ -43,7 +43,7 @@ Production verification restored the existing shopper draft and added it to that
 
 For the near-term checkout scope and later service ownership, see [Full Custom order milestone](full-custom-order-milestone.md).
 
-**Shop integration status, 2026-10-03:** Full Custom customers can choose a priced variant, open the same `@printine/designer@0.1.6` package used by Designer Center, edit the published Model's printable areas, upload private images, save a local draft, and reopen it. This does **not** create a Gateway Design Session, submit a production render, put a POD item in the cart, or create a Printine order.
+**Shop integration status, 2026-10-03:** Full Custom customers can choose a priced variant, open the same `@printine/pod-editor@0.1.6` package used by Designer Center, edit the published Model's printable areas, upload private images, save a local draft, and reopen it. This does **not** create a Gateway Design Session, submit a production render, put a POD item in the cart, or create a Printine order.
 
 ## Implemented path
 

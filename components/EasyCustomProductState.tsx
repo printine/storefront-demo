@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
-import type { PrintineSemiRendererHandle } from "@printine/designer";
+import type { PrintineSemiRendererHandle } from "@printine/pod-editor";
 import { absoluteEasyResources, easyDesignData, easyDesignFields, easyFieldTargets, easyFieldOptions, easyImagePatch, patchEasyObject, mergeEasyInteraction, validateEasyDesignPatch, canSetEasyBackground, type EasyDesignField, type EasyPreviewContext, type EasyDesignData } from "@/lib/easy-preview";
 import { easyCustomizationContextUrl } from "@/lib/easy-product-details";
 
@@ -97,18 +97,18 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
         return data;
       });
     read.then(value => {
-        const data = value as EasyPreviewContext;
-        if (!data || typeof data !== "object") throw new Error("Could not load the approved design.");
-        if (data.workId !== workId || data.revision !== workRevision || data.modelId !== modelId || data.modelVersion !== modelVersion ||
-          data.store?.productId !== productId || data.store?.variantId !== variantId || (data.modelVariantId ?? null) !== modelVariantId || !data.basePlate?.renders || !data.designReference)
-          throw new Error("This design changed. Reload the product.");
-        const normalized = absoluteEasyResources(data, window.location.origin) as EasyPreviewContext;
-        normalized.designReference.design_data = easyDesignData(normalized.designReference.design_data);
-        if (!controller.signal.aborted) {
-          setLoaded({ variantId, modelVariantId, data: normalized }); setFailure(null);
-          setDocuments(previous => ({ ...previous, [variantId]: previous[variantId] ?? normalized.designReference.design_data }));
-        }
-      }).catch(cause => { if (!controller.signal.aborted) setFailure({ variantId, message: cause instanceof Error ? cause.message : "Could not load the approved design." }); });
+      const data = value as EasyPreviewContext;
+      if (!data || typeof data !== "object") throw new Error("Could not load the approved design.");
+      if (data.workId !== workId || data.revision !== workRevision || data.modelId !== modelId || data.modelVersion !== modelVersion ||
+        data.store?.productId !== productId || data.store?.variantId !== variantId || (data.modelVariantId ?? null) !== modelVariantId || !data.basePlate?.renders || !data.designReference)
+        throw new Error("This design changed. Reload the product.");
+      const normalized = absoluteEasyResources(data, window.location.origin) as EasyPreviewContext;
+      normalized.designReference.design_data = easyDesignData(normalized.designReference.design_data);
+      if (!controller.signal.aborted) {
+        setLoaded({ variantId, modelVariantId, data: normalized }); setFailure(null);
+        setDocuments(previous => ({ ...previous, [variantId]: previous[variantId] ?? normalized.designReference.design_data }));
+      }
+    }).catch(cause => { if (!controller.signal.aborted) setFailure({ variantId, message: cause instanceof Error ? cause.message : "Could not load the approved design." }); });
     const invalidatePending = () => {
       sequence.current++; pendingEdits.current.clear(); failedEdits.current.clear();
       setFailedChanges(0); setEditError("");
@@ -135,31 +135,31 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     const fitted = new Map<string, Record<string, unknown>>();
     setPendingChanges(count => count + 1);
     try {
-    // First text edit prepares only the fitting canvas, not an original-design mockup.
-    const textEditor = field.type === "text" ? await textRenderer() : null;
-    let image: HTMLImageElement | null = null;
-    if (field.type === "image" && typeof changes.src === "string" && !easyFieldOptions(field).length) {
-      image = new Image(); image.src = changes.src; await image.decode();
-    }
-    for (const target of targets) {
-      const geometry = textEditor ? await textEditor.updateText(target.object, changes) :
-        image ? easyImagePatch(target.object, { imageUrl: changes.src as string }, image.naturalWidth, image.naturalHeight) : null;
-      fitted.set(`${target.placementId}:${String(target.object.id)}`, { ...changes, ...geometry });
-    }
-    if (epoch !== sequence.current || token !== pending.current.get(id)) return;
-    setDocuments(previous => {
-      let next = previous[variantId] ?? designData;
-      for (const target of targets) {
-        // Each synchronized text may need different fitted geometry.
-        const targetField = { ...field, id: String(target.object.id), placementId: target.placementId, config: { ...field.config, syncKey: undefined } };
-        next = patchEasyObject(next, targetField, fitted.get(`${target.placementId}:${String(target.object.id)}`)!);
+      // First text edit prepares only the fitting canvas, not an original-design mockup.
+      const textEditor = field.type === "text" ? await textRenderer() : null;
+      let image: HTMLImageElement | null = null;
+      if (field.type === "image" && typeof changes.src === "string" && !easyFieldOptions(field).length) {
+        image = new Image(); image.src = changes.src; await image.decode();
       }
-      return { ...previous, [variantId]: next };
-    });
-    setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
-    setEdited(previous => ({ ...previous, [variantId]: true }));
-    failedEdits.current.delete(id);
-    updateFailedEdits();
+      for (const target of targets) {
+        const geometry = textEditor ? await textEditor.updateText(target.object, changes) :
+          image ? easyImagePatch(target.object, { imageUrl: changes.src as string }, image.naturalWidth, image.naturalHeight) : null;
+        fitted.set(`${target.placementId}:${String(target.object.id)}`, { ...changes, ...geometry });
+      }
+      if (epoch !== sequence.current || token !== pending.current.get(id)) return;
+      setDocuments(previous => {
+        let next = previous[variantId] ?? designData;
+        for (const target of targets) {
+          // Each synchronized text may need different fitted geometry.
+          const targetField = { ...field, id: String(target.object.id), placementId: target.placementId, config: { ...field.config, syncKey: undefined } };
+          next = patchEasyObject(next, targetField, fitted.get(`${target.placementId}:${String(target.object.id)}`)!);
+        }
+        return { ...previous, [variantId]: next };
+      });
+      setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
+      setEdited(previous => ({ ...previous, [variantId]: true }));
+      failedEdits.current.delete(id);
+      updateFailedEdits();
     } catch (cause) {
       if (epoch !== sequence.current || token !== pending.current.get(id)) return;
       failedEdits.current.set(id, { field, changes, message: cause instanceof Error ? cause.message : "Could not update this element." });
@@ -180,7 +180,7 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
       // Retain failed text/style together and avoid starting another retry while
       // the same field is already fitting. Rejections remain visible in state.
       for (const [id, failed] of failedEdits.current) {
-        if (!pendingEdits.current.has(id)) void patch(failed.field, failed.changes).catch(() => {});
+        if (!pendingEdits.current.has(id)) void patch(failed.field, failed.changes).catch(() => { });
       }
     } else setAttempt(value => value + 1);
   }
@@ -215,17 +215,19 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   const error = (failure?.variantId === variantId ? failure.message : "") || editError;
   const revision = revisions[variantId] ?? 0;
   const preview = captured[variantId]?.revision === revision ? captured[variantId] : null;
-  return <Context.Provider value={{ variantId, modelVariantId, chooseModelVariant: id => {
-    if (cartPending || pendingChanges || failedChanges || id === modelVariantId || !modelVariantIds.includes(id)) return;
-    bootstrap.current = undefined;
-    setModelVariantId(id); setFailure(null); setMovingKey(null);
-    setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
-  }, choose: id => {
-    if (cartPending || pendingChanges || failedChanges || id === variantId) return;
-    bootstrap.current = undefined;
-    choose(id); setModelVariantId(variantModelIds[id] ?? initialModelVariantId); setFailure(null); setMovingKey(null);
-  }, context, designData, fields, revision, hasDesignChanges: edited[variantId] === true, preparingText,
+  return <Context.Provider value={{
+    variantId, modelVariantId, chooseModelVariant: id => {
+      if (cartPending || pendingChanges || failedChanges || id === modelVariantId || !modelVariantIds.includes(id)) return;
+      bootstrap.current = undefined;
+      setModelVariantId(id); setFailure(null); setMovingKey(null);
+      setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
+    }, choose: id => {
+      if (cartPending || pendingChanges || failedChanges || id === variantId) return;
+      bootstrap.current = undefined;
+      choose(id); setModelVariantId(variantModelIds[id] ?? initialModelVariantId); setFailure(null); setMovingKey(null);
+    }, context, designData, fields, revision, hasDesignChanges: edited[variantId] === true, preparingText,
     loading: available && !context && !error, error, retry, patch, rendererRef,
     preview, capturePreview, captureOriginalPreview, connectRenderer, pendingChanges: pendingChanges + failedChanges, cartPending, setCartPending,
-    setBackground, moving, move, applyMovement }}>{children}</Context.Provider>;
+    setBackground, moving, move, applyMovement
+  }}>{children}</Context.Provider>;
 }

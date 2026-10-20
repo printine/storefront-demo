@@ -10,7 +10,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {NextRequest} from 'next/server.js';
 import ts from 'typescript';
 const require=createRequire(import.meta.url),wranglerRequire=createRequire(require.resolve('wrangler/package.json'));
-const {build}=wranglerRequire('esbuild'),sdkRequire=createRequire(realpathSync('node_modules/@printine/designer/package.json'));
+const {build}=wranglerRequire('esbuild'),sdkRequire=createRequire(realpathSync('node_modules/@printine/pod-editor/package.json'));
 const temp=mkdtempSync(join(tmpdir(),'printine-editor-browser-'));
 const key='synthetic_editor_assets_key_not_live',token='synthetic_editor_guest_'+'x'.repeat(32),version='a'.repeat(64);
 const fontPath=process.env.EDITOR_QA_FONT_PATH || '/System/Library/Fonts/Supplemental/Arial.ttf';
@@ -62,9 +62,9 @@ db.exec(`INSERT INTO store_products(id,source_kind,customization_mode,source_id,
 db.prepare(`INSERT INTO customization_drafts(id,owner_kind,owner_id,product_id,variant_id,model_id,model_version,app_id,environment,placement_ids_json,design_reference_json,revision,created_at,updated_at)
  VALUES('draft','guest',?,'product','variant','model',1,'app','development','[]','{}',1,1,1)`).run(createHash('sha256').update(token).digest('hex'));
 const browserSource=`import React from 'react';import {createRoot} from 'react-dom/client';
-import {PrintineDesigner} from '@printine/designer';import {editorLibraryAdapters} from './lib/editor-assets-client.ts';
+import {PrintineDesigner} from '@printine/pod-editor';import {editorLibraryAdapters} from './lib/editor-assets-client.ts';
 import {fabric} from ${JSON.stringify(sdkRequire.resolve('fabric'))};
-import '@printine/designer/styles.css';
+import '@printine/pod-editor/styles.css';
 const status=document.querySelector('#status');const adapters=editorLibraryAdapters(message=>{status.textContent=message;});
 if(location.pathname==='/sdk'){
  const mask='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="500" height="500" fill="white"/></svg>');
@@ -94,7 +94,7 @@ const shop=createServer(async(request,response)=>{
  const url=new URL(request.url,shopOrigin);requests.push(url.pathname);
  if(url.pathname==='/qa.js'||url.pathname==='/qa.css'){response.setHeader('content-type',url.pathname.endsWith('.js')?'application/javascript':'text/css');response.end(url.pathname.endsWith('.js')?js:css);return;}
  if(url.pathname==='/qa-results'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;results=JSON.parse(raw);response.end('ok');console.log(JSON.stringify({browser:results}));return;}
- if(url.pathname==='/report'){response.setHeader('content-type','text/html');response.end('<h1>Isolated SDK request report</h1><pre>'+JSON.stringify({sdk:JSON.parse(readFileSync('node_modules/@printine/designer/package.json','utf8')).version,browser:results,shopRequests:requests.filter(p=>p.startsWith('/api/')),upstreamRequests,assetResponses},null,2)+'</pre>');return;}
+ if(url.pathname==='/report'){response.setHeader('content-type','text/html');response.end('<h1>Isolated SDK request report</h1><pre>'+JSON.stringify({sdk:JSON.parse(readFileSync('node_modules/@printine/pod-editor/package.json','utf8')).version,browser:results,shopRequests:requests.filter(p=>p.startsWith('/api/')),upstreamRequests,assetResponses},null,2)+'</pre>');return;}
  if(url.pathname==='/'||url.pathname==='/sdk'){response.setHeader('content-type','text/html');response.setHeader('set-cookie',`printine_customization_guest=${token}; Path=/; HttpOnly; SameSite=Lax`);response.end(html());return;}
  if(url.pathname.startsWith('/api/v1/editor/')){
   const web=new NextRequest(shopOrigin+request.url,{method:request.method,headers:request.headers});
@@ -108,6 +108,6 @@ const shop=createServer(async(request,response)=>{
 });
 await new Promise(resolve=>shop.listen(0,'127.0.0.1',resolve));shopOrigin=`http://127.0.0.1:${shop.address().port}`;process.env.STORE_PUBLIC_ORIGIN=shopOrigin;
 writeFileSync('/tmp/printine-editor-browser-url',shopOrigin);
-console.log(JSON.stringify({url:shopOrigin,scope:'synthetic assets:read',realOrders:0,sdk:JSON.parse(readFileSync('node_modules/@printine/designer/package.json','utf8')).version}));
+console.log(JSON.stringify({url:shopOrigin,scope:'synthetic assets:read',realOrders:0,sdk:JSON.parse(readFileSync('node_modules/@printine/pod-editor/package.json','utf8')).version}));
 async function stop(){await Promise.all([new Promise(resolve=>shop.close(resolve)),new Promise(resolve=>gateway.close(resolve))]);db.close();rmSync(temp,{recursive:true,force:true});process.exit();}
 process.on('SIGTERM',stop);process.on('SIGINT',stop);

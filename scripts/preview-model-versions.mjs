@@ -24,7 +24,7 @@ const require=createRequire(import.meta.url),build=createRequire(require.resolve
 const temp=mkdtempSync(join(tmpdir(),'printine-model-version-qa-'));
 const source=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
 import {ProductModelVersion} from './components/admin/ProductModelVersion.tsx';
-import {PrintineDesigner} from '@printine/designer';import '@printine/designer/styles.css';
+import {PrintineDesigner} from '@printine/pod-editor';import '@printine/pod-editor/styles.css';
 async function product(){return (await (await fetch('/api/admin/products/product')).json()).product;}
 function App(){const [value,setValue]=useState(null),[gallery,setGallery]=useState([]),[proof,setProof]=useState(null);
 useEffect(()=>{Promise.all([product(),fetch('/api/admin/products/product/media').then(r=>r.json())]).then(([p,g])=>{setValue(p);setGallery(g.media);});},[]);
