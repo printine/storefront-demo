@@ -1,0 +1,25 @@
+# Full Custom preview placement colors
+
+The Full Custom editor correctly saves independent placement colors. Previously, the storefront generated additional saved gallery angles with SemiRenderer's default global-color behavior: the first printable placement's color filled other printable masks too. A red rear strap could therefore turn an uncolored bag body red. The original editor preview was correct.
+
+The storefront now opts into `colorMode="placement"` when generating Full Custom saved angles or a fallback preview. Each placement uses its own color. Existing Easy Customize calls retain the SDK's default global behavior. Neither the Full Designer implementation nor the Render/Mockup services are changed.
+
+## SDK patch and upstream handoff
+
+The storefront pins official `@printine/pod-editor@0.1.15` and applies a reproducible `pnpm.patchedDependencies` patch. Run `pnpm install --frozen-lockfile` normally. The patch replaces only the shared SemiRenderer chunk, adds its independent PixelMap chunk, and extends the SemiRenderer declaration. All other 213 original package files, including Full Designer, its original PixelMap dependency, styles and API entry points, remain byte-identical.
+
+The SemiRenderer and PixelMap chunks in the published 0.1.15 package matched the source at `f81e481` exactly before this fix. Source changes and browser fixture tooling are on the SDK branch `codex/pod-editor-placement-color`. The maintainer can apply those changes to the complete 0.1.15 source and publish a new official version, then replace this storefront patch. No npm version was published as part of this release.
+
+## Cache and data preservation
+
+Derived angles use renderer version `placement-colors-v2` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
+
+## Validation
+
+- 448 storefront tests pass, including ownership/revision checks, cache isolation, order immutability and existing Google/Stripe behavior.
+- Typecheck, changed-file lint and the Cloudflare OpenNext build pass.
+- The installed, patched official package passes 22 browser pixel scenarios covering independent colors, transparent artwork, cleared/warm caches, reordered layers, view switching, explicit global overrides and the Pixi fallback.
+- The real PVC bag's saved document and the same assets produce a white body, black front strap and red rear strap with the fixed package. Running the actual Render service engine locally with the same inputs produces the same result. This is an engine comparison, not a claim of live Render API acceptance.
+- The release preserves the already deployed customer sign-in and checkout commits `209b5a1`, `4fffd28`, and `2e62e2f` alongside the remote main branch.
+
+Private design fixtures and captured images are kept outside Git. The checked-in fixture servers serve local test data only and do not submit orders or save designs.
