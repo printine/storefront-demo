@@ -7,6 +7,7 @@ import { customizationOwners } from "@/lib/server/customization-drafts";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { getDb } from "@/lib/server/db";
 import { prepareEasyOrderDesignsLocal } from "@/lib/server/easy-order-designs";
+import { createCheckoutSession, StripeError, stripeCheckoutEnabled } from "@/lib/server/stripe";
 
 export const runtime = "nodejs";
 
@@ -21,15 +22,25 @@ export async function POST(request: NextRequest) {
     const existing = typeof body.idempotencyKey === "string" && getDb().prepare("SELECT id FROM demo_orders WHERE idempotency_key=?").get(body.idempotencyKey);
     const easyDesigns = existing ? undefined : prepareEasyOrderDesignsLocal(body.cart, owners);
     const preparedAt = performance.now();
-    const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns);
-    if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;
+    const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns,
+      stripeCheckoutEnabled() ? { awaitPayment: "stripe" } : {});
     const savedAt = performance.now();
-    after(() => runCheckoutFulfillmentJobs(saved.order.id));
-    const response = json(saved, 201);
+    let checkoutUrl: string | undefined;
+    if (saved.order.paymentStatus === "expired") return json({ error: "The payment session for this order ended. Review your bag and place the order again.", restart: true }, 409);
+    if (saved.order.paymentStatus === "pending") {
+      const session = await createCheckoutSession(saved.order.id, request.nextUrl.origin);
+      if (!session.url) throw new StripeError("Stripe did not return a checkout page.", 502);
+      checkoutUrl = session.url;
+    } else {
+      if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;
+      after(() => runCheckoutFulfillmentJobs(saved.order.id));
+    }
+    const response = json({ ...saved, ...(checkoutUrl ? { checkoutUrl } : {}) }, 201);
     const finished = performance.now();
     response.headers.set("Server-Timing", `prepare_designs;dur=${(preparedAt - started).toFixed(1)},save_order;dur=${(savedAt - preparedAt).toFixed(1)},total;dur=${(finished - started).toFixed(1)}`);
     console.info(JSON.stringify({ event: "checkout_saved", prepare_ms: Math.round(preparedAt - started), save_ms: Math.round(savedAt - preparedAt), total_ms: Math.round(finished - started) }));
     return response;
   }
-  catch (cause) { return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status : 409); }
+  catch (cause) { return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status :
+    cause instanceof StripeError ? [409, 503].includes(cause.status) ? cause.status : 502 : 409); }
 }

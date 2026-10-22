@@ -83,7 +83,7 @@ function OrderView() {
             <strong>#{order.orderNo}</strong>
             <small>Placed {order.date}</small>
             <div className="order-confirmation__reference-rule" />
-            <p>This is a demo checkout. No payment was taken or email sent.</p>
+            <p>{order.paymentStatus === "paid" ? "Paid with Stripe in test mode. No real money was charged or email sent." : order.paymentStatus === "pending" ? "Payment hasn’t been confirmed yet. Production starts after Stripe confirms it." : order.paymentStatus === "expired" ? "This order wasn’t paid, so nothing was sent for production." : "This is a demo checkout. No payment was taken or email sent."}</p>
           </div>
         </section>
 

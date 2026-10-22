@@ -89,6 +89,11 @@ Implemented routes (JSON):
 | `GET /api/store/account/providers` | Public; whether Google sign-in is enabled |
 | `GET /api/store/account/google/start`, `GET /api/store/account/google/callback` | Public browser redirects for Google sign-in |
 | `GET/PUT /api/admin/settings/google` | Signed-in admin reads; owner or admin saves |
+| `GET/PUT /api/admin/settings/stripe` | Signed-in admin reads; owner or admin saves test-mode keys |
+| `GET /api/store/checkout/config` | Public; whether checkout collects a Stripe test payment |
+| `POST /api/store/checkout/stripe/confirm` | Public; settles a Stripe Checkout Session read from Stripe by ID |
+| `POST /api/store/checkout/stripe/cancel` | Linked customer session or matching guest access token; expires the open session |
+| `POST /api/stripe/webhook` | Stripe only; requires a valid `Stripe-Signature` |
 | `GET/POST /api/store/account/addresses` | Signed-in customer address list/create |
 | `PATCH/DELETE /api/store/account/addresses/:id` | Signed-in customer, owns the address |
 | `GET/POST /api/store/account/orders` | Signed-in customer order list and token-verified guest order linking |

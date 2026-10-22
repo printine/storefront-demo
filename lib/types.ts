@@ -105,7 +105,8 @@ export type ConsumerStatus =
   | "Shipped"
   | "Delivered"
   | "Needs attention";
-export type OrderConsumerStatus = ConsumerStatus | "Cancelled";
+export type OrderConsumerStatus = ConsumerStatus | "Cancelled" | "Awaiting payment" | "Payment not completed";
+export type OrderPaymentStatus = "not_required" | "pending" | "paid" | "expired";
 
 export type StoreOrder = {
   fulfillmentPending?: boolean;
@@ -128,6 +129,8 @@ export type StoreOrder = {
   total: number;
   address: Address;
   status: OrderConsumerStatus;
+  paymentStatus: OrderPaymentStatus;
+  paidAt?: number;
   tracking?: string;
   fulfillments?: {
     id: string;

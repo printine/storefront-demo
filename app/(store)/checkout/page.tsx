@@ -12,6 +12,7 @@ import { normalizeCountryCode } from "@/lib/countries";
 import { getShippingQuotes, listShippingDestinations, type CheckoutShippingOption } from "@/lib/shipping-client";
 import type { Address } from "@/lib/types";
 import { ProductPlaceholder } from "@/components/ProductArtwork";
+import { STRIPE_PENDING_KEY } from "@/lib/checkout-payment";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -35,6 +36,8 @@ export default function CheckoutPage() {
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
+  const [stripeEnabled, setStripeEnabled] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState("");
   const [addr, setAddr] = useState<Address>({
     id: "checkout",
     firstName: "", lastName: "", phone: "", country: "", address1: "", address2: "", city: "", state: "", postal: "",
@@ -46,6 +49,26 @@ export default function CheckoutPage() {
       .catch((cause) => { if (active) setDestinationsError(cause instanceof Error ? cause.message : "Delivery countries are unavailable."); })
       .finally(() => { if (active) setDestinationsLoading(false); });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/store/checkout/config", { cache: "no-store" }).then((response) => response.ok ? response.json() as Promise<{ stripe: boolean }> : null)
+      .then((result) => { if (active && result) setStripeEnabled(result.stripe); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment") !== "cancelled") return;
+    const orderNo = params.get("order") ?? "";
+    let pending: { orderNo?: string; accessToken?: string } = {};
+    try { pending = JSON.parse(sessionStorage.getItem(STRIPE_PENDING_KEY) ?? "{}") as typeof pending; } catch {}
+    sessionStorage.removeItem(STRIPE_PENDING_KEY);
+    window.history.replaceState(null, "", "/checkout");
+    const cancelled = /^P[A-Z0-9]{8,24}$/.test(orderNo) ? fetch("/api/store/checkout/stripe/cancel", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" },
+      body: JSON.stringify({ orderNo, ...(pending.orderNo === orderNo && pending.accessToken ? { accessToken: pending.accessToken } : {}) }) }) : Promise.resolve(null);
+    void cancelled.catch(() => null).then(() => setPaymentNotice("Payment was cancelled. Your bag is still here whenever you’re ready."));
   }, []);
 
   useEffect(() => {
@@ -127,7 +150,8 @@ export default function CheckoutPage() {
       setCheckoutError("Enter a valid email and complete the required shipping address fields.");
       return;
     }
-    setCheckoutError(""); setPlacing(true);
+    setCheckoutError(""); setPaymentNotice(""); setPlacing(true);
+    let redirecting = false;
     try {
       if (latestRequestKey.current !== requestKey) throw new Error("Your cart or address changed. Review the updated delivery options.");
       const key = idem || `idem_${crypto.randomUUID()}`;
@@ -135,15 +159,22 @@ export default function CheckoutPage() {
       const accessToken = guestToken || `gst_${crypto.randomUUID()}`;
       setGuestToken(accessToken);
       const response = await fetch("/api/store/orders", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ cart: shippingCart, quoteId: selectedOption.quoteId, email, address: { ...addr, phone: phone || addr.phone }, idempotencyKey: key, accessToken }) });
-      const result = await response.json() as { order?: { orderNo: string }; accessToken?: string; error?: string };
+      const result = await response.json() as { order?: { orderNo: string }; accessToken?: string; checkoutUrl?: string; error?: string; restart?: boolean };
+      if (result.restart) { setIdem(""); setGuestToken(""); }
       if (!response.ok || !result.order || !result.accessToken) throw new Error(result.error || "Order could not be saved.");
+      if (result.checkoutUrl) {
+        sessionStorage.setItem(STRIPE_PENDING_KEY, JSON.stringify({ orderNo: result.order.orderNo, accessToken: result.accessToken }));
+        redirecting = true;
+        window.location.assign(result.checkoutUrl);
+        return;
+      }
       if (auth) await refreshAccountCart().catch(() => {});
       else await clearCart();
       router.push(`/orders/${result.order.orderNo}?access_token=${result.accessToken}`);
     } catch (cause) {
       setCheckoutError(cause instanceof Error ? cause.message : "Shipping changed. Review the available options.");
       setQuoteRefresh((current) => current + 1);
-    } finally { setPlacing(false); }
+    } finally { if (!redirecting) setPlacing(false); }
   }
 
   if (!authReady) return <div className="w shophead"><p className="muted">Loading your bag…</p></div>;
@@ -243,7 +274,8 @@ export default function CheckoutPage() {
               <b>{option.priceCents === 0 ? "Free" : money(option.priceCents / 100)}</b>
             </label>)}</div><p className="checkout-delivery__footnote">Transit time begins after the product is made. Production time is not included.</p></> : null}
           </section>
-          <div className="checkout-demo-note"><strong>Demo checkout</strong><p>No payment details are needed. Placing this order saves a test order in the shop admin and submits customized products to Printine Sandbox. No payment is collected.</p></div>
+          {stripeEnabled ? <div className="checkout-demo-note"><strong>Test payment with Stripe</strong><p>You’ll pay on Stripe’s secure checkout page in test mode. Use card <code>4242 4242 4242 4242</code> with any future date and any CVC. No real money is charged, and customized products go to Printine Sandbox only after payment.</p></div> :
+            <div className="checkout-demo-note"><strong>Demo checkout</strong><p>No payment details are needed. Placing this order saves a test order in the shop admin and submits customized products to Printine Sandbox. No payment is collected.</p></div>}
         </div>
         <aside className="summary">
           <h2>Your order</h2>
@@ -270,9 +302,10 @@ export default function CheckoutPage() {
           <div className="row"><span>Shipping{selectedOption ? ` · ${selectedOption.name}` : ""}</span><b>{shipping === null ? "Choose a method" : money(shipping)}</b></div>
           <hr />
           <div className="row"><b>Total</b><b>{total === null ? "—" : money(total)}</b></div>
+          {paymentNotice ? <p className="checkout-payment-notice" role="status">{paymentNotice}</p> : null}
           {checkoutError ? <p className="err" role="alert">{checkoutError}</p> : null}
           <button className="btn dark" style={{ width: "100%" }} type="button" onClick={pay} aria-busy={placing} disabled={!authReady || Boolean(cartSyncError) || !selectedOption || shippingLoading || placing || productsLoading || unavailable || priceMismatch || Boolean(productsError)}>
-            {placing ? <><span className="add-to-bag-spinner" aria-hidden="true" />Saving order…</> : "Place demo order"}
+            {placing ? <><span className="add-to-bag-spinner" aria-hidden="true" />{stripeEnabled ? "Opening secure payment…" : "Saving order…"}</> : stripeEnabled ? "Continue to payment" : "Place demo order"}
           </button>
           {placing ? <p className="checkout-summary-hint" role="status">Saving your order and design files. Please keep this page open.</p> : null}
           {!selectedOption && !shippingLoading && !placing ? <p className="checkout-summary-hint">Select a delivery method to continue.</p> : null}

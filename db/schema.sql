@@ -367,7 +367,13 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   admin_note_updated_at INTEGER,
   fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled' CHECK (fulfillment_status IN ('unfulfilled', 'in_progress', 'on_hold', 'fulfilled')),
   fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress')),
-  delivered_at INTEGER
+  delivered_at INTEGER,
+  -- not_required: demo checkout without a payment step. Fulfillment is queued only once this is not_required or paid.
+  payment_status TEXT NOT NULL DEFAULT 'not_required',
+  payment_provider TEXT,
+  stripe_session_id TEXT,
+  stripe_payment_intent_id TEXT,
+  paid_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
 
