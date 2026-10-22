@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { BasePlate } from "@printine/pod-editor";
 import type { CustomizationPreviewView } from "@/lib/customization-gallery";
 import { semiRendererView } from "@/lib/semi-renderer-view";
 import { StoreProductGallery } from "./StoreProductGallery";
+import { CUSTOMIZATION_PREVIEW_RENDERER_VERSION } from "@/lib/customization-preview-version";
 
 const PrintineSemiRenderer = dynamic(() => import("@printine/pod-editor").then((module) => module.PrintineSemiRenderer), { ssr: false });
 const EMPTY_VIEWS: CustomizationPreviewView[] = [];
@@ -13,6 +14,7 @@ const EMPTY_VIEWS: CustomizationPreviewView[] = [];
 export type SavedPreview = {
   draftId: string;
   revision: number;
+  rendererVersion: string;
   previewUrl: string | null;
   views?: CustomizationPreviewView[];
   designData?: Record<string, Record<string, unknown>>;
@@ -20,29 +22,42 @@ export type SavedPreview = {
 };
 
 /** Reuse one SDK renderer; keep its canvas and model-asset caches across angles. */
-function SavedDesignViewRender({ render, designData, onRendered, onError }: {
+function SavedDesignViewRender({ render, designData, requestKey, onRendered, onError }: {
   render: BasePlate["renders"][number]; designData: Record<string, Record<string, unknown>>;
+  requestKey: string | null;
   onRendered: (blob: Blob) => Promise<void>; onError: (message: string) => void;
 }) {
-  const handled = useRef<number | null>(null);
-  const handlers = useRef({ onRendered, onError });
-  useEffect(() => { handlers.current = { onRendered, onError }; }, [onRendered, onError]);
+  const handled = useRef<string | null>(null);
+  const live = useRef({ requestKey, onError, active: false });
+  useLayoutEffect(() => {
+    live.current = { requestKey, onError, active: true };
+    return () => { live.current.active = false; };
+  }, [requestKey, onError]);
   useEffect(() => {
+    if (!requestKey) return;
     const timer = window.setTimeout(() => {
-      if (handled.current !== render.id) { handled.current = render.id; handlers.current.onError("This angle took too long to render."); }
+      if (live.current.active && live.current.requestKey === requestKey && handled.current !== requestKey) {
+        handled.current = requestKey; live.current.onError("This angle took too long to render.");
+      }
     }, 60_000);
     return () => window.clearTimeout(timer);
-  }, [render.id]);
+  }, [requestKey]);
   const background = render.render_areas.find(area => area.name === "bg");
   // These are customer-facing previews. Preserve the editable vectors while
   // bounding the final screen image, rather than exporting production artwork.
   const scale = background ? Math.min(0.8, 768 / Math.max(1, background.width, background.height)) : 0.8;
   return <div aria-hidden="true" className="full-custom-page__render-capture">
-    <PrintineSemiRenderer render={semiRendererView(render)} designData={designData} scale={scale}
+    <PrintineSemiRenderer render={semiRendererView(render)} designData={designData} scale={scale} colorMode="placement"
       onRendered={({ blob, renderId }) => {
-        if (renderId === render.id && handled.current !== render.id) { handled.current = render.id; void handlers.current.onRendered(blob); }
+        if (requestKey && live.current.active && live.current.requestKey === requestKey && renderId === render.id && handled.current !== requestKey) {
+          handled.current = requestKey; void onRendered(blob);
+        }
       }}
-      onError={() => { if (handled.current !== render.id) { handled.current = render.id; handlers.current.onError("Could not render this design angle."); } }} />
+      onError={() => {
+        if (requestKey && live.current.active && live.current.requestKey === requestKey && handled.current !== requestKey) {
+          handled.current = requestKey; onError("Could not render this design angle.");
+        }
+      }} />
   </div>;
 }
 
@@ -84,6 +99,8 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     }).then(async (response) => {
       if (!response.ok) throw new Error("Could not load your saved design preview.");
       const data = await response.json() as SavedPreview & { reusableDraftId?: string };
+      if (data.draftId && data.rendererVersion !== CUSTOMIZATION_PREVIEW_RENDERER_VERSION)
+        throw new Error("The preview renderer changed. Reload the product before generating another view.");
       if (!data.reusableDraftId || controller.signal.aborted) return data;
       const reuse = await fetch("/api/store/customizations?response=summary", {
         method: "POST", credentials: "same-origin", signal: controller.signal,
@@ -92,6 +109,8 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
       });
       const result = await reuse.json() as { preview?: SavedPreview; error?: string };
       if (!reuse.ok || !result.preview) throw new Error(result.error || "Could not reuse your design for this specification.");
+      if (result.preview.rendererVersion !== CUSTOMIZATION_PREVIEW_RENDERER_VERSION)
+        throw new Error("The preview renderer changed. Reload the product before generating another view.");
       return result.preview;
     }).then((data) => {
       if (controller.signal.aborted) return;
@@ -122,6 +141,7 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   const needsDesignData = needsRender && !saved?.designData;
   const savedDraftId = saved?.draftId;
   const savedRevision = saved?.revision;
+  const savedRendererVersion = saved?.rendererVersion;
   useEffect(() => {
     if (!needsDesignData || !savedDraftId) return;
     const controller = new AbortController();
@@ -132,14 +152,15 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     }).then(async response => {
       if (!response.ok) throw new Error("Could not load your design for the remaining angles.");
       const data = await response.json() as SavedPreview;
-      if (data.draftId !== savedDraftId || data.revision !== savedRevision)
+      if (data.draftId !== savedDraftId || data.revision !== savedRevision || data.rendererVersion !== savedRendererVersion)
         throw new Error("This design changed. Reload the product to view its current previews.");
       if (!data.designData && !data.views?.every(view => view.previewUrl))
         throw new Error("Could not load your design for the remaining angles.");
-      if (!controller.signal.aborted) setSaved(current => current ? data.designData ? { ...current, designData: data.designData } : data : current);
+      if (!controller.signal.aborted) setSaved(current => current && current.draftId === savedDraftId && current.revision === savedRevision && current.rendererVersion === savedRendererVersion
+        ? data.designData ? { ...current, designData: data.designData } : data : current);
     }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load your saved design."); });
     return () => controller.abort();
-  }, [needsDesignData, savedDraftId, savedRevision, productId, variantId, attempt]);
+  }, [needsDesignData, savedDraftId, savedRevision, savedRendererVersion, productId, variantId, attempt]);
 
   useEffect(() => {
     if (!needsRender || renderPlate) return;
@@ -167,17 +188,18 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   async function uploadPreview(draft: SavedPreview, viewId: string, blob: Blob) {
     setSavingViews(current => [...current, viewId]);
     try {
-      const response = await fetch(`/api/store/customizations/${encodeURIComponent(draft.draftId)}/preview?revision=${draft.revision}&viewId=${encodeURIComponent(viewId)}`, {
+      const response = await fetch(`/api/store/customizations/${encodeURIComponent(draft.draftId)}/preview?revision=${draft.revision}&viewId=${encodeURIComponent(viewId)}&rendererVersion=${encodeURIComponent(draft.rendererVersion)}`, {
         method: "POST", credentials: "same-origin", body: blob,
         headers: { "Content-Type": blob.type || "image/webp", "x-printine-request": "1" },
         signal: uploads.current?.signal,
       });
-      const data = await response.json().catch(() => ({})) as { previewUrl?: string; primaryPreviewUrl?: string; error?: string };
+      const data = await response.json().catch(() => ({})) as { previewUrl?: string; primaryPreviewUrl?: string; rendererVersion?: string; error?: string };
       if (!response.ok || !data.previewUrl) throw new Error(data.error || "Could not save this design angle.");
+      if (data.rendererVersion !== draft.rendererVersion) throw new Error("The preview renderer changed. Reload the product before generating another view.");
       if (!active.current) return;
       uploadRetry.current.delete(viewId);
       setUnsavedViews(current => current.filter(id => id !== viewId));
-      setSaved(current => current ? {
+      setSaved(current => current && current.draftId === draft.draftId && current.revision === draft.revision && current.rendererVersion === draft.rendererVersion ? {
         ...current, previewUrl: data.primaryPreviewUrl || current.previewUrl,
         views: current.views?.map(view => view.viewId === viewId ? { ...view, previewUrl: data.previewUrl! } : view)
       } : current);
@@ -191,13 +213,13 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   }
 
   async function storeRenderedPreview(blob: Blob) {
-    if (!saved || !pending || !active.current) return;
+    if (!saved || !pending || !active.current || saved.rendererVersion !== CUSTOMIZATION_PREVIEW_RENDERER_VERSION) return;
     const url = URL.createObjectURL(blob);
     localUrls.current.push(url);
     setRequestedView(false);
     setLastRender(render || null);
     setSaved(current => {
-      if (!current) return current;
+      if (!current || current.draftId !== saved.draftId || current.revision !== saved.revision || current.rendererVersion !== saved.rendererVersion) return current;
       const nextViews = current.views?.map(view => view.viewId === pending.viewId ? { ...view, previewUrl: url } : view);
       const complete = nextViews?.every(view => view.previewUrl);
       return { ...current, views: nextViews, ...(complete ? { designData: undefined, needsRender: false } : {}) };
@@ -233,7 +255,9 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
       {nextView && saved.needsRender && !error ? <button type="button" disabled={Boolean(pending)} onClick={loadNextView}>Load another view</button> : null}
       {error ? <><p role="alert">{error}</p><button type="button" onClick={retryMissing}>Retry preview</button></> : null}
     </div> : error && previewImages.length ? <p role="alert">{error}</p> : null}
-    {saved?.designData && retainedRender ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${attempt}`}
-      render={retainedRender} designData={saved.designData} onRendered={storeRenderedPreview} onError={failed} /> : null}
+    {saved?.designData && retainedRender ? <SavedDesignViewRender key={`${saved.draftId}:${saved.revision}:${saved.rendererVersion}:${attempt}`}
+      render={retainedRender} designData={saved.designData}
+      requestKey={pending && render ? JSON.stringify([saved.draftId, saved.revision, saved.rendererVersion, pending.viewId, render.id, attempt]) : null}
+      onRendered={storeRenderedPreview} onError={failed} /> : null}
   </div>;
 }

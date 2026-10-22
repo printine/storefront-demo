@@ -4,6 +4,7 @@ import {
   CustomizationPreviewError, MAX_CUSTOMIZATION_PREVIEW_BYTES, MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES, previewForDraftRevision, previewForDraftView, saveCustomizationPreview, saveCustomizationPreviewView, saveCustomizationPreviewViews,
 } from "@/lib/server/customization-previews";
 import { error, json, validMutation } from "@/lib/server/http";
+import { CUSTOMIZATION_PREVIEW_RENDERER_VERSION } from "@/lib/customization-preview-version";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const revision = requestedRevision(request);
   const viewId = request.nextUrl.searchParams.get("viewId");
   if (!Number.isSafeInteger(revision)) return new Response(null, { status: 404 });
+  if (viewId !== null && (!viewId || viewId.length > 200 || request.nextUrl.searchParams.get("rendererVersion") !== CUSTOMIZATION_PREVIEW_RENDERER_VERSION))
+    return new Response(null, { status: 404 });
   const preview = customizationOwners(request).map((owner) => viewId ? previewForDraftView(owner, id, revision, viewId) : previewForDraftRevision(owner, id, revision)).find(Boolean);
   if (!preview) return new Response(null, { status: 404 });
   return new Response(new Uint8Array(preview.bytes), { headers: {
@@ -38,6 +41,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!Number.isSafeInteger(revision) || revision < 2) return error("Invalid design revision.");
   const mime = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "";
   const batch = mime === "multipart/form-data";
+  if ((viewId !== null || batch) && request.nextUrl.searchParams.get("rendererVersion") !== CUSTOMIZATION_PREVIEW_RENDERER_VERSION)
+    return error("The preview renderer changed. Reload the product before generating another view.", 409);
   if (!batch && mime !== "image/png" && mime !== "image/webp") return error("Upload a PNG or WebP design preview.");
   const maxBytes = batch ? MAX_CUSTOMIZATION_PREVIEW_BATCH_BYTES + 64 * 1024 : MAX_CUSTOMIZATION_PREVIEW_BYTES;
   const contentLength = Number(request.headers.get("content-length"));

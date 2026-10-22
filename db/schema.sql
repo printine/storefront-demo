@@ -158,6 +158,21 @@ CREATE TABLE IF NOT EXISTS customization_preview_views (
   PRIMARY KEY (draft_id, revision, view_id)
 );
 
+-- Renderer upgrades regenerate derived angles without replacing legacy images,
+-- the approved primary preview, or any editable/checkout design documents.
+CREATE TABLE IF NOT EXISTS customization_preview_view_versions (
+  draft_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  view_id TEXT NOT NULL,
+  renderer_version TEXT NOT NULL,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (draft_id, revision, view_id, renderer_version)
+);
+
 CREATE TABLE IF NOT EXISTS customization_images (
   id TEXT PRIMARY KEY,
   owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
