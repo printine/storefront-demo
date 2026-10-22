@@ -37,3 +37,11 @@ Storefront implementation `82a0bd5`, production-preservation merge `77a65ba`, an
 On the original `/products/printine/pvc-9fb78a58` route, the authenticated browser showed the saved primary immediately after its summary loaded. Selecting **Load another view** generated the corrected second angle: white body, black front strap, red rear strap. The new preview saved successfully; reloading the page and selecting that angle again retained the correct colors. No design was edited or resaved, and no cart/order/payment action was taken.
 
 Public checks returned HTTP 200 for home, shop, the product route, `/api/store/account/providers` and `/api/store/checkout/config`. These confirm route availability, not a new sign-in or payment transaction. The primary local checkout was fast-forwarded to the release, and a frozen-lockfile install reproduced the patched SDK dependency successfully.
+
+## Angle picker production verification — 2026-10-22
+
+Interaction commit `764ca46` was pushed to main and deployed as Cloudflare version `ef3226fe-031b-412a-bafd-3af7f31ff54a` at 100%. All 460 tests pass, including 16 UI cases for direct angle selection, stable media IDs, rapid changes, shared preparation failures, callback isolation, upload retry deduplication and full-angle arrow/swipe navigation. Changed-file lint, TypeScript validation and the release OpenNext build pass.
+
+A local browser fixture using the real UI and synthetic transports verified the 390px layout without page overflow, keyboard focus/activation, preserved primary images during preparation, and a failed save retried with one render and two uploads. Its initial counters remained one summary and zero design/context/render/upload operations before an uncached angle was selected.
+
+On the real PVC product, the browser directly selected missing angle 7 while only angles 1–3 were ready. The current image stayed visible, angle 7 became selected and saved successfully, and angles 4–6 remained ungenerated. Reloading retained the new preview. Zooming, navigating the lightbox and returning to the product kept the selected image consistent. Home, shop, product, account-provider and checkout-config routes returned HTTP 200. No design or order was edited.
