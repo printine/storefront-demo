@@ -2,9 +2,9 @@
 
 import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
-import type { BasePlate } from "@printine/designer";
+import type { BasePlate } from "@printine/pod-editor";
 
-const Renderer = dynamic(() => import("@printine/designer/semi-renderer")
+const Renderer = dynamic(() => import("@printine/pod-editor/semi-renderer")
   .then(module => module.PrintineSemiRenderer).catch(() => () => null), { ssr: false });
 const EMPTY_VIEW: BasePlate["renders"][number] = { id: -1, image: "", render_areas: [] };
 const EMPTY_DATA = {};
