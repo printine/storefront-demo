@@ -14,6 +14,12 @@ The SemiRenderer and PixelMap chunks in the published 0.1.15 package matched the
 
 Derived angles use renderer version `placement-colors-v2` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
 
+## Angle navigation
+
+The saved-design gallery lists every available angle in manifest order. Existing previews switch immediately; selecting an empty slot prepares that specific angle without generating intervening views. The previous image remains visible with a preparation indicator. The latest selection wins, so a superseded result cannot replace the selected image. Idle SDK composition is paused while its model and texture caches remain reusable.
+
+Entering the page still reads only the saved summary and existing images. Editable data and model context load only after an uncached angle is requested (or when a legacy draft has no initial cover). Failed angles can be retried in place. If saving fails, the generated local image stays usable and **Retry save** resends the same image without rendering it again. Keyboard arrows, Home and End move focus through the angle picker; Enter or Space activates the focused angle. Small screens scroll the picker horizontally.
+
 ## Validation
 
 - 448 storefront tests pass, including ownership/revision checks, cache isolation, order immutability and existing Google/Stripe behavior.
@@ -31,3 +37,11 @@ Storefront implementation `82a0bd5`, production-preservation merge `77a65ba`, an
 On the original `/products/printine/pvc-9fb78a58` route, the authenticated browser showed the saved primary immediately after its summary loaded. Selecting **Load another view** generated the corrected second angle: white body, black front strap, red rear strap. The new preview saved successfully; reloading the page and selecting that angle again retained the correct colors. No design was edited or resaved, and no cart/order/payment action was taken.
 
 Public checks returned HTTP 200 for home, shop, the product route, `/api/store/account/providers` and `/api/store/checkout/config`. These confirm route availability, not a new sign-in or payment transaction. The primary local checkout was fast-forwarded to the release, and a frozen-lockfile install reproduced the patched SDK dependency successfully.
+
+## Angle picker production verification — 2026-10-22
+
+Interaction commit `764ca46` was pushed to main and deployed as Cloudflare version `ef3226fe-031b-412a-bafd-3af7f31ff54a` at 100%. All 460 tests pass, including 16 UI cases for direct angle selection, stable media IDs, rapid changes, shared preparation failures, callback isolation, upload retry deduplication and full-angle arrow/swipe navigation. Changed-file lint, TypeScript validation and the release OpenNext build pass.
+
+A local browser fixture using the real UI and synthetic transports verified the 390px layout without page overflow, keyboard focus/activation, preserved primary images during preparation, and a failed save retried with one render and two uploads. Its initial counters remained one summary and zero design/context/render/upload operations before an uncached angle was selected.
+
+On the real PVC product, the browser directly selected missing angle 7 while only angles 1–3 were ready. The current image stayed visible, angle 7 became selected and saved successfully, and angles 4–6 remained ungenerated. Reloading retained the new preview. Zooming, navigating the lightbox and returning to the product kept the selected image consistent. Home, shop, product, account-provider and checkout-config routes returned HTTP 200. No design or order was edited.
