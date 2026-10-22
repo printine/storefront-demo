@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, PackageOpen } from "lucide-react";
+import { ArrowRight, ArrowUpRight, MapPin, PackageOpen, UserRound } from "lucide-react";
 import { AddressBook } from "@/components/AddressBook";
 import { AccountMenuItems, useStoreNavigation } from "@/components/StoreMenus";
 import { money } from "@/lib/catalog";
@@ -133,13 +133,13 @@ export default function AccountPage() {
   return <div className="w account-page">
     <header className="account-header">
       <div><div className="ey">MY ACCOUNT</div><h1>Welcome back, {auth.firstName}.</h1><p>{auth.email}</p></div>
-      <span className="account-avatar" aria-hidden="true">{auth.firstName.slice(0, 1).toUpperCase()}</span>
+      <Link className="account-shop-link" href="/shop">Continue shopping <ArrowRight size={17} aria-hidden="true" /></Link>
     </header>
     <div className="account-layout">
       <aside className="account-sidebar">
         <div className="account-sidebar-label">ACCOUNT MENU</div>
         <nav aria-label="Account sections"><AccountMenuItems items={navigation.account} activeHref={tab === "overview" ? "/account" : `/account?section=${tab}`} /></nav>
-        <button className="account-signout" type="button" onClick={logout} disabled={pending}>Sign out <span aria-hidden="true">↗</span></button>
+        <button className="account-signout" type="button" onClick={logout} disabled={pending}>Sign out <span aria-hidden="true">→</span></button>
       </aside>
       <div className="account-content">
         {cartSyncError ? <p className="err" role="alert">Your bag could not sync: {cartSyncError} <button type="button" onClick={() => void retryCartSync().catch(() => {})}>Try again</button></p> : null}
@@ -157,11 +157,11 @@ export default function AccountPage() {
 
 function AccountOverview({ profile, orders, ordersLoading, ordersError, addressCount, onNavigate }: { profile: CustomerProfile; orders: StoreOrder[]; ordersLoading: boolean; ordersError: string; addressCount: number | null; onNavigate: (tab: Tab) => void }) {
   return <section className="account-overview">
-    <div className="account-section-heading"><div className="ey">AT A GLANCE</div><h2>Your space, all in one place.</h2><p>Keep your details ready and find what you need quickly.</p></div>
+    <div className="account-section-heading"><div className="ey">THE LITTLE DETAILS</div><h2>Make yourself at home.</h2><p>Your orders, addresses, and account details, all together.</p></div>
     <div className="account-overview-grid">
-      <button type="button" onClick={() => onNavigate("orders")} className="account-feature-card"><span>01 / ORDERS</span><strong>{ordersError ? "Orders unavailable" : ordersLoading ? "Loading orders…" : `${orders.length} saved ${orders.length === 1 ? "order" : "orders"}`}</strong><small>Your checkout history</small><b aria-hidden="true">↗</b></button>
-      <button type="button" onClick={() => onNavigate("addresses")} className="account-feature-card"><span>02 / ADDRESSES</span><strong>{addressCount === null ? "Saved addresses" : `${addressCount} saved ${addressCount === 1 ? "address" : "addresses"}`}</strong><small>Manage your shipping details</small><b aria-hidden="true">↗</b></button>
-      <button type="button" onClick={() => onNavigate("profile")} className="account-feature-card"><span>03 / ACCOUNT</span><strong>Profile &amp; security</strong><small>Update your details or password</small><b aria-hidden="true">↗</b></button>
+      <button type="button" onClick={() => onNavigate("orders")} className="account-feature-card"><span className="account-feature-icon"><PackageOpen size={21} strokeWidth={1.5} aria-hidden="true" /></span><span>ORDERS</span><strong>{ordersError ? "Orders unavailable" : ordersLoading ? "Loading orders…" : `${orders.length} saved ${orders.length === 1 ? "order" : "orders"}`}</strong><small>Your checkout history</small><ArrowRight className="account-feature-arrow" size={18} aria-hidden="true" /></button>
+      <button type="button" onClick={() => onNavigate("addresses")} className="account-feature-card"><span className="account-feature-icon"><MapPin size={21} strokeWidth={1.5} aria-hidden="true" /></span><span>ADDRESSES</span><strong>{addressCount === null ? "Saved addresses" : `${addressCount} saved ${addressCount === 1 ? "address" : "addresses"}`}</strong><small>Manage your shipping details</small><ArrowRight className="account-feature-arrow" size={18} aria-hidden="true" /></button>
+      <button type="button" onClick={() => onNavigate("profile")} className="account-feature-card"><span className="account-feature-icon"><UserRound size={21} strokeWidth={1.5} aria-hidden="true" /></span><span>ACCOUNT</span><strong>Profile &amp; security</strong><small>Update your details or password</small><ArrowRight className="account-feature-arrow" size={18} aria-hidden="true" /></button>
     </div>
     <div className="account-overview-bottom"><div><div className="ey">PROFILE</div><h3>{profile.firstName} {profile.lastName}</h3><p>{profile.email}</p></div><button className="account-text-link" type="button" onClick={() => onNavigate("profile")}>Edit profile <span aria-hidden="true">↗</span></button></div>
   </section>;

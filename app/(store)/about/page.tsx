@@ -13,7 +13,7 @@ export default function AboutPage() {
       <div className="info-callout"><span>✳</span><div><strong>Your idea is the starting point.</strong><p>Explore the catalog and imagine the everyday object only you could make.</p></div></div>
       <h2>A storefront example for developers</h2>
       <p>The reference implementation uses Next.js, React and TypeScript, with a store admin for products, content, delivery settings and test orders. It connects to Printine through the unified Gateway.</p>
-      <p>{SOURCE_CODE_URL ? <>The source is available on <a href={SOURCE_CODE_URL}>GitHub</a> so you can explore the implementation and run your own demo.</> : "A public source release is planned after the demo has completed validation."}</p>
+      <p>A public source release is being prepared. Follow the project on <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
       <Link className="btn dark" href="/shop">Try the demo ↗</Link>
     </InfoPage>
   );

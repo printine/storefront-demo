@@ -31,7 +31,7 @@ export default function HomePage() {
             <p>Turn a favorite photo, a name, or a little inspiration into something you’ll love to wear, carry, or give.</p>
             <div className="hero-actions">
               <Link className="btn dark hero-primary" href="/shop">Find your canvas <span aria-hidden="true">↗</span></Link>
-              {SOURCE_CODE_URL ? <a className="hero-secondary" href={SOURCE_CODE_URL}>View on GitHub <span aria-hidden="true">↗</span></a> : <Link className="hero-secondary" href="/about">About this demo <span aria-hidden="true">→</span></Link>}
+              <a className="hero-secondary" href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">View on GitHub <span aria-hidden="true">↗</span></a>
             </div>
             <ul className="hero-proof">
               <li><b>01</b> Pick a product</li>

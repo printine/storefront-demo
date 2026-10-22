@@ -27,5 +27,5 @@ function FooterLinks({ items }: { items: ResolvedMenuItem[] }) {
 }
 
 export function AccountMenuItems({ items, activeHref }: { items: ResolvedMenuItem[]; activeHref: string }) {
-  return <>{items.map((item) => <div key={item.id}>{item.href === "#" ? <span className="account-menu-group-label">{item.label}</span> : <Link href={item.href} className={`account-nav-item ${activeHref === item.href ? "active" : ""}`} aria-current={activeHref === item.href ? "page" : undefined}><span>{item.label}</span><span aria-hidden="true">↗</span></Link>}{item.children.length ? <div className="account-menu-nested"><AccountMenuItems items={item.children} activeHref={activeHref} /></div> : null}</div>)}</>;
+  return <>{items.map((item) => <div key={item.id}>{item.href === "#" ? <span className="account-menu-group-label">{item.label}</span> : <Link href={item.href} className={`account-nav-item ${activeHref === item.href ? "active" : ""}`} aria-current={activeHref === item.href ? "page" : undefined}><span>{item.label}</span><span aria-hidden="true">→</span></Link>}{item.children.length ? <div className="account-menu-nested"><AccountMenuItems items={item.children} activeHref={activeHref} /></div> : null}</div>)}</>;
 }

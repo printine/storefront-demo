@@ -59,12 +59,12 @@ export function StoreShell({ children, navigation }: { children: React.ReactNode
       <footer>
         <div className="w">
           <div className="footer-top">
-            <div className="footer-brand"><div className="logo">canvas<span>&</span>co.</div><p>A print on demand storefront demo by Printine. Customize products and explore test checkout.</p>{SOURCE_CODE_URL ? <a className="footer-demo-link" href={SOURCE_CODE_URL}>View the source on GitHub ↗</a> : <Link className="footer-demo-link" href="/about">About the Printine demo ↗</Link>}</div>
+            <div className="footer-brand"><div className="logo">canvas<span>&</span>co.</div><p>A print on demand storefront demo by Printine. Customize products and explore test checkout.</p><a className="footer-demo-link" href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">GitHub repository <span aria-hidden="true">↗</span></a></div>
             <div className="footer-links">
               <FooterMenuItems items={navigation.footer} />
             </div>
           </div>
-          <div className="footer-bottom"><span>© {new Date().getFullYear()} Canvas & Co.</span><span>Powered by Printine · Demo storefront</span></div>
+          <div className="footer-bottom"><span>© {new Date().getFullYear()} Canvas & Co.</span><div className="footer-credits"><span>Demo storefront</span><a href="https://developers.printine.dev/" target="_blank" rel="noopener noreferrer">Powered by Printine <span aria-hidden="true">↗</span></a></div></div>
         </div>
       </footer>
     </StoreNavigationContext.Provider>

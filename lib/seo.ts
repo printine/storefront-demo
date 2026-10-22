@@ -4,8 +4,7 @@ export const SITE_NAME = "Printine Demo";
 export const SITE_TITLE = "Print on Demand Demo | Printine";
 export const SITE_DESCRIPTION = "Try Printine's print on demand demo. Customize products, preview your designs, and explore a storefront with test checkout. No payment or live production.";
 export const SITE_URL = new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://demo.printine.dev").origin;
-// Set this only after the source repository is publicly accessible.
-export const SOURCE_CODE_URL = process.env.NEXT_PUBLIC_SOURCE_CODE_URL || null;
+export const SOURCE_CODE_URL = process.env.NEXT_PUBLIC_SOURCE_CODE_URL || "https://github.com/printine/storefront-demo";
 export const NO_INDEX: Metadata["robots"] = { index: false, follow: false };
 export const canonicalUrl = (path: string) => new URL(path, SITE_URL).toString();
 
