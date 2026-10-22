@@ -1,5 +1,7 @@
 export type PersonalizationMode = "ready_to_buy" | "easy_customize" | "full_custom";
 
+export type ArtworkKind = "shirt" | "hoodie" | "mug" | "bag" | "phone" | "notebook" | "cap" | "canvas";
+
 export type FieldType =
   | "image"
   | "text"
@@ -63,7 +65,7 @@ export type StoreProduct = {
   template?: EasyTemplate;
   options: ProductOption[];
   variants: ProductVariant[];
-  cardKind: "shirt" | "hoodie" | "mug" | "bag" | "phone";
+  cardKind: ArtworkKind;
   badge?: string;
 };
 

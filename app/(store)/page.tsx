@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { ProductGridLoading } from "@/components/ProductGridLoading";
 import Image from "next/image";
-import { ProductArtwork } from "@/components/ProductArtwork";
+import { artworkKindFor, ProductArtwork, ProductPlaceholder } from "@/components/ProductArtwork";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
 import { listCategories, listCollections } from "@/lib/server/catalog";
 import { publishedStorefrontProducts } from "@/lib/server/products";
@@ -54,7 +54,7 @@ export default function HomePage() {
           <div className="cats">
             {homeCategories.map((category, index) => (
               <Link className={`cat cat--${tileColors[index % tileColors.length]}`} href={`/shop?category=${encodeURIComponent(category.slug)}`} key={category.id}>
-                <div className="cat__art">{category.imageUrl ? <Image className="cat__uploaded-image" src={category.imageUrl} alt="" fill unoptimized /> : <span className="cat__initial" aria-hidden="true">{category.name.charAt(0)}</span>}</div>
+                <div className="cat__art" aria-hidden="true">{category.imageUrl ? <Image className="cat__uploaded-image" src={category.imageUrl} alt="" fill unoptimized /> : <ProductArtwork kind={artworkKindFor(category.name, category.slug)} />}</div>
                 <div className="cat__bottom"><div><small>Explore category</small><strong>{category.name}</strong></div><span aria-hidden="true">↗</span></div>
               </Link>
             ))}
@@ -84,7 +84,16 @@ function HomeCatalog() {
   const products = publishedStorefrontProducts().map(storefrontProduct).filter((item) => item !== null);
   const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
   return <>
-      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}
+      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="collection-cards">{featuredCollections.map((collection) => {
+        const items = products.filter((product) => product.collectionIds.includes(collection.id));
+        return <Link className="collection-card" href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>
+          <div className="collection-card__stack" aria-hidden="true">{collection.imageUrl
+            ? <span className="collection-card__thumb"><Image src={collection.imageUrl} alt="" fill unoptimized /></span>
+            : items.slice(0, 3).map((product) => <span className="collection-card__thumb" key={product.id}>{product.imageUrl ? <Image src={product.imageUrl} alt="" fill unoptimized /> : <ProductPlaceholder title={product.title} />}</span>)}</div>
+          <div className="collection-card__body"><strong>{collection.name}</strong><small>{items.length} {items.length === 1 ? "product" : "products"}</small></div>
+          <span className="collection-card__arrow" aria-hidden="true">↗</span>
+        </Link>;
+      })}</div></div></section> : null}
 
       <section className="sec home-section home-section--products" aria-labelledby="popular-title">
         <div className="w">

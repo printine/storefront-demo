@@ -22,6 +22,8 @@ import { EasyCustomProductState } from "@/components/EasyCustomProductState";
 import { EasyCustomProductGallery } from "@/components/EasyCustomProductGallery";
 import { EasyRendererPreparation } from "@/components/EasyRendererPreparation";
 import { ProductDetailLoading } from "@/components/ProductGridLoading";
+import { VariantTintScope } from "@/components/VariantTint";
+import { variantTint } from "@/lib/variant-tint";
 import { hasPackageMeasurements, productDetailPresentation, type ProductDetailSource } from "@/lib/easy-product-details";
 
 const measure = (value: number | null | undefined, unit: string) => value === null || value === undefined ? "—" : `${value.toLocaleString()} ${unit}`;
@@ -115,7 +117,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
     }
     const media = mergeProductMedia(uploadedMedia(product.imageIds, product.imageUrls, product.title, product.imageAltTexts), sourceMediaForProduct(source, product, preview), product.mediaPreferences, product.sourceImageHidden);
     const images = media.filter((item) => item.type === "image").map((item) => item.url);
-    const grid = <div className="printine-store-detail__grid">
+    const grid = <VariantTintScope className="printine-store-detail__grid" initial={(product.sourceKind === "manual" && !preview) || readyToBuy ? variantTint(activeVariants[0]?.title) : null}>
         <div className="printine-store-detail__media">
           {fullCustom ? <FullCustomProductGallery images={images} media={media} title={product.title} /> : easyCustom ? <EasyCustomProductGallery images={images} media={media} title={product.title} /> : <StoreProductGallery images={images} media={media} title={product.title} />}
         </div>
@@ -131,6 +133,11 @@ export default async function PrintineProductPage({ params, searchParams }: Page
             <p className="printine-store-detail__price">{startingPrice === null ? "Price pending" : `${activeVariants.length > 1 ? "From " : ""}$${(startingPrice / 100).toFixed(2)}`}</p>
             <div className="integration-callout">{preview ? "This is an admin preview. Open the published product to purchase it." : "Customization and checkout for Printine products will be connected in the next phase."}</div>
           </>}
+          {preview ? null : <ul className="purchase-assurance">
+            <li><span aria-hidden="true">✳</span>Printed on demand, just for you</li>
+            <li><span aria-hidden="true">↗</span>Shipping options and prices shown at checkout</li>
+            <li><span aria-hidden="true">✓</span>Test checkout: no payment is collected</li>
+          </ul>}
           <div className="printine-store-detail__accordions">
             <details open>
               <summary>Details</summary>
@@ -157,7 +164,7 @@ export default async function PrintineProductPage({ params, searchParams }: Page
             </details>
           </div>
         </div>
-      </div>;
+      </VariantTintScope>;
     return <main className="w printine-store-detail">
       {preview ? <div className="printine-store-detail__preview-note" role="status"><span><b>Preview</b> · {product.status === "draft" ? "Draft" : "Published"} · Showing saved product data. Only signed-in admins can see this preview.</span><Link href={`/admin/products/${product.id}`}>Back to editor</Link></div> : null}
       <Link href="/shop">← Back to shop</Link>

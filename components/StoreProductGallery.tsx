@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import dynamic from "next/dynamic";
 import { ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import type { ProductMediaItem } from "@/lib/product-media";
+import { ProductPlaceholder } from "./ProductArtwork";
 
 const ProductMediaLightbox = dynamic(() => import("./ProductMediaLightbox"), { ssr: false });
 const scrollBehavior = (): ScrollBehavior => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
@@ -64,7 +65,7 @@ export function StoreProductGallery({ images, title, altTexts = [], media, onSel
     node?.scrollBy({ left: direction * node.clientWidth * .8, behavior: scrollBehavior() });
   }
 
-  if (!items.length) return <div className="printine-store-detail__image product-gallery__stage"><div className="printine-store-detail__placeholder" aria-hidden="true">{title.charAt(0)}</div>{stageOverlay}</div>;
+  if (!items.length) return <div className="printine-store-detail__image product-gallery__stage"><ProductPlaceholder className="printine-store-detail__placeholder" title={title} large />{stageOverlay}</div>;
   const item = items[active];
   const poster = items.find((entry) => entry.type === "image")?.url;
   return <div className="printine-store-detail__gallery" onKeyDown={event => {

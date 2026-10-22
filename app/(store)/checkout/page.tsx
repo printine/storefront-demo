@@ -11,6 +11,7 @@ import { listAddresses } from "@/lib/customer-addresses";
 import { normalizeCountryCode } from "@/lib/countries";
 import { getShippingQuotes, listShippingDestinations, type CheckoutShippingOption } from "@/lib/shipping-client";
 import type { Address } from "@/lib/types";
+import { ProductPlaceholder } from "@/components/ProductArtwork";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -251,7 +252,7 @@ export default function CheckoutPage() {
             const imageUrl = line.item.personalizationMode ? line.item.previewUrl : line.product?.imageUrl;
             return <div className="checkout-summary-line" key={line.item.id}>
               <div className="checkout-summary-line__image" aria-hidden="true">
-                {imageUrl ? <img src={imageUrl} alt="" /> : <span>{line.product?.title.charAt(0) ?? "?"}</span>}
+                {imageUrl ? <img src={imageUrl} alt="" /> : <ProductPlaceholder title={line.product?.title ?? ""} />}
               </div>
               <div className="checkout-summary-line__details">
                 <strong>{line.product?.title ?? "Product unavailable"}</strong>
