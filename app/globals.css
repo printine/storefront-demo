@@ -5679,37 +5679,6 @@ button.filter-option:hover {
   z-index: -1;
 }
 
-.saved-design-gallery-status {
-  margin-top: 14px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #6b685f;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-}
-
-.saved-design-gallery-status p {
-  flex-basis: 100%;
-  margin: 8px 0;
-  color: #9c3d28;
-}
-
-.saved-design-gallery-status button {
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.saved-design-gallery-status button:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
 .full-custom-page__editor-error {
   position: fixed;
   z-index: 9999;
@@ -8152,4 +8121,267 @@ nav.desk {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
+}
+
+/* Saved designs: each angle is prepared only when requested. */
+.saved-design-view-preparing {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 28px);
+  padding: 9px 12px;
+  border: 1px solid #d9decb;
+  border-radius: 24px;
+  background: #f8faf2f2;
+  color: #435039;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.saved-design-view-preparing svg { flex: none; animation: saved-design-picker-spin 1s linear infinite; }
+.saved-design-view-error { margin: 10px 0 0; color: #93432f; font-size: 12px; line-height: 1.5; }
+
+.saved-design-picker {
+  min-width: 0;
+  margin-top: 18px;
+  color: #29271f;
+}
+
+.saved-design-picker__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.saved-design-picker__header strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.saved-design-picker__header > span {
+  color: #6b655b;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-design-picker__hint {
+  margin: 5px 0 11px;
+  color: #6b655b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.saved-design-picker__strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  scrollbar-width: thin;
+  scrollbar-color: #cbc5b9 transparent;
+  padding: 3px 3px 8px;
+}
+
+.saved-design-picker__item {
+  flex: 1 0 58px;
+  min-width: 0;
+  max-width: 96px;
+  text-align: center;
+}
+
+.saved-design-picker__choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+
+.saved-design-picker__visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid #ddd6ca;
+  border-radius: 9px;
+  background: #f6f3ec;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+
+.saved-design-picker__visual img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  user-select: none;
+  background: #fff;
+}
+
+.saved-design-picker__choice:hover .saved-design-picker__visual {
+  border-color: #a69c8c;
+  background: #f0ebe0;
+}
+
+.saved-design-picker__choice.is-selected .saved-design-picker__visual {
+  border-color: #bd533e;
+  box-shadow: inset 0 0 0 1px #bd533e;
+}
+
+.saved-design-picker__choice.is-selected .saved-design-picker__name {
+  color: #94412f;
+  font-weight: 650;
+}
+
+.saved-design-picker__choice.is-pending {
+  cursor: progress;
+}
+
+.saved-design-picker__choice.is-pending .saved-design-picker__visual {
+  border-color: #9eaa87;
+  background: #eef0e6;
+}
+
+.saved-design-picker__choice.is-failed .saved-design-picker__visual {
+  border-color: #c79180;
+  background: #faf0eb;
+  color: #93432f;
+}
+
+.saved-design-picker__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 5px;
+  color: #71695d;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.saved-design-picker__choice.is-failed .saved-design-picker__empty {
+  color: #93432f;
+}
+
+.saved-design-picker__number {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  color: #746b5e;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-design-picker__selected {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #bd533e;
+  color: #fff;
+}
+
+.saved-design-picker__name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #625b50;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.saved-design-picker__save-status {
+  display: block;
+  margin-top: 4px;
+  color: #746b5e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.saved-design-picker__retry-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #94412f;
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.printine-store-detail__gallery .saved-design-picker button:focus-visible,
+.saved-design-picker button:focus-visible {
+  outline: 2px solid #405f4a;
+  outline-offset: 2px;
+}
+
+.saved-design-picker__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.saved-design-picker__spinner {
+  animation: saved-design-picker-spin 1s linear infinite;
+}
+
+@keyframes saved-design-picker-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 760px) {
+  .saved-design-picker__item {
+    flex: 0 0 72px;
+  }
+
+  .saved-design-picker__strip {
+    gap: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saved-design-picker__visual {
+    transition: none;
+  }
+
+  .saved-design-picker__spinner,
+  .saved-design-view-preparing svg {
+    animation: none;
+  }
 }

@@ -14,6 +14,12 @@ The SemiRenderer and PixelMap chunks in the published 0.1.15 package matched the
 
 Derived angles use renderer version `placement-colors-v2` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
 
+## Angle navigation
+
+The saved-design gallery lists every available angle in manifest order. Existing previews switch immediately; selecting an empty slot prepares that specific angle without generating intervening views. The previous image remains visible with a preparation indicator. The latest selection wins, so a superseded result cannot replace the selected image. Idle SDK composition is paused while its model and texture caches remain reusable.
+
+Entering the page still reads only the saved summary and existing images. Editable data and model context load only after an uncached angle is requested (or when a legacy draft has no initial cover). Failed angles can be retried in place. If saving fails, the generated local image stays usable and **Retry save** resends the same image without rendering it again. Keyboard arrows, Home and End move focus through the angle picker; Enter or Space activates the focused angle. Small screens scroll the picker horizontally.
+
 ## Validation
 
 - 448 storefront tests pass, including ownership/revision checks, cache isolation, order immutability and existing Google/Stripe behavior.
