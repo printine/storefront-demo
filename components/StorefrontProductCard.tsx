@@ -1,4 +1,5 @@
 import { ProductCardImage } from "./ProductCardImage";
+import { ProductPlaceholder } from "./ProductArtwork";
 import Link from "next/link";
 import type { StorefrontProduct } from "@/lib/storefront-products";
 
@@ -13,7 +14,7 @@ export function StorefrontProductCard({ product }: { product: StorefrontProduct 
   return <Link className="p printine-store-card" href={`/products/printine/${encodeURIComponent(product.slug)}`}>
     <div className="pi">
       <span className="product-badge">{modeLabels[product.customizationMode]}</span>
-      {product.imageUrl ? <ProductCardImage key={product.imageUrl} src={product.imageUrl} placeholder={product.title.charAt(0)} /> : <span className="printine-store-placeholder" aria-hidden="true">{product.title.charAt(0)}</span>}
+      {product.imageUrl ? <ProductCardImage key={product.imageUrl} src={product.imageUrl} title={product.title} /> : <ProductPlaceholder title={product.title} />}
       <span className="product-arrow" aria-hidden="true">↗</span>
     </div>
     <div className="product-card__meta"><span>{product.sourceKind === "manual" ? "Canvas & Co." : "Printine"}</span><span>{product.activeVariantCount} SKU{product.activeVariantCount === 1 ? "" : "s"}</span></div>

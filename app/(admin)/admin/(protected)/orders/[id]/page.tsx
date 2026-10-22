@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { orderPaymentDetails, orderPaymentLabels } from "@/lib/checkout-payment";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
@@ -43,14 +44,14 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     <div className="head order-head"><div><Link className="back-link" href="/admin/orders">← Back to orders</Link><div className="eyebrow">STORE DEMO ORDER</div><h1>Order #{order.orderNo}</h1><p className="muted">Placed <time dateTime={created.toISOString()}>{placedDate} at {placedTime}</time> · {order.customerId ? "Account checkout" : "Guest checkout"}</p></div></div>
     <div className="order-page__state-grid" aria-label="Order status">
       <div><span>Order</span><strong>Saved</strong><small>Checkout recorded</small></div>
-      <div><span>Customer payment</span><strong>Not charged</strong><small>Demo checkout · Printine paid separately</small></div>
+      <div><span>Customer payment</span><strong>{orderPaymentLabels[order.paymentStatus]}</strong><small>{orderPaymentDetails[order.paymentStatus]}</small></div>
       <div><span>Fulfillment</span><strong>{fulfillmentLabel}</strong><small>{fulfillmentOrders.length} {fulfillmentOrders.length === 1 ? "fulfillment order" : "fulfillment orders"} · status across all providers</small></div>
     </div>
     <div className="editor"><div className="stack">
       {printineGroups.map((group) => <PrintineFulfillment key={group.id} orderId={order.id} fulfillmentOrderId={group.id} externalOrderId={group.externalOrderId} requiredAppId={group.appId} requiredEnvironment={group.environment} connectedAppId={connectedPrintine?.appId ?? null} connectedEnvironment={connectedPrintine?.environment ?? null} canPay={actor.role === "owner" || actor.role === "admin"} items={group.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity, index: entry.index }))} />)}
       {storeGroup && fulfillment && <OrderFulfillment key={[fulfillment.status, ...fulfillment.holds.map((hold) => hold.id), ...fulfillment.tracking.map((row) => row.id)].join(":")} orderId={order.id} items={storeGroup.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity }))} initialFulfillment={fulfillment} reviewRequired={storeGroup.reviewRequired} />}
       <OrderItems orderId={order.id} items={order.items} />
-      <div className="box"><h3>Totals</h3><div className="order-summary"><div><span>Subtotal</span><strong>{money(Math.round(order.subtotal * 100))}</strong></div><div><span>{order.shippingMethod} shipping</span><strong>{money(Math.round(order.shipping * 100))}</strong></div><div className="order-total"><span>Total · not charged</span><strong>{money(Math.round(order.total * 100))}</strong></div></div></div>
+      <div className="box"><h3>Totals</h3><div className="order-summary"><div><span>Subtotal</span><strong>{money(Math.round(order.subtotal * 100))}</strong></div><div><span>{order.shippingMethod} shipping</span><strong>{money(Math.round(order.shipping * 100))}</strong></div><div className="order-total"><span>Total · {order.paymentStatus === "paid" ? "paid with Stripe (test)" : order.paymentStatus === "not_required" ? "not charged" : "unpaid"}</span><strong>{money(Math.round(order.total * 100))}</strong></div></div></div>
     <OrderTimeline key={order.id} orderId={order.id} actorName={actor.name} createdAt={order.createdAt} addressUpdatedAt={order.addressUpdatedAt} initialComments={comments} fulfillmentEvents={fulfillmentEvents} printineChangeEvents={printineChangeEvents} />
     </div><aside className="stack"><OrderNotes orderId={order.id} initialNote={note} /><div className="box"><h3>Tags</h3>{tags.length ? <div className="orders-page__tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : <p className="muted">No tags yet. Select this order on the order list to add tags.</p>}</div><div className="box"><h3>Customer</h3><b>{order.address.firstName} {order.address.lastName}</b><p>{order.email}<br />{order.customerId ? "Linked to customer account" : "Guest checkout"}</p></div><ShippingAddressEditor orderId={order.id} initialAddress={order.address} addressUpdatedAt={order.addressUpdatedAt} lockedForPrintine={Boolean(printine)} /></aside></div>
   </section>;

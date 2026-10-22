@@ -26,7 +26,7 @@ export function getDb(): DatabaseSync {
     return durable.db;
   }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 45 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 47 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -79,6 +79,11 @@ function initialize(db: DatabaseSync) {
   migrateOrderPreviews(db);
   migrateFulfillmentOrders(db);
   db.exec("CREATE INDEX IF NOT EXISTS printine_order_requests_fulfillment ON printine_order_requests(fulfillment_order_id)");
+  const orderColumns = new Set((db.prepare("PRAGMA table_info(demo_orders)").all() as { name: string }[]).map(column => column.name));
+  for (const [column, type] of [["payment_status", "TEXT NOT NULL DEFAULT 'not_required'"], ["payment_provider", "TEXT"], ["stripe_session_id", "TEXT"], ["stripe_payment_intent_id", "TEXT"], ["paid_at", "INTEGER"]]) {
+    if (!orderColumns.has(column)) db.exec(`ALTER TABLE demo_orders ADD COLUMN ${column} ${type}`);
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS demo_orders_stripe_session ON demo_orders(stripe_session_id)");
   if (!(db.prepare("PRAGMA table_info(printine_change_intents)").all() as { name: string }[]).some(column => column.name === "actor_name")) {
     db.exec("ALTER TABLE printine_change_intents ADD COLUMN actor_name TEXT");
   }
@@ -90,7 +95,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 45;
+  globalDb.__printineSchemaVersion = 47;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {

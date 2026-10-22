@@ -7,6 +7,7 @@ import { money } from "@/lib/catalog";
 import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
 import { usePurchasableProducts } from "@/lib/use-purchasable-products";
 import { removeItem, retryCartSync, updateQty, useStore } from "@/lib/store";
+import { ProductPlaceholder } from "@/components/ProductArtwork";
 
 export default function CartPage() {
   const { cart, authReady, cartSyncError } = useStore();
@@ -58,7 +59,7 @@ export default function CartPage() {
           {error ? <p className="err" role="alert">{error}</p> : null}
           {loading ? <div className="cart-page__loading" role="status">Loading your bag…</div> : lines.map(({ item, product, variant }) => (
             <article className="cart-line" key={item.id}>
-              <div className="cart-line__image">{(item.personalizationMode ? item.previewUrl : product?.imageUrl) ? <img src={(item.personalizationMode ? item.previewUrl : product?.imageUrl)!} alt="" /> : <span aria-hidden="true">{product?.title.charAt(0) ?? "?"}</span>}</div>
+              <div className="cart-line__image">{(item.personalizationMode ? item.previewUrl : product?.imageUrl) ? <img src={(item.personalizationMode ? item.previewUrl : product?.imageUrl)!} alt="" /> : <ProductPlaceholder title={product?.title ?? ""} />}</div>
               <div className="cart-line__details">
                 {product ? <Link className="cart-line__title" href={`/products/printine/${encodeURIComponent(product.slug)}`}>{product.title}</Link> : <strong className="cart-line__title">Product unavailable</strong>}
                 <p className="cart-line__variant">{variant ? item.specificationTitle || variant.title : "This item is no longer available."}</p>

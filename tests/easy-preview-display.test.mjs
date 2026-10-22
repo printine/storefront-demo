@@ -7,15 +7,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
-function loadComponent(name) {
+function loadModule(name) {
   const file = resolve(`components/${name}.tsx`), mod = new Module(file), require = createRequire(file);
-  mod.require = id => id === "next/dynamic" ? () => () => null : require(id);
+  mod.require = id => id === "next/dynamic" ? () => () => null : id.startsWith("./") ? loadModule(id.slice(2)) : require(id);
   mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
     esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText, file);
-  return mod.exports[name];
+  return mod.exports;
 }
+const loadComponent = name => loadModule(name)[name];
 const Gallery = loadComponent("StoreProductGallery");
 const Loading = loadComponent("EasyPreviewLoading");
 const media = [

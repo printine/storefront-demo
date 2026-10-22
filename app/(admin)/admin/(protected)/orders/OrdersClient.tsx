@@ -1,6 +1,7 @@
 "use client";
 
 import { notifyOrderCountsChanged } from "@/lib/admin/order-counts";
+import { orderPaymentLabels } from "@/lib/checkout-payment";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -122,7 +123,7 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
       ["Order", "Placed at (UTC)", "Order type", "Customer", "Email", "Items", "Subtotal", "Shipping", "Total", "Customer payment", "Printine payment", "Fulfillment", "Tags"].map(quote).join(","),
       ...rows.map((order) => [order.orderNo, placedAt(order.createdAt).iso, "Store demo", order.address.firstName + " " + order.address.lastName, order.email,
         order.items.reduce((total, item) => total + item.quantity, 0), order.subtotal, order.shipping, order.total,
-        "Not charged", order.printineFunding?.map(paymentLabel).join(" | ") || "Not applicable", fulfillmentLabels[order.fulfillmentStatus], order.tags.join(", ")].map(quote).join(",")),
+        orderPaymentLabels[order.paymentStatus], order.printineFunding?.map(paymentLabel).join(" | ") || "Not applicable", fulfillmentLabels[order.fulfillmentStatus], order.tags.join(", ")].map(quote).join(",")),
     ].join("\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -155,11 +156,11 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
       <div><div className="eyebrow">SALES <span>·</span> ORDER MANAGEMENT</div><h1>Orders</h1><p className="muted">Track shop orders, payment and fulfillment in one place.</p></div>
       <button className="btn orders-page__export" type="button" onClick={() => { setPeek(null); exportOrders(); }} disabled={!rows.length}><Download size={15} aria-hidden="true" /> Export CSV</button>
     </div>
-    <div className="orders-page__notice"><span className="orders-page__notice-dot" /><div><strong>Customer payment and Printine payment</strong><p>This demo does not charge customers. Printine fulfillment is paid separately from your Sandbox test balance after you review and confirm its quote.</p></div></div>
+    <div className="orders-page__notice"><span className="orders-page__notice-dot" /><div><strong>Customer payment and Printine payment</strong><p>Customers are charged only when Stripe test payments are turned on in Settings, and an order goes to production only after Stripe confirms payment. Printine fulfillment is paid separately from your Sandbox test balance after you review and confirm its quote.</p></div></div>
     <div className="orders-page__metrics" aria-label="Order overview">
       <div className="orders-page__metric"><span>Total orders</span><ClipboardList size={18} aria-hidden="true" /><strong>{orders.length}</strong><small>Saved checkouts</small></div>
       <div className="orders-page__metric"><span>Placed today</span><CalendarDays size={18} aria-hidden="true" /><strong>{todayCount}</strong><small>Today in UTC</small></div>
-      <div className="orders-page__metric"><span>Demo order value</span><Wallet size={18} aria-hidden="true" /><strong>{money(orderValue)}</strong><small>No payments collected</small></div>
+      <div className="orders-page__metric"><span>Demo order value</span><Wallet size={18} aria-hidden="true" /><strong>{money(orderValue)}</strong><small>{orders.some((order) => order.paymentStatus === "paid") ? "Includes Stripe test payments" : "No payments collected"}</small></div>
       <div className="orders-page__metric"><span>Needs fulfillment</span><PackageX size={18} aria-hidden="true" /><strong>{needsFulfillment}</strong><small>Includes orders on hold</small></div>
     </div>
     <div className="panel orders-page__panel">
@@ -187,7 +188,7 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "customer"} aria-label={`View customer and shipping address for order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "customer")}><span><strong className="orders-page__customer">{order.address.firstName} {order.address.lastName}</strong><span className="orders-page__subline">{order.email} · {order.customerId ? "Account" : "Guest"}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "items"} aria-label={`View ${count} ${count === 1 ? "item" : "items"} in order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "items")}><span><strong>{count} {count === 1 ? "item" : "items"}</strong><span className="orders-page__subline">{order.items[0]?.title ?? "—"}{order.items.length > 1 ? " +" + (order.items.length - 1) + " more" : ""}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><strong className="orders-page__amount">{money(order.total)}</strong></td>
-          <td><span className="orders-page__status orders-page__status--neutral">Not charged</span></td>
+          <td><span className={`orders-page__status orders-page__status--${order.paymentStatus === "paid" ? "fulfilled" : order.paymentStatus === "pending" ? "pending" : "neutral"}`}>{orderPaymentLabels[order.paymentStatus]}</span></td>
           <td>{order.printineFunding?.length ? order.printineFunding.map(entry => <div key={entry.fulfillmentOrderId} style={{ marginBlock: 5 }}>
             <span className={`orders-page__status orders-page__status--${entry.funding?.status === "captured" ? "fulfilled" : entry.funding?.mode === "manual" && ["awaiting_payment", "awaiting_funds", "awaiting_quote"].includes(entry.funding.status) ? "pending" : "neutral"}`}>{paymentLabel(entry)}</span>
             {canPay && entry.submitted && entry.funding?.mode === "manual" && !["captured", "voided"].includes(entry.funding.status) ? <div><button type="button" className="orders-page__peek-trigger" style={{ marginTop: 5, width: "auto", color: "#6253a3" }} onClick={() => { setPeek(null); setPayment({ orderIds: [order.id], fulfillmentOrderId: entry.fulfillmentOrderId }); }}>Review quote</button></div> : null}

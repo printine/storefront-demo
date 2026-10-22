@@ -1,13 +1,14 @@
 import type { NextRequest } from "next/server";
 import { customerFromRequest, publicCustomer, type CustomerRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
+import { customerSignInMethods } from "@/lib/server/google-auth";
 import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
 export function GET(request: NextRequest) {
   const customer = customerFromRequest(request);
-  return customer ? json({ customer: publicCustomer(customer) }) : error("Sign in required.", 401);
+  return customer ? json({ customer: { ...publicCustomer(customer), ...customerSignInMethods(customer.id) } }) : error("Sign in required.", 401);
 }
 
 export async function PATCH(request: NextRequest) {
@@ -25,5 +26,5 @@ export async function PATCH(request: NextRequest) {
   db.prepare("UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, updated_at = ? WHERE id = ?")
     .run(firstName, lastName, email, phone, Math.floor(Date.now() / 1000), actor.id);
   const customer = db.prepare("SELECT id, first_name, last_name, email, phone, location, status, created_at, last_login_at FROM customers WHERE id = ?").get(actor.id) as CustomerRecord;
-  return json({ customer: publicCustomer(customer) });
+  return json({ customer: { ...publicCustomer(customer), ...customerSignInMethods(customer.id) } });
 }

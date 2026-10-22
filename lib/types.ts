@@ -1,5 +1,7 @@
 export type PersonalizationMode = "ready_to_buy" | "easy_customize" | "full_custom";
 
+export type ArtworkKind = "shirt" | "hoodie" | "mug" | "bag" | "phone" | "notebook" | "cap" | "canvas";
+
 export type FieldType =
   | "image"
   | "text"
@@ -63,7 +65,7 @@ export type StoreProduct = {
   template?: EasyTemplate;
   options: ProductOption[];
   variants: ProductVariant[];
-  cardKind: "shirt" | "hoodie" | "mug" | "bag" | "phone";
+  cardKind: ArtworkKind;
   badge?: string;
 };
 
@@ -103,7 +105,8 @@ export type ConsumerStatus =
   | "Shipped"
   | "Delivered"
   | "Needs attention";
-export type OrderConsumerStatus = ConsumerStatus | "Cancelled";
+export type OrderConsumerStatus = ConsumerStatus | "Cancelled" | "Awaiting payment" | "Payment not completed";
+export type OrderPaymentStatus = "not_required" | "pending" | "paid" | "expired";
 
 export type StoreOrder = {
   fulfillmentPending?: boolean;
@@ -126,6 +129,8 @@ export type StoreOrder = {
   total: number;
   address: Address;
   status: OrderConsumerStatus;
+  paymentStatus: OrderPaymentStatus;
+  paidAt?: number;
   tracking?: string;
   fulfillments?: {
     id: string;

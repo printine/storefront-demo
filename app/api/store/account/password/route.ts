@@ -15,12 +15,16 @@ export async function POST(request: NextRequest) {
   const body = await bodyObject(request);
   const current = body?.currentPassword;
   const next = body?.newPassword;
-  if (typeof current !== "string" || !validatePassword(next)) return error("New password must be 12–128 characters.");
-  if (current === next) return error("Choose a different new password.");
+  if (!validatePassword(next)) return error("New password must be 12–128 characters.");
 
   const db = getDb();
   const row = db.prepare("SELECT password_hash FROM customers WHERE id = ?").get(customer.id) as { password_hash: string | null } | undefined;
-  if (!row?.password_hash || !verifyPassword(current, row.password_hash)) return error("Current password is incorrect.", 403);
+  if (!row) return error("Sign in required.", 401);
+  // Accounts created through Google have no password yet; the current session already proves ownership.
+  if (row.password_hash) {
+    if (typeof current !== "string" || !verifyPassword(current, row.password_hash)) return error("Current password is incorrect.", 403);
+    if (current === next) return error("Choose a different new password.");
+  }
 
   databaseTransaction(db, () => {
     db.prepare("UPDATE customers SET password_hash = ?, updated_at = ? WHERE id = ?")

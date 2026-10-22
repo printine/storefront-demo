@@ -7,7 +7,7 @@ import { enqueueCheckoutFulfillment } from "./checkout-fulfillment-jobs";
 import { frozenOrderMetadataForOrders, saveFrozenOrderItemsMetadata } from "./frozen-order-documents";
 import { countryName } from "@/lib/countries";
 import { parseAddress } from "./addresses";
-import type { Address, StoreOrder } from "@/lib/types";
+import type { Address, OrderPaymentStatus, StoreOrder } from "@/lib/types";
 import { allocateFulfillmentOrders, getDb } from "./db";
 import { listFulfillmentOrders, listFulfillmentOrdersForOrders, overallFulfillmentStatus, type OrderFulfillmentStatus } from "./fulfillment-orders";
 import { readPrintineShipments, readPrintineShippingSummary } from "../printine-shipments";
@@ -26,6 +26,7 @@ type OrderRow = {
   email: string; address_json: string; subtotal_cents: number;
   shipping_cents: number; total_cents: number; shipping_method: string; status: string; created_at: number; address_updated_at: number | null;
   fulfillment_status: "unfulfilled" | "in_progress" | "on_hold" | "fulfilled"; delivered_at: number | null;
+  payment_status: OrderPaymentStatus; paid_at: number | null;
 };
 export type DemoOrder = StoreOrder & { id: string; createdAt: number; customerId: string | null; addressUpdatedAt: number | null; fulfillmentStatus: OrderFulfillmentStatus };
 export type DemoOrderAdminNote = { text: string; updatedAt: number | null };
@@ -41,7 +42,7 @@ type OrderItemMetadata = StoreOrder["items"][number] & { designSnapshot?: Omit<N
 // Reading an order for display never hydrates the private frozen design document.
 const orderSummaryColumns = `id, order_no, access_token_hash, idempotency_key, request_fingerprint,
   customer_id, email, address_json, subtotal_cents, shipping_cents, total_cents,
-  shipping_method, status, created_at, address_updated_at, fulfillment_status, delivered_at`;
+  shipping_method, status, created_at, address_updated_at, fulfillment_status, delivered_at, payment_status, paid_at`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const cartSignature = (lines: ShippingCartLine[]) => JSON.stringify(lines.map((line) =>
   [line.productId, line.variantId, line.quantity, line.designSessionId ?? "", line.designReference ?? ""])
@@ -105,10 +106,14 @@ function hydrateOrders(rows: OrderRow[]): DemoOrder[] {
     }),
     subtotal: row.subtotal_cents / 100, shipping: row.shipping_cents / 100,
     total: row.total_cents / 100, shippingMethod: row.shipping_method,
-    status: overall === "cancelled" ? "Cancelled" : overall === "delivered" ? "Delivered" : overall === "fulfilled" ? "Shipped" : overall === "partially_fulfilled" ? "Partially shipped" :
+    paymentStatus: row.payment_status, ...(row.paid_at ? { paidAt: row.paid_at } : {}),
+    status: row.payment_status === "pending" ? "Awaiting payment" : row.payment_status === "expired" ? "Payment not completed" : overall === "cancelled" ? "Cancelled" : overall === "delivered" ? "Delivered" : overall === "fulfilled" ? "Shipped" : overall === "partially_fulfilled" ? "Partially shipped" :
       overall === "on_hold" ? "Needs attention" : overall === "in_progress" ? groups.some((group) => group.provider === "printine" && group.status === "in_progress") ? "In production" : "Preparing shipment" : "Order confirmed",
     fulfillments,
-    timeline: [{ title: "Demo order created", detail: "Order saved for this shop. No payment was taken." },
+    timeline: [row.payment_status === "not_required" ? { title: "Demo order created", detail: "Order saved for this shop. No payment was taken." } :
+      { title: "Order placed", detail: "Order saved for this shop. Payment is collected with Stripe in test mode." },
+      ...(row.payment_status === "paid" ? [{ title: "Payment received", detail: "Paid with Stripe (test mode). No real money was charged." }] :
+        row.payment_status === "expired" ? [{ title: "Payment not completed", detail: "The Stripe checkout session ended without a payment. Nothing was sent for production." }] : []),
       ...groups.filter((group) => group.status !== "unfulfilled").map((group) => ({
         title: `${group.provider === "printine" ? "Printine" : "Store"} fulfillment: ${group.status !== "on_hold" && group.shippingStatus === "partially_shipped" ? "partially shipped" : group.status.replaceAll("_", " ")}`,
         detail: `${group.items.reduce((total, item) => total + item.quantity, 0)} item(s) · ${group.provider === "printine" ? "Sandbox provider status" : "Store staff status"}`,
@@ -195,8 +200,9 @@ export function claimDemoOrderForCustomer(orderNo: string, token: string, custom
   return result.changes ? getDemoOrderForCustomer(orderNo, customerId) : null;
 }
 
+/** With `awaitPayment`, Printine requests are staged but only queued (and the bag cleared) once payment is confirmed. */
 export function createDemoOrder(input: Input, customerId: string | null = null, draftOwners: CustomizationOwner[] = [],
-  easyDesigns: ReadonlyMap<string, PreparedEasyOrderDesign> = new Map()): { order: DemoOrder; accessToken: string } {
+  easyDesigns: ReadonlyMap<string, PreparedEasyOrderDesign> = new Map(), options: { awaitPayment?: "stripe" } = {}): { order: DemoOrder; accessToken: string } {
   const db = getDb();
   if (typeof input.idempotencyKey !== "string" || !/^idem_[a-f0-9-]{36}$/.test(input.idempotencyKey) ||
       typeof input.accessToken !== "string" || !/^gst_[a-f0-9-]{36}$/.test(input.accessToken))
@@ -310,9 +316,10 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const podApps = new Set(items.flatMap((item) => item.designSnapshot ? [`${item.designSnapshot.appId}:${item.designSnapshot.environment}`] : []));
     if (podApps.size > 1) throw new Error("This store currently connects one Printine App at a time. Check out products from different Printine Apps separately.");
     db.prepare(`INSERT INTO demo_orders (id, order_no, access_token_hash, idempotency_key, request_fingerprint, customer_id, email, address_json, items_json,
-      subtotal_cents, shipping_cents, total_cents, shipping_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      subtotal_cents, shipping_cents, total_cents, shipping_method, created_at, payment_status, payment_provider) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, orderNo, hash(accessToken), idempotencyKey, requestFingerprint, customerId, email, JSON.stringify(address), JSON.stringify(items),
-        quote.subtotalCents, quote.shippingCents, quote.totalCents, quote.name, createdAt);
+        quote.subtotalCents, quote.shippingCents, quote.totalCents, quote.name, createdAt,
+        options.awaitPayment ? "pending" : "not_required", options.awaitPayment ?? null);
     for (const design of frozenDesigns) freezeCheckoutDesign(db, id, design.index, design.identity, design.easy);
     saveFrozenOrderItemsMetadata(db, id, items);
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
@@ -321,9 +328,9 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     allocateFulfillmentOrders(db, id);
     for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine")) {
       const request = stageFulfillment(id, group.id);
-      enqueueCheckoutFulfillment(request.id, db);
+      if (!options.awaitPayment) enqueueCheckoutFulfillment(request.id, db);
     }
-    if (customerId) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
+    if (customerId && !options.awaitPayment) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
   });
   return { order: getDemoOrderForAdmin(id)!, accessToken };
 }
