@@ -23,3 +23,11 @@ Derived angles use renderer version `placement-colors-v2` and an additive `custo
 - The release preserves the already deployed customer sign-in and checkout commits `209b5a1`, `4fffd28`, and `2e62e2f` alongside the remote main branch.
 
 Private design fixtures and captured images are kept outside Git. The checked-in fixture servers serve local test data only and do not submit orders or save designs.
+
+## Production verification — 2026-10-22
+
+Storefront implementation `82a0bd5`, production-preservation merge `77a65ba`, and documentation `79626c1` were pushed to main. Cloudflare version `05d2102d-a740-4d7c-a347-6d8588bcf639` is active at 100%. The source SDK fix is pushed as `0b40c02` on `codex/pod-editor-placement-color`.
+
+On the original `/products/printine/pvc-9fb78a58` route, the authenticated browser showed the saved primary immediately after its summary loaded. Selecting **Load another view** generated the corrected second angle: white body, black front strap, red rear strap. The new preview saved successfully; reloading the page and selecting that angle again retained the correct colors. No design was edited or resaved, and no cart/order/payment action was taken.
+
+Public checks returned HTTP 200 for home, shop, the product route, `/api/store/account/providers` and `/api/store/checkout/config`. These confirm route availability, not a new sign-in or payment transaction. The primary local checkout was fast-forwarded to the release, and a frozen-lockfile install reproduced the patched SDK dependency successfully.
