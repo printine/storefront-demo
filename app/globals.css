@@ -8082,3 +8082,55 @@ nav.desk {
     transition: none;
   }
 }
+
+/* Account: Google sign-in */
+.account-google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 0 18px;
+  background: #fff;
+  border: 1px solid #d9d2c5;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.account-google:hover {
+  border-color: #b9ae9c;
+  box-shadow: 0 8px 18px -12px #29271f66;
+}
+
+.account-google:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.account-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 16px;
+  color: #8a8276;
+  font-size: 12px;
+}
+
+.account-divider:before,
+.account-divider:after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e8e2d8;
+}
+
+.integration-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}

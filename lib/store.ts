@@ -7,7 +7,7 @@ const CART_KEY = "canvas-cart";
 const MERGE_KEY = "canvas-cart-merge-id";
 const AUTH_KEY = "canvas-auth";
 
-type AuthState = (CustomerProfile & { id: string }) | null;
+type AuthState = (CustomerProfile & { id: string; hasPassword?: boolean; googleLinked?: boolean }) | null;
 type CustomerResponse = { customer: NonNullable<AuthState> };
 type CartResponse = { cart: CartItem[] };
 
@@ -209,7 +209,7 @@ export async function saveProfile(profile: CustomerProfile) {
   auth = result.customer; emit();
 }
 
-export async function changeCustomerPassword(currentPassword: string, newPassword: string) {
+export async function changeCustomerPassword(currentPassword: string | null, newPassword: string) {
   await request("/password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) });
   auth = null; cart = []; emit();
 }

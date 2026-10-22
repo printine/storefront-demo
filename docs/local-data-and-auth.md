@@ -54,6 +54,16 @@ pnpm admin:init -- --reset-password
 
 This replaces the first active owner's password with a random temporary one, prints it once, and revokes that owner's sessions. It does not email anyone. A signed-in customer can change their own password from Account settings. Customer **forgotten-password email recovery** is not yet implemented; the `/forgot-password` page says so. Do not tell users that a reset email was sent.
 
+## Google sign-in
+
+Customers can sign in or create an account with Google once an owner or admin configures it in **Admin → Settings → Google sign-in**. Create a *Web application* OAuth client in Google Cloud Console and add the redirect URI shown on that page (`<STORE_PUBLIC_ORIGIN>/api/store/account/google/callback`). Local development and each deployed origin need their own entry, and the browser must use the same host as `STORE_PUBLIC_ORIGIN` so the sign-in state cookie is returned.
+
+The client secret is stored in `integration_settings` as an AES-256-GCM envelope using `PRINTINE_CREDENTIAL_ENCRYPTION_KEY`, the same key that protects the Printine App key. On Cloudflare that key is a Worker secret, so the database holds only ciphertext. The admin page shows only the last four characters.
+
+The flow is the OAuth 2.0 authorization code flow with PKCE (S256), a random `state`, and an OIDC `nonce`, held for ten minutes in an encrypted `HttpOnly` cookie scoped to the Google routes. The ID token is received directly from Google's token endpoint over TLS; its issuer, audience, expiry, and nonce are checked, and only `email_verified` Google accounts are accepted. Identities are stored in `customer_identities` by Google subject, so a later email change does not break the link. `returnTo` accepts only same-site relative paths.
+
+When a verified Google email matches an existing account, the two are linked automatically. Store registration never verifies email ownership, so on that first link any existing password is removed and every session for the account is revoked. This blocks an attacker who pre-registered someone else's address from keeping access. The customer is told this and can set a new password under **Profile & security** without entering a current one. Google-created accounts start without a password.
+
 ## Sessions and API
 
 Passwords use salted `scrypt` hashes; plaintext passwords are not stored. Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production`. The database stores SHA-256 hashes of random session tokens. Admin sessions last one day, or 30 days when “Remember me” is selected. Customer sessions last 30 days. Admin and customer sign-in lock out an email for 15 minutes after five failed attempts. Mutating account routes require the `x-printine-request: 1` header and reject a mismatched `Origin` when that header is present. Serve production traffic over HTTPS and keep the SQLite file private.
@@ -75,7 +85,10 @@ Implemented routes (JSON):
 | `GET /api/store/catalog-images/:id` | Public catalog image |
 | `POST /api/store/account/register`, `POST /api/store/account/login`, `POST /api/store/account/logout` | Storefront account |
 | `GET/PATCH /api/store/account/me` | Signed-in customer |
-| `POST /api/store/account/password` | Signed-in customer; current and new password required |
+| `POST /api/store/account/password` | Signed-in customer; current password required unless the account has none yet |
+| `GET /api/store/account/providers` | Public; whether Google sign-in is enabled |
+| `GET /api/store/account/google/start`, `GET /api/store/account/google/callback` | Public browser redirects for Google sign-in |
+| `GET/PUT /api/admin/settings/google` | Signed-in admin reads; owner or admin saves |
 | `GET/POST /api/store/account/addresses` | Signed-in customer address list/create |
 | `PATCH/DELETE /api/store/account/addresses/:id` | Signed-in customer, owns the address |
 | `GET/POST /api/store/account/orders` | Signed-in customer order list and token-verified guest order linking |

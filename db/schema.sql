@@ -79,6 +79,18 @@ CREATE TABLE IF NOT EXISTS customer_login_attempts (
   locked_until INTEGER NOT NULL DEFAULT 0
 );
 
+-- External sign-in identities. The provider subject is stable even if the email changes.
+CREATE TABLE IF NOT EXISTS customer_identities (
+  provider TEXT NOT NULL CHECK (provider IN ('google')),
+  subject TEXT NOT NULL,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_login_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS customer_identities_customer ON customer_identities(customer_id);
+
 -- Customer-owned and anonymous browser-owned Full Custom drafts stay in this
 -- shop until an artwork storage and Printine handoff contract is available.
 CREATE TABLE IF NOT EXISTS customization_drafts (
@@ -481,6 +493,16 @@ CREATE TABLE IF NOT EXISTS printine_connection (
   environment TEXT NOT NULL,
   scopes_json TEXT NOT NULL,
   verified_at INTEGER NOT NULL
+);
+
+-- Third-party integrations configured in admin. Secrets are an AES-256-GCM JSON envelope.
+CREATE TABLE IF NOT EXISTS integration_settings (
+  provider TEXT PRIMARY KEY CHECK (provider IN ('google', 'stripe')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+  config_json TEXT NOT NULL DEFAULT '{}',
+  secrets_encrypted TEXT,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS printine_products (
