@@ -3841,6 +3841,27 @@ button.filter-option:hover {
   min-height: 360px;
 }
 
+.account-content>.err {
+  margin: 0 0 24px;
+  padding: 14px 17px;
+  border: 1px solid #e8cec2;
+  border-radius: 12px;
+  background: #fff3ed;
+  color: #8c3b29;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.account-content>.err button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .account-content .address-section {
   padding-top: 3px;
 }
