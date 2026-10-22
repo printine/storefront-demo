@@ -29,3 +29,7 @@ Use case: product-mockup. Asset type: premium personalized merchandise editorial
 The local homepage was inspected at 1137px and in real-page iframe viewports of 390px and 320px. All three images loaded at their declared dimensions; the desktop document and viewport were both 1137px wide. The hero contains no inputs or upload fields, and the showcase has no simulated controls. The primary link opens the actual `/shop` catalog. Small-caption colors and sizes were adjusted for legibility.
 
 All 460 existing storefront tests, TypeScript validation, changed-file lint and the Cloudflare OpenNext build pass. The gallery interaction release was merged unchanged before building this hero release.
+
+## Production release
+
+The hero implementation and gallery-preservation merge (`703af8b`, `8821e25`) were pushed to main with provenance documentation `385139d`. Cloudflare version `214faf32-1795-47e1-9a67-f60c0169d357` was verified active at 100% on 2026-10-22. The real homepage browser rendered all three images at their declared dimensions, with a 1137px document matching the viewport and no hero input controls. Home, shop, the PVC product route and all three public WebP URLs returned HTTP 200; downloaded image byte counts matched the project files. Local and production test-payment copy continues to reflect each environment's existing settings.
