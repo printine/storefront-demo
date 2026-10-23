@@ -2,8 +2,10 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { ProductGridLoading } from "@/components/ProductGridLoading";
 import Image from "next/image";
-import { ProductArtwork } from "@/components/ProductArtwork";
+import { artworkKindFor, ProductArtwork, ProductPlaceholder } from "@/components/ProductArtwork";
 import { StorefrontProductCard } from "@/components/StorefrontProductCard";
+import { HeroShowcase } from "@/components/HeroShowcase";
+import { stripeCheckoutEnabled } from "@/lib/server/stripe";
 import { listCategories, listCollections } from "@/lib/server/catalog";
 import { publishedStorefrontProducts } from "@/lib/server/products";
 import { storefrontProduct } from "@/lib/storefront-products";
@@ -17,34 +19,36 @@ export const metadata = pageMetadata("Print on Demand Demo", SITE_DESCRIPTION, "
 export default function HomePage() {
   const activeCategories = listCategories().filter((item) => item.status === "active");
   const homeCategories = activeCategories.filter((item) => !item.parentId).slice(0, 4);
+  const stripe = stripeCheckoutEnabled();
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: SITE_NAME, alternateName: "Printine Print on Demand Demo", url: canonicalUrl("/"), description: SITE_DESCRIPTION }).replace(/</g, "\\u003c") }} />
       <section className="home-hero">
         <div className="home-hero__copy">
           <div className="hero-copy-inner">
-            <span className="ey hero-ey"><span className="sparkle">✳</span> Printine · Live storefront demo</span>
-            <h1>Print on demand.<br /><em>Try it</em><br />your way.</h1>
-            <p>Customize a product, preview your design, and try a test checkout. Explore a Printine storefront demo built for makers and developers.</p>
+            <span className="ey hero-ey"><span className="sparkle">✳</span> Printine · Personalize the everyday</span>
+            <h1>Your ideas.<br /><em>Made personal.</em></h1>
+            <p>Turn a favorite photo, a name, or a little inspiration into something you’ll love to wear, carry, or give.</p>
             <div className="hero-actions">
-              <Link className="btn dark hero-primary" href="/shop">Try the demo <span aria-hidden="true">↗</span></Link>
-              {SOURCE_CODE_URL ? <a className="hero-secondary" href={SOURCE_CODE_URL}>View on GitHub <span aria-hidden="true">↗</span></a> : <Link className="hero-secondary" href="/about">About this demo <span aria-hidden="true">→</span></Link>}
+              <Link className="btn dark hero-primary" href="/shop">Find your canvas <span aria-hidden="true">↗</span></Link>
+              <a className="hero-secondary" href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer">View on GitHub <span aria-hidden="true">↗</span></a>
             </div>
-            <div className="hero-proof"><span className="sparkle" aria-hidden="true">✳</span> No payment · No live production</div>
+            <ul className="hero-proof">
+              <li><b>01</b> Pick a product</li>
+              <li><b>02</b> Make it yours</li>
+              <li><b>03</b> Preview your design</li>
+            </ul>
+            <small className="hero-demo-note">Explore the Printine demo · {stripe ? "Stripe test payments" : "Test checkout"}</small>
           </div>
         </div>
-        <div className="home-hero__visual" aria-label="Personalized T-shirt and phone case illustrations">
-          <div className="hero-orbit hero-orbit--one" /><div className="hero-orbit hero-orbit--two" />
-          <div className="hero-product hero-product--shirt"><ProductArtwork kind="shirt" large /></div>
-          <div className="hero-product hero-product--phone"><ProductArtwork kind="phone" large /></div>
-          <div className="hero-sticker">Your idea<br /><em>looks good</em><br />on you! <span>✳</span></div>
-          <div className="hero-caption">ONE OF A KIND. JUST LIKE YOU.</div>
+        <div className="home-hero__visual">
+          <HeroShowcase />
         </div>
       </section>
 
       <div className="benefit-strip">
         <div className="w benefit-strip__inner">
-          <span><b>✳</b> Customize a product</span><span><b>◌</b> Preview your design</span><span><b>↗</b> Try test checkout</span>
+          <span><b>✳</b> Customize a product</span><span><b>◌</b> Preview your design</span><span><b>↗</b> {stripe ? "Pay with Stripe test mode" : "Try test checkout"}</span>
         </div>
       </div>
 
@@ -54,7 +58,7 @@ export default function HomePage() {
           <div className="cats">
             {homeCategories.map((category, index) => (
               <Link className={`cat cat--${tileColors[index % tileColors.length]}`} href={`/shop?category=${encodeURIComponent(category.slug)}`} key={category.id}>
-                <div className="cat__art">{category.imageUrl ? <Image className="cat__uploaded-image" src={category.imageUrl} alt="" fill unoptimized /> : <span className="cat__initial" aria-hidden="true">{category.name.charAt(0)}</span>}</div>
+                <div className="cat__art" aria-hidden="true">{category.imageUrl ? <Image className="cat__uploaded-image" src={category.imageUrl} alt="" fill unoptimized /> : <ProductArtwork kind={artworkKindFor(category.name, category.slug)} />}</div>
                 <div className="cat__bottom"><div><small>Explore category</small><strong>{category.name}</strong></div><span aria-hidden="true">↗</span></div>
               </Link>
             ))}
@@ -72,7 +76,7 @@ export default function HomePage() {
           <div className="how-steps">
             <div><span>01</span><strong>Choose your canvas</strong><p>Start with a tee, cozy hoodie, mug, bag, or phone case.</p></div>
             <div><span>02</span><strong>Make it yours</strong><p>Add photos, words, or artwork and preview your design.</p></div>
-            <div><span>03</span><strong>Explore test checkout</strong><p>Choose delivery options and save a test order. No payment is collected and no real production is arranged.</p></div>
+            <div><span>03</span><strong>Explore test checkout</strong><p>{stripe ? "Choose delivery and pay with a Stripe test card. No real money is charged and production runs in Printine Sandbox." : "Choose delivery options and save a test order. No payment is collected and no real production is arranged."}</p></div>
           </div>
         </div>
       </section>
@@ -84,7 +88,16 @@ function HomeCatalog() {
   const products = publishedStorefrontProducts().map(storefrontProduct).filter((item) => item !== null);
   const featuredCollections = listCollections().filter((item) => item.status === "active" && products.some((product) => product.collectionIds.includes(item.id))).slice(0, 4);
   return <>
-      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="home-collection-links">{featuredCollections.map((collection) => <Link href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>{collection.imageUrl ? <Image src={collection.imageUrl} alt="" width={48} height={48} unoptimized /> : <span aria-hidden="true">{collection.name.charAt(0)}</span>}<strong>{collection.name}</strong><span aria-hidden="true">↗</span></Link>)}</div></div></section> : null}
+      {featuredCollections.length ? <section className="home-collection-section" aria-labelledby="collection-title"><div className="w"><div className="section-heading"><div><div className="ey">Curated for you</div><h2 id="collection-title">Explore our <em>collections.</em></h2></div></div><div className="collection-cards">{featuredCollections.map((collection) => {
+        const items = products.filter((product) => product.collectionIds.includes(collection.id));
+        return <Link className="collection-card" href={`/shop?collection=${encodeURIComponent(collection.slug)}`} key={collection.id}>
+          <div className="collection-card__stack" aria-hidden="true">{collection.imageUrl
+            ? <span className="collection-card__thumb"><Image src={collection.imageUrl} alt="" fill unoptimized /></span>
+            : items.slice(0, 3).map((product) => <span className="collection-card__thumb" key={product.id}>{product.imageUrl ? <Image src={product.imageUrl} alt="" fill unoptimized /> : <ProductPlaceholder title={product.title} />}</span>)}</div>
+          <div className="collection-card__body"><strong>{collection.name}</strong><small>{items.length} {items.length === 1 ? "product" : "products"}</small></div>
+          <span className="collection-card__arrow" aria-hidden="true">↗</span>
+        </Link>;
+      })}</div></div></section> : null}
 
       <section className="sec home-section home-section--products" aria-labelledby="popular-title">
         <div className="w">

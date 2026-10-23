@@ -2,6 +2,7 @@ import { databaseTransaction } from "./database-transaction";
 import { createOrLoadDraft, CustomizationDraftError, type CustomizationOwner } from "./customization-drafts";
 import type { CustomizationContext } from "./customization";
 import { getDb } from "./db";
+import { CUSTOMIZATION_PREVIEW_RENDERER_VERSION } from "../customization-preview-version";
 
 type ReusableRow = { id: string; variant_id: string; revision: number; updated_at: number; design_reference_json: string };
 
@@ -51,6 +52,10 @@ export function reuseDraftForVariant(owner: CustomizationOwner, owners: Customiz
     db.prepare(`INSERT INTO customization_preview_views (draft_id,revision,view_id,owner_kind,owner_id,mime_type,bytes,created_at)
       SELECT ?,?,view_id,?,?,mime_type,bytes,? FROM customization_preview_views WHERE draft_id=? AND revision=?`)
       .run(target.id, revision, owner.kind, owner.id, timestamp, source.id, source.revision);
+    db.prepare(`INSERT INTO customization_preview_view_versions (draft_id,revision,view_id,renderer_version,owner_kind,owner_id,mime_type,bytes,created_at)
+      SELECT ?,?,view_id,renderer_version,?,?,mime_type,bytes,? FROM customization_preview_view_versions
+      WHERE draft_id=? AND revision=? AND renderer_version=?`)
+      .run(target.id, revision, owner.kind, owner.id, timestamp, source.id, source.revision, CUSTOMIZATION_PREVIEW_RENDERER_VERSION);
     return { id: target.id, revision, designReference: reference };
   });
 }

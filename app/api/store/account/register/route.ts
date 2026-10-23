@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     .run(id, firstName, lastName, email, hashPassword(password), timestamp, timestamp);
   const customer = db.prepare("SELECT id, first_name, last_name, email, phone, location, status, created_at, last_login_at FROM customers WHERE id = ?").get(id) as CustomerRecord;
   const session = createCustomerSession(id);
-  const response = NextResponse.json({ customer: publicCustomer(customer) }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  const response = NextResponse.json({ customer: { ...publicCustomer(customer), hasPassword: true, googleLinked: false } }, { status: 201, headers: { "Cache-Control": "no-store" } });
   setSessionCookie(response, "customer", session.token, session.maxAge);
   return response;
 }

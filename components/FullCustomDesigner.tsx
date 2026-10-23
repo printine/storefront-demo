@@ -197,7 +197,6 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
         key={draft.id}
         productId={variantId}
         assetBaseUrl={window.location.origin}
-        basePlateId={editorContext.modelId}
         basePlate={editorContext.basePlate}
         initialDesignData={initialDesignData}
         initialBackgroundCustomized={designReference?.background_customized as never}
@@ -211,7 +210,7 @@ export function FullCustomDesigner({ productId, variantId, draftId, returnHref }
     </div> : null}
     {renderJob && editorContext?.basePlate.renders[0] ? <div className="full-custom-page__render-capture" aria-hidden="true">
       <PrintineSemiRenderer key={renderJob.id} render={semiRendererView(editorContext.basePlate.renders[0])} designData={renderJob.designData}
-        onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
+        colorMode="placement" onRendered={({ blob }) => completeRender(blob)} onError={completeRender} />
     </div> : null}
     {open && saveStage ? createPortal(<p className="full-custom-page__save-status" role="status" aria-live="polite">{saveStage}</p>, document.body) : null}
     {open && message ? createPortal(<p className="full-custom-page__editor-error" role="alert">{message}</p>, document.body) : null}

@@ -202,6 +202,9 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
     const group = fulfillmentOrderId ? db.prepare("SELECT id FROM demo_fulfillment_orders WHERE id=? AND order_id=? AND provider='printine'").get(fulfillmentOrderId, orderId) as { id: string } | undefined :
         db.prepare("SELECT id FROM demo_fulfillment_orders WHERE order_id=? AND provider='printine' ORDER BY created_at,id LIMIT 1").get(orderId) as { id: string } | undefined;
     if (!group) throw new PrintineApiError("Printine fulfillment order not found.", 404);
+    const payment = db.prepare("SELECT payment_status FROM demo_orders WHERE id=?").get(orderId) as { payment_status: string } | undefined;
+    if (payment && !["not_required", "paid"].includes(payment.payment_status))
+        throw new PrintineApiError("This order has not been paid. It can be sent to Printine after the customer completes payment.", 409);
     let row = db.prepare("SELECT * FROM printine_order_requests WHERE fulfillment_order_id=?").get(group.id) as RequestRow | undefined;
     if (!row) {
         row = stageFulfillment(orderId, group.id);

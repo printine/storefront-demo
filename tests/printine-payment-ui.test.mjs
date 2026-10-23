@@ -160,7 +160,7 @@ test("a mixed review labels new confirmations and recovered requests separately 
 const manualFunding = { simulation: true, mode: "manual", status: "awaiting_payment", review_required: false, currency: "CNY", required_minor: 100,
   reserved_minor: 0, captured_minor: 0, refunded_minor: 0, version: 1 };
 const order = id => ({ id, orderNo: id, createdAt: 1, address: { firstName: "Test", lastName: "Customer" }, email: "test@example.test", items: [{ title: "Item", quantity: 1, unitPrice: 1 }],
-  total: 1, subtotal: 1, shipping: 0, tags: [], fulfillmentStatus: "unfulfilled", printineFunding: [{ fulfillmentOrderId: "fo-" + id, funding: manualFunding, submitted: true }] });
+  total: 1, subtotal: 1, shipping: 0, tags: [], fulfillmentStatus: "unfulfilled", paymentStatus: "not_required", printineFunding: [{ fulfillmentOrderId: "fo-" + id, funding: manualFunding, submitted: true }] });
 
 test("staff sees payment status without actions; owners can review a single or selected fulfillment", t => {
   const props = { orders: [order("ONE")], now: 1 };

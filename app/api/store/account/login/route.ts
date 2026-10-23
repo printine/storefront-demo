@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { createCustomerSession, loginCustomer, publicCustomer, setSessionCookie } from "@/lib/server/auth";
+import { customerSignInMethods } from "@/lib/server/google-auth";
 import { bodyObject, cleanEmail, error, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -14,7 +15,7 @@ export async function POST(request: NextRequest) {
   const customer = loginCustomer(email, password);
   if (!customer) return error("Incorrect credentials or account unavailable.", 401);
   const session = createCustomerSession(customer.id);
-  const response = NextResponse.json({ customer: publicCustomer(customer) }, { headers: { "Cache-Control": "no-store" } });
+  const response = NextResponse.json({ customer: { ...publicCustomer(customer), ...customerSignInMethods(customer.id) } }, { headers: { "Cache-Control": "no-store" } });
   setSessionCookie(response, "customer", session.token, session.maxAge);
   return response;
 }

@@ -14,7 +14,7 @@ The public demo targets people exploring a **print on demand demo**, **POD store
 
 Set `NEXT_PUBLIC_SITE_URL` to the canonical public origin **before building**. It defaults to `https://demo.printine.dev`; forks should change it to their own domain. This value controls metadata, JSON-LD, robots and sitemap URLs.
 
-The GitHub repository remains private until the owner has completed validation. This implementation does not change repository visibility or choose a license. Leave `NEXT_PUBLIC_SOURCE_CODE_URL` unset during private development. After the repository is public and its license is settled, set this value to the public GitHub URL and rebuild to enable the homepage, About and footer source links. Current public copy describes a demo and a planned source release.
+The homepage, About and footer link to `https://github.com/printine/storefront-demo` by default, including while the repository is being prepared for public release. `NEXT_PUBLIC_SOURCE_CODE_URL` optionally overrides that project URL. Displaying the link does not change repository visibility or choose a license; About describes the planned source release without claiming that the repository is already public. The footer's “Powered by Printine” link opens `https://developers.printine.dev/`.
 
 ## Search Console
 

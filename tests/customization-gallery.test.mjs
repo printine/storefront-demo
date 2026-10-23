@@ -51,8 +51,9 @@ function fixture(t, cloudflare = false) {
     if (cache.has(file)) return cache.get(file).exports;
     const mod = new Module(file); cache.set(file, mod); const require = createRequire(file);
     mod.require = id => {
-      if (!id.startsWith(".")) return require(id);
-      const path = resolve(dirname(file), `${id}.ts`);
+      if (id === "@/lib/server/customization-drafts") return { ...load(resolve("lib/server/customization-drafts.ts")), customizationOwners: () => state.owners ?? [owner] };
+      if (!id.startsWith(".") && !id.startsWith("@/")) return require(id);
+      const path = id.startsWith("@/") ? resolve(`${id.slice(2)}.ts`) : resolve(dirname(file), `${id}.ts`);
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
       if (path === resolve("lib/server/auth.ts")) return { customerFromRequest: () => null };
       if (path === resolve("lib/server/products.ts")) return { getProduct: id => id === state.product.id ? state.product : null };
@@ -65,7 +66,7 @@ function fixture(t, cloudflare = false) {
   }
   return { db, native, storageQueries, state, previews: load(resolve("lib/server/customization-previews.ts")), context: load(resolve("lib/server/customization.ts")),
     drafts: load(resolve("lib/server/customization-drafts.ts")), reuse: load(resolve("lib/server/customization-reuse.ts")),
-    cart: load(resolve("lib/server/cart-design-validation.ts")) };
+    cart: load(resolve("lib/server/cart-design-validation.ts")), load };
 }
 
 function reuseFixture(t) {
@@ -94,7 +95,7 @@ test("legacy saved cover gains real per-view images in manifest order, skipping 
   assert.equal(saved.views[1].previewUrl, null);
   assert.ok(saved.designData);
   const result = await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
-  assert.ok(result.previewUrl.endsWith("&viewId=back"));
+  assert.ok(result.previewUrl.endsWith("&viewId=back&rendererVersion=placement-colors-v2"));
   saved = previews.currentPreviewForProduct(owner, selection);
   assert.equal(saved.views.length, 2); assert.ok(saved.views.every(view => view.previewUrl)); assert.equal(saved.designData, undefined);
   assert.equal(db.prepare("SELECT count(*) AS n FROM customization_previews").get().n, 1);
@@ -180,6 +181,93 @@ test("additional design angles are private, revision scoped, immutable, and do n
   assert.deepEqual(previews.previewBytesForDraftRevision("draft", 3).bytes, original);
 });
 
+test("renderer upgrades ignore legacy and older-version angles without replacing designs or approved images", async t => {
+  const { previews, context, db, native } = fixture(t);
+  const original = png(), incorrect = png(); incorrect[40] = 17;
+  previews.saveCustomizationPreview(owner, "draft", 3, original, "image/png");
+  db.prepare(`INSERT INTO customization_preview_views
+    (draft_id,revision,view_id,owner_kind,owner_id,mime_type,bytes,created_at)
+    VALUES('draft',3,'back','customer','customer-a','image/png',?,1)`).run(incorrect);
+  db.prepare(`INSERT INTO customization_preview_view_versions
+    (draft_id,revision,view_id,renderer_version,owner_kind,owner_id,mime_type,bytes,created_at)
+    VALUES('draft',3,'back','old-renderer','customer','customer-a','image/png',?,1)`).run(incorrect);
+  const draft = db.prepare("SELECT * FROM customization_drafts").get();
+  const primary = db.prepare("SELECT * FROM customization_previews").get();
+  const legacy = db.prepare("SELECT * FROM customization_preview_views").get();
+  const oldVersion = db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='old-renderer'").get();
+  // Running the additive schema on an existing database must preserve all old inputs/images.
+  native.exec(readFileSync("db/schema.sql", "utf8"));
+  const selection = await context.customizationContext("product", "variant");
+  const summary = previews.currentPreviewForProduct(owner, selection, "draft", false);
+  assert.equal(summary.rendererVersion, "placement-colors-v2");
+  assert.equal(summary.views[0].previewUrl, summary.previewUrl);
+  assert.equal(summary.views[1].previewUrl, null);
+  assert.equal(summary.needsRender, true);
+  assert.equal(summary.designData, undefined);
+  const regenerated = await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", original, "image/png");
+  assert.equal(regenerated.rendererVersion, "placement-colors-v2");
+  assert.match(regenerated.previewUrl, /rendererVersion=placement-colors-v2$/);
+  assert.equal(previews.currentPreviewForProduct(owner, selection).needsRender, false);
+  assert.deepEqual(previews.previewForDraftView(owner, "draft", 3, "back").bytes, original);
+  assert.equal(previews.previewForDraftView(owner, "draft", 3, "back", "old-renderer"), null);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_drafts").get(), draft);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_preview_views").get(), legacy);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='old-renderer'").get(), oldVersion);
+});
+
+test("an outdated renderer cannot write a single angle or batch into the current version", async t => {
+  const { previews, db, state } = fixture(t);
+  for (const version of ["", "old-renderer", "placement-colors-v3"]) {
+    await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png", version), error => error.status === 409);
+    await assert.rejects(previews.saveCustomizationPreviewViews(owner, "draft", 3, [{ viewId: "back", bytes: png(), mimeType: "image/png" }], version), error => error.status === 409);
+  }
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_view_versions").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 0);
+  assert.equal(state.requests.length, 0, "reject stale uploads before Model or image preparation");
+});
+
+test("the preview HTTP route requires the current renderer for derived GET/POST while primary previews stay compatible", async t => {
+  const { previews, db, state, load } = fixture(t);
+  const { NextRequest } = createRequire(import.meta.url)("next/server");
+  const route = load(resolve("app/api/store/customizations/[id]/preview/route.ts"));
+  const context = { params: Promise.resolve({ id: "draft" }) };
+  const base = "https://shop.test/api/store/customizations/draft/preview?revision=3";
+  const request = (suffix, method = "GET", type = "image/png") => new NextRequest(base + suffix, {
+    method, ...(method === "POST" ? { headers: { "content-type": type, "x-printine-request": "1", origin: "https://shop.test" }, body: png() } : {}),
+  });
+  previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
+  const primary = db.prepare("SELECT * FROM customization_previews").get();
+  for (const suffix of ["&viewId=back", "&viewId=back&rendererVersion=old-renderer"]) {
+    assert.equal((await route.GET(request(suffix), context)).status, 404);
+    assert.equal((await route.POST(request(suffix, "POST"), context)).status, 409);
+  }
+  assert.equal((await route.POST(request("", "POST", "multipart/form-data; boundary=old-tab"), context)).status, 409);
+  assert.equal(state.requests.length, 0);
+  const suffix = "&viewId=back&rendererVersion=placement-colors-v2";
+  const saved = await route.POST(request(suffix, "POST"), context);
+  assert.equal(saved.status, 201);
+  assert.equal((await saved.json()).rendererVersion, "placement-colors-v2");
+  const image = await route.GET(request(suffix), context);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), png());
+  assert.equal((await route.GET(request(""), context)).status, 200);
+  assert.equal((await route.POST(request("", "POST"), context)).status, 201);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
+  const form = new FormData(); form.set("front", new Blob([png()], { type: "image/png" }), "front.png");
+  const batch = await route.POST(new NextRequest(base + "&rendererVersion=placement-colors-v2", {
+    method: "POST", headers: { "x-printine-request": "1", origin: "https://shop.test" }, body: form,
+  }), context);
+  assert.equal(batch.status, 201);
+  assert.equal((await batch.json()).rendererVersion, "placement-colors-v2");
+  assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
+  state.owners = [{ kind: "customer", id: "someone-else" }];
+  assert.equal((await route.GET(request(suffix), context)).status, 404);
+  assert.equal((await route.POST(request(suffix, "POST"), context)).status, 404);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_view_versions").get().n, 2);
+});
+
 test("first rendered view creates a primary for an old draft with no preview", async t => {
   const { previews } = fixture(t);
   const result = await previews.saveCustomizationPreviewView(owner, "draft", 3, "front", png(), "image/png");
@@ -198,7 +286,7 @@ test("writes reject invalid owners, revisions, views and MIME; newer publication
   await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
   state.manifest.version = 3;
   await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "front", png(), "image/png"), error => error.status === 409);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_view_versions").get().n, 1);
 });
 
 test("context reads coalesce canvas-asset requests while source and App changes fail closed", async t => {
@@ -292,14 +380,14 @@ test("one SDK preview collection saves every angle atomically and checks the cur
   ]);
   assert.equal(result.previewUrl, "/api/store/customizations/draft/preview?revision=3");
   assert.deepEqual(result.views.map(item => item.viewId), ["front", "back"]);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views").get().n, 2);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_view_versions").get().n, 2);
   assert.equal(state.requests.length, 2);
   const different = png(); different[40] = 1;
-  db.exec("DELETE FROM customization_preview_views WHERE view_id='front'; DELETE FROM customization_previews");
+  db.exec("DELETE FROM customization_preview_view_versions WHERE view_id='front'; DELETE FROM customization_previews");
   await assert.rejects(previews.saveCustomizationPreviewViews(owner, "draft", 3, [
     { viewId: "front", bytes: png(), mimeType: "image/png" }, { viewId: "back", bytes: different, mimeType: "image/png" },
   ]), error => error.status === 409);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_views WHERE view_id='front'").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM customization_preview_view_versions WHERE view_id='front'").get().n, 0);
   assert.equal(previews.previewForDraftRevision(owner, "draft", 3), null);
 });
 

@@ -103,6 +103,18 @@ CREATE TABLE IF NOT EXISTS customer_login_attempts (
   locked_until INTEGER NOT NULL DEFAULT 0
 );
 
+-- External sign-in identities. The provider subject is stable even if the email changes.
+CREATE TABLE IF NOT EXISTS customer_identities (
+  provider TEXT NOT NULL CHECK (provider IN ('google')),
+  subject TEXT NOT NULL,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_login_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS customer_identities_customer ON customer_identities(customer_id);
+
 -- Customer-owned and anonymous browser-owned Full Custom drafts stay in this
 -- shop until an artwork storage and Printine handoff contract is available.
 CREATE TABLE IF NOT EXISTS customization_drafts (
@@ -180,6 +192,21 @@ CREATE TABLE IF NOT EXISTS customization_preview_views (
   bytes BLOB NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (draft_id, revision, view_id)
+);
+
+-- Renderer upgrades regenerate derived angles without replacing legacy images,
+-- the approved primary preview, or any editable/checkout design documents.
+CREATE TABLE IF NOT EXISTS customization_preview_view_versions (
+  draft_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  view_id TEXT NOT NULL,
+  renderer_version TEXT NOT NULL,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('customer', 'guest')),
+  owner_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp')),
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (draft_id, revision, view_id, renderer_version)
 );
 
 CREATE TABLE IF NOT EXISTS customization_images (
@@ -379,7 +406,13 @@ CREATE TABLE IF NOT EXISTS demo_orders (
   admin_note_updated_at INTEGER,
   fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled' CHECK (fulfillment_status IN ('unfulfilled', 'in_progress', 'on_hold', 'fulfilled')),
   fulfillment_resume_status TEXT CHECK (fulfillment_resume_status IN ('unfulfilled', 'in_progress')),
-  delivered_at INTEGER
+  delivered_at INTEGER,
+  -- not_required: demo checkout without a payment step. Fulfillment is queued only once this is not_required or paid.
+  payment_status TEXT NOT NULL DEFAULT 'not_required',
+  payment_provider TEXT,
+  stripe_session_id TEXT,
+  stripe_payment_intent_id TEXT,
+  paid_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS demo_orders_created_at ON demo_orders(created_at DESC);
 
@@ -505,6 +538,16 @@ CREATE TABLE IF NOT EXISTS printine_connection (
   environment TEXT NOT NULL,
   scopes_json TEXT NOT NULL,
   verified_at INTEGER NOT NULL
+);
+
+-- Third-party integrations configured in admin. Secrets are an AES-256-GCM JSON envelope.
+CREATE TABLE IF NOT EXISTS integration_settings (
+  provider TEXT PRIMARY KEY CHECK (provider IN ('google', 'stripe')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+  config_json TEXT NOT NULL DEFAULT '{}',
+  secrets_encrypted TEXT,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS printine_products (

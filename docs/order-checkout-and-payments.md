@@ -27,8 +27,56 @@ its original source ID and owner; later draft edits or guest-image expiry cannot
 change the accepted order's input. The checkout response may show that Printine
 confirmation is pending; this does not undo the local order.
 
-This demo does not collect a customer's checkout payment. Store retail totals and
-the merchant's later Sandbox payment to Printine are separate amounts and actions.
+By default this demo does not collect a customer's checkout payment. Store retail
+totals and the merchant's later Sandbox payment to Printine are separate amounts
+and actions.
+
+## Optional Stripe test payments
+
+An owner or admin can turn on customer payments in **Admin → Settings → Stripe
+payments**. Only Stripe sandbox keys are accepted: `sk_test_`/`rk_test_` secret keys
+and a `whsec_` webhook signing secret. Live keys, live mode sessions and live mode
+events are rejected. A new secret key is verified with Stripe before it is saved.
+Both secrets are encrypted with `PRINTINE_CREDENTIAL_ENCRYPTION_KEY` (a Worker
+Secret in Cloudflare) and stored in `integration_settings`. Only the last four
+characters are ever returned.
+
+When Stripe is enabled, checkout runs the same validation and order transaction,
+but saves the order with `payment_status = 'pending'`. Printine requests are staged
+without a dispatch job, and the signed-in customer's bag is kept. The route then
+creates a hosted Stripe Checkout Session in USD. Its line items come from the
+frozen item metadata, falling back to one order line if rounding differs from the
+saved subtotal. Shipping is a fixed amount. `metadata.order_id` links the session
+to the order. Shoppers are redirected to Stripe. An idempotent checkout replay
+reuses the order's open session. A replay of an expired order asks the shopper to
+start again.
+
+Payment is settled by `settleCheckoutSession`, which is idempotent and can be
+reached two ways:
+
+- `POST /api/stripe/webhook` verifies `Stripe-Signature` (HMAC-SHA256 with
+  WebCrypto, 5 minute tolerance) and handles the `checkout.session.completed`,
+  `async_payment_succeeded`, `async_payment_failed` and `expired` events.
+- `POST /api/store/checkout/stripe/confirm` is called by `/checkout/complete`. It
+  reads the session from Stripe by ID, so local development works without
+  forwarding webhooks.
+
+A paid session must match the order total and currency. Settlement then marks the
+order `paid` and queues the staged Printine requests in the same transaction, and
+clears the customer's bag. Only the order's current session can expire it. A late
+completion still marks an expired order paid. `submitFulfillment` refuses orders
+that are `pending` or `expired`, including manual admin submission.
+
+Cancelling on Stripe returns to `/checkout?payment=cancelled`. That page calls
+`POST /api/store/checkout/stripe/cancel`, which expires the open session, and the
+bag is still there. Orders placed before Stripe was enabled, or while it is off,
+keep `payment_status = 'not_required'`.
+
+Local setup: create a Stripe sandbox, paste its test secret key, then run
+`stripe listen --forward-to localhost:3020/api/stripe/webhook` and paste the
+printed signing secret. In production, add the webhook endpoint shown on the
+settings page (`<STORE_PUBLIC_ORIGIN>/api/stripe/webhook`) and subscribe to the
+four events above. Pay with test card `4242 4242 4242 4242`.
 
 ## Easy snapshots and approved artwork
 
