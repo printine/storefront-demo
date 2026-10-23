@@ -78,7 +78,9 @@ function fixture(t) {
 
 test("admin and buyer order reads retain public item details while skipping private design geometry", t => {
   const { orders, state, items } = fixture(t);
-  const expected = items.map(({ designSnapshot, ...item }, index) => designSnapshot ? { ...item, previewUrl: `/api/store/orders/PORDER123456/items/${index}/preview` } : item);
+  const expected = items.map(({ designSnapshot, ...item }, index) => ({ ...item, imageUrl: null,
+    ...(designSnapshot ? { productId: designSnapshot.productId, variantId: designSnapshot.variantId,
+      previewUrl: `/api/store/orders/PORDER123456/items/${index}/preview` } : {}) }));
   const reads = [orders.getDemoOrderForAdmin("order"), orders.listDemoOrders()[0], orders.getDemoOrderForGuest("PORDER123456", token), orders.getDemoOrderForCustomer("PORDER123456", "customer"), orders.listDemoOrdersForCustomer("customer")[0]];
   for (const order of reads) {
     assert.deepEqual(order.items, expected);
@@ -134,4 +136,40 @@ test("price sync rejects mismatched frozen identities and skips already recorded
   for (const item of remote.items) item.pricing.merchant_unit_price = { amount_minor: 1, currency: "USD" };
   await prices.syncOrderItemPrices("order", remote);
   assert.equal(state.requests.length, 0);
+});
+
+
+test("historical custom orders resolve the real product cover using frozen IDs, never preview URLs or title matching", t => {
+  const { orders, sqlite, state } = fixture(t);
+  sqlite.exec(`INSERT INTO catalog_images(id,mime_type,bytes,created_at) VALUES('shoe-cover','image/png',X'01',1);
+    INSERT INTO store_products(id,source_kind,customization_mode,title,slug,status,created_at,updated_at)
+      VALUES('shoe','manual','standard','Renamed catalog product','shoe','published',1,1),
+      ('unrelated','manual','standard','A regular bag','same-title-as-old-line','published',1,1);
+    INSERT INTO store_product_variants(id,product_id,title,sku,price_cents)
+      VALUES('shoe-current','shoe','Default','SHOE-CURRENT',7100),('unrelated-var','unrelated','Natural','BAG',2000);
+    INSERT INTO store_product_images(product_id,image_id,sort_order) VALUES('shoe','shoe-cover',0),('unrelated','shoe-cover',0);`);
+  const result = orders.listDemoOrdersForCustomer('customer')[0];
+  assert.equal(result.items[0].productId, 'shoe');
+  assert.equal(result.items[0].imageUrl, '/api/store/catalog-images/shoe-cover');
+  assert.notEqual(result.items[0].imageUrl, result.items[0].previewUrl);
+  assert.equal(result.items[1].imageUrl, null, 'deleted product has no replacement image');
+  assert.equal(result.items[2].imageUrl, null, 'a matching title does not establish product identity');
+  assert.equal(state.reads, 0);
+  assert.equal(JSON.stringify(result).includes('designSnapshot'), false);
+});
+
+test("a saved product thumbnail remains distinct from the private customized preview", t => {
+  const { orders, sqlite } = fixture(t);
+  const stored = JSON.parse(sqlite.prepare('SELECT metadata_json FROM demo_order_items_metadata WHERE order_id=?').get('order').metadata_json);
+  stored[0].imageUrl = '/api/store/images/frozen-product-cover';
+  stored[2].productId = 'removed-product';
+  stored[2].variantId = 'removed-variant';
+  stored[2].imageUrl = '/api/store/images/regular-cover';
+  sqlite.prepare('UPDATE demo_order_items_metadata SET metadata_json=? WHERE order_id=?').run(JSON.stringify(stored), 'order');
+  const result = orders.getDemoOrderForCustomer('PORDER123456', 'customer');
+  assert.equal(result.items[0].imageUrl, '/api/store/images/frozen-product-cover');
+  assert.equal(result.items[0].previewUrl, '/api/store/orders/PORDER123456/items/0/preview');
+  assert.equal(result.items[2].imageUrl, '/api/store/images/regular-cover');
+  assert.equal(result.items[2].productId, 'removed-product');
+  assert.equal(result.items[2].variantId, 'removed-variant');
 });

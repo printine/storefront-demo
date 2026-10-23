@@ -13,6 +13,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
+  const customer = customerFromRequest(request);
+  if (request.headers.has("authorization") && !customer) return error("Sign in required.", 401);
   const body = await bodyObject(request);
   if (!body) return error("Invalid checkout request.");
   const started = performance.now();
@@ -41,6 +43,8 @@ export async function POST(request: NextRequest) {
     console.info(JSON.stringify({ event: "checkout_saved", prepare_ms: Math.round(preparedAt - started), save_ms: Math.round(savedAt - preparedAt), total_ms: Math.round(finished - started) }));
     return response;
   }
-  catch (cause) { return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status :
-    cause instanceof StripeError ? [409, 503].includes(cause.status) ? cause.status : 502 : 409); }
+  catch (cause) {
+    return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status :
+      cause instanceof StripeError ? [409, 503].includes(cause.status) ? cause.status : 502 : 409);
+  }
 }

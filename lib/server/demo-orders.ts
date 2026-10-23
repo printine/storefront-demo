@@ -1,4 +1,6 @@
 import { databaseTransaction } from "./database-transaction";
+import { getProductsByIds } from "./products";
+import { storefrontProduct } from "../storefront-products";
 import { createHash, randomUUID } from "node:crypto";
 import { validEasyCartSnapshot, readEasyCartPreview } from "./easy-cart-snapshots";
 import type { PreparedEasyOrderDesign } from "./easy-order-designs";
@@ -54,6 +56,13 @@ function hydrateOrders(rows: OrderRow[]): DemoOrder[] {
   const ids = rows.map(row => row.id);
   const groupsByOrder = listFulfillmentOrdersForOrders(ids, db);
   const metadata = frozenOrderMetadataForOrders(ids, db);
+  // Legacy custom lines retain identity in their private snapshot. Never guess
+  // a product by title: old regular lines without identity get a null image.
+  const productIds = [...new Set([...metadata.values()].flatMap(items =>
+    (items as OrderItemMetadata[]).map(item => item.productId ?? item.designSnapshot?.productId)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)))];
+  const productImages = new Map(getProductsByIds(productIds).map(product =>
+    [product.id, storefrontProduct(product)?.imageUrl ?? null]));
   const pending = new Set<string>();
   type Receipt = { order_id: string; fulfillment_order_id: string; receipt_json: string | null };
   type Tracking = { order_id: string; fulfillment_order_id: string; carrier: string; tracking_number: string };
@@ -102,7 +111,11 @@ function hydrateOrders(rows: OrderRow[]): DemoOrder[] {
     address: JSON.parse(row.address_json) as Address,
     items: snapshots.map((item, index) => {
       const { designSnapshot, ...publicItem } = item;
-      return designSnapshot ? { ...publicItem, previewUrl: `/api/store/orders/${encodeURIComponent(row.order_no)}/items/${index}/preview` } : publicItem;
+      const productId = item.productId ?? designSnapshot?.productId;
+      const variantId = item.variantId ?? designSnapshot?.variantId;
+      return { ...publicItem, ...(productId ? { productId } : {}), ...(variantId ? { variantId } : {}),
+        imageUrl: item.imageUrl ?? (productId ? productImages.get(productId) : null) ?? null,
+        ...(designSnapshot ? { previewUrl: `/api/store/orders/${encodeURIComponent(row.order_no)}/items/${index}/preview` } : {}) };
     }),
     subtotal: row.subtotal_cents / 100, shipping: row.shipping_cents / 100,
     total: row.total_cents / 100, shippingMethod: row.shipping_method,
@@ -245,6 +258,8 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   const id = `ord_${randomUUID()}`;
   const orderNo = `P${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`;
   const createdAt = Math.floor(Date.now() / 1000);
+  const productImages = new Map(getProductsByIds(cart.map(line => line.productId)).map(product =>
+    [product.id, storefrontProduct(product)?.imageUrl ?? null]));
   const quoteId = input.quoteId;
   databaseTransaction(db, () => {
     // Recheck at commit time so changes to shipping rules or product prices cannot be bypassed.
@@ -259,7 +274,8 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model" | "design_product"; customization_mode: string;
         variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
       if (!row) throw new Error("A product in your bag is no longer available.");
-      const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100 };
+      const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100,
+        productId: line.productId, variantId: line.variantId, imageUrl: productImages.get(line.productId) ?? null };
       if (row.source_kind === "manual") return { ...base, previewLabel: "Manual product" };
       if (row.source_kind === "design_product" && row.customization_mode === "ready_to_buy") return { ...base, previewLabel: "Ready to buy" };
       if (row.source_kind === "design_product" && row.customization_mode === "easy_customize") {

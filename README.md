@@ -29,6 +29,8 @@ For delivery zones, available countries, shipping prices, and checkout quotes, r
 For the unified product table, three creation paths, SKU/price rules, migration, and admin API, read [docs/product-data-model.md](docs/product-data-model.md).
 For the implemented Developer Center API key and product catalog flow, plus later integration boundaries, read [docs/printine-developer-center-integration.md](docs/printine-developer-center-integration.md).
 
+Native App authentication now supports access/refresh tokens alongside browser cookies; see [the App authentication contract](docs/app-auth.md).
+
 ## What is persisted
 
 | Feature | Current storage |

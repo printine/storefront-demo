@@ -155,6 +155,8 @@ test("mixed checkout is entirely local and stores private frozen inputs outside 
   assert.equal(saved.order.subtotal,271);assert.equal(saved.order.total,283);assert.ok(saved.order.items.every(item=>item.previewUrl));
   assert.equal(saved.order.fulfillmentPending,true);assert.equal(saved.order.fulfillmentStatus,"unfulfilled");
   const items=metadata(f,saved.order.id),design=items[1].designSnapshot;
+  assert.deepEqual(saved.order.items.map(item => [item.productId,item.variantId,item.imageUrl]),
+    [['full','full-variant','/api/store/printine-images/full'],['easy','easy-variant','/api/store/printine-images/easy']]);
   assert.equal(design.sourceVariantId,"umbrella-one");assert.equal(design.workRevision,4);assert.equal(design.modelVersion,3);
   assert.equal(design.designReference,undefined);assert.equal(design.designPending,true);assert.equal(design.designAsset,undefined);
   noDesignFiles(items);noDesignFiles(saved.order);assert.ok(!JSON.stringify(saved.order).includes("designSnapshot"));
