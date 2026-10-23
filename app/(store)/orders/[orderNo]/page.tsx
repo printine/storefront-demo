@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { money } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
 import type { StoreOrder } from "@/lib/types";
-import { ArrowRight, Check, Mail, MapPin, PackageCheck } from "lucide-react";
+import { ArrowRight, Check, Copy, Mail, MapPin, PackageCheck } from "lucide-react";
 import OrderPreviewImage from "@/components/OrderPreviewImage";
 
 function OrderState({ title, message }: { title: string; message?: string }) {
@@ -16,6 +16,28 @@ function OrderState({ title, message }: { title: string; message?: string }) {
     {message ? <p>{message}</p> : null}
     {message ? <Link className="order-confirmation__button order-confirmation__button--primary" href="/track-order">Find an order <ArrowRight size={17} /></Link> : null}
   </div></main>;
+}
+
+function CopyOrderNumber({ orderNo }: { orderNo: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+
+  async function copy() {
+    setStatus("idle");
+    try {
+      await navigator.clipboard.writeText(orderNo);
+      setStatus("copied");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  return <div>
+    <div className="order-confirmation__number-label"><span>Order number</span><span role="status" aria-live="polite">{status === "copied" ? "Copied" : ""}</span></div>
+    <button className="order-confirmation__copy-number" type="button" onClick={copy} aria-label={`Copy order number ${orderNo}`} title="Copy order number">
+      <strong>#{orderNo}</strong>{status === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+    </button>
+    {status === "error" ? <small className="order-confirmation__copy-error" role="alert">Couldn’t copy. Select the order number to copy it manually.</small> : null}
+  </div>;
 }
 
 function OrderView() {
@@ -79,8 +101,7 @@ function OrderView() {
             {claimError ? <p role="alert">{claimError}</p> : null}
           </div>
           <div className="order-confirmation__reference">
-            <span>Order number</span>
-            <strong>#{order.orderNo}</strong>
+            <CopyOrderNumber key={order.orderNo} orderNo={order.orderNo} />
             <small>Placed {order.date}</small>
             <div className="order-confirmation__reference-rule" />
             <p>{order.paymentStatus === "paid" ? "Paid with Stripe in test mode. No real money was charged or email sent." : order.paymentStatus === "pending" ? "Payment hasn’t been confirmed yet. Production starts after Stripe confirms it." : order.paymentStatus === "expired" ? "This order wasn’t paid, so nothing was sent for production." : "This is a demo checkout. No payment was taken or email sent."}</p>

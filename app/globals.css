@@ -5902,19 +5902,55 @@ button.filter-option:hover {
   box-shadow: 0 14px 40px #233f2410;
 }
 
-.order-confirmation__reference>span {
-  display: block;
+.order-confirmation__number-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
   color: #647063;
   font-size: 11px;
   font-weight: 700;
 }
 
-.order-confirmation__reference>strong {
-  display: block;
-  margin: 9px 0 6px;
+.order-confirmation__number-label [role="status"] {
+  color: #315b43;
+}
+
+.order-confirmation__copy-number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
   font-size: 17px;
   letter-spacing: -.025em;
+}
+
+.order-confirmation__copy-number strong {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.order-confirmation__copy-number svg {
+  flex: none;
+  color: #567661;
+}
+
+.order-confirmation__copy-number:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.order-confirmation__copy-error {
+  display: block;
+  margin-bottom: 8px;
+  color: #93432f;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .order-confirmation__reference>small {
