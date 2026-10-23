@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
+import { DemoPrivateNotice, useAdminReadOnly } from "./AdminAccess";
 
 type Balance = {
   account_id: string;
@@ -35,6 +36,10 @@ function formatUpdatedAt(value: string) {
 }
 
 export function PrintineAccount() {
+  return useAdminReadOnly() ? <DemoPrivateNotice title="Printine fulfillment balance">Account balances and transactions are private. This demo does not query or modify the Printine account.</DemoPrivateNotice> : <PrivatePrintineAccount />;
+}
+
+function PrivatePrintineAccount() {
   const [data, setData] = useState<Account | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);

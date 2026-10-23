@@ -1,5 +1,7 @@
 "use client";
 
+import { useAdminReadOnly } from "./AdminAccess";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +31,7 @@ function newVariant(title: string, sku: string, index: number): StoreVariant {
 }
 
 export function StoreProductEditor({ id }: { id: string }) {
+  const readOnly = useAdminReadOnly();
   const router = useRouter();
   const [product, setProduct] = useState<StoreProduct | null>(null);
   const [categories, setCategories] = useState<Taxonomy[]>([]);
@@ -222,7 +225,7 @@ export function StoreProductEditor({ id }: { id: string }) {
       <button className="product-feedback__dismiss" type="button" aria-label="Dismiss notification" onClick={() => setMessage("")}><X size={18} aria-hidden="true" /></button>
     </div> : null}
     <div className="product-edit-grid"><div className="product-edit-main">
-      <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
+      <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor disabled={readOnly} key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
       <ProductMediaEditor sourceMedia={mediaLoading || product.sourceKind === "manual" ? [] : sourceMedia} loadingSource={mediaLoading} sourceError={mediaLoading ? "" : mediaError} onRefreshSource={product.sourceKind !== "manual" ? () => setMediaRetry(current => current + 1) : undefined} mediaPreferences={mediaPreferences} onMediaPreferencesChange={setMediaPreferences} title={title} imageIds={imageIds} sourceImage={sourceImage} sourceImageHidden={sourceImageHidden} busy={busy} onImagesChange={setImageIds} onSourceImageHiddenChange={setSourceImageHidden} onUpload={uploadImages} />
       <ProductCategory categories={categories} categoryIds={categoryIds} onCategoriesChange={setCategoryIds} />
       <div className={`box product-variants-card${hasPrintineDetails ? " product-variants-card--model" : ""}`}>

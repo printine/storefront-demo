@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { error, json } from "@/lib/server/http";
@@ -5,7 +6,7 @@ import { PrintineApiError, printineRequest } from "@/lib/server/printine";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const kind = request.nextUrl.searchParams.get("kind");
   if (kind !== "model" && kind !== "design_product") return error("Invalid catalog source.");
@@ -23,3 +24,5 @@ export async function GET(request: NextRequest) {
     return error(cause instanceof Error ? cause.message : "Cannot load Printine catalog.", cause instanceof PrintineApiError ? cause.status : 502);
   }
 }
+
+export const GET = adminRoute(handleGET);

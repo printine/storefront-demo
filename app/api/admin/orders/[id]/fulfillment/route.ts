@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
@@ -22,7 +23,7 @@ function parseAction(body: Record<string, unknown> | null): FulfillmentAction | 
   return null;
 }
 
-export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -35,3 +36,5 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return error(cause instanceof Error ? cause.message : "Could not update fulfillment.", cause instanceof FulfillmentError ? cause.status : 500);
   }
 }
+
+export const POST = adminRoute(handlePOST);

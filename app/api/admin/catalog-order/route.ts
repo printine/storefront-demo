@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { withTransaction } from "@/lib/server/catalog";
@@ -13,7 +14,7 @@ function validIds(value: unknown): value is string[] {
     value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 120);
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -40,3 +41,5 @@ export async function POST(request: NextRequest) {
   if (!saved) return error("The list changed. Refresh and try again.", 409);
   return json({ ids });
 }
+
+export const POST = adminRoute(handlePOST);

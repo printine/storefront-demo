@@ -23,7 +23,7 @@ export function MenusManager() {
   const visible = menus.filter((menu) => `${menu.title} ${menu.handle} ${flattenMenu(menu.items).map(({ item }) => item.label).join(" ")}`.toLowerCase().includes(query.toLowerCase()));
   if (sort) visible.sort((a, b) => a.title.localeCompare(b.title));
   return <section className="menus-page">
-    <div className="head"><div><div className="admin-eyebrow">CONTENT · NAVIGATION</div><h1>Menus</h1><p className="muted">Help customers find their way around your shop.</p></div>{actor && actor.role !== "staff" ? <Link className="btn primary" href="/admin/menus/new"><Plus size={16} /> Create menu</Link> : null}</div>
+    <div className="head"><div><div className="admin-eyebrow">CONTENT · NAVIGATION</div><h1>Menus</h1><p className="muted">Help customers find their way around your shop.</p></div>{(actor?.role === "owner" || actor?.role === "admin") ? <Link className="btn primary" href="/admin/menus/new"><Plus size={16} /> Create menu</Link> : null}</div>
     {error ? <div className="menus-alert" role="alert">{error} <button className="btn" onClick={() => window.location.reload()}>Try again</button></div> : null}
     <div className="box menus-list">
       <div className="menus-toolbar"><div><ListTree size={18} /><strong>Your menus</strong><span>{menus.length}</span></div><label className="menus-search"><Search size={16} /><input aria-label="Search menus" placeholder="Search menus…" value={query} onChange={(event) => setQuery(event.target.value)} /></label></div>

@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { categoryInput } from "@/lib/server/catalog-input";
@@ -8,14 +9,14 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
+async function handleGET(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const { id } = await context.params;
   const category = listCategories().find((item) => item.id === id);
   return category ? json({ category }) : error("Category not found.", 404);
 }
 
-export async function PATCH(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
+async function handlePATCH(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -43,7 +44,7 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/ad
   return json({ category: listCategories(db).find((item) => item.id === id) });
 }
 
-export async function DELETE(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
+async function handleDELETE(request: NextRequest, context: RouteContext<"/api/admin/categories/[id]">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -62,3 +63,7 @@ export async function DELETE(request: NextRequest, context: RouteContext<"/api/a
   });
   return json({ ok: true });
 }
+
+export const GET = adminRoute(handleGET);
+export const PATCH = adminRoute(handlePATCH);
+export const DELETE = adminRoute(handleDELETE);

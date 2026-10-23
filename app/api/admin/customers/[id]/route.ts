@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicCustomer, type CustomerRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
@@ -6,7 +7,7 @@ import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest, context: RouteContext<"/api/admin/customers/[id]">) {
+async function handleGET(request: NextRequest, context: RouteContext<"/api/admin/customers/[id]">) {
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
   const { id } = await context.params;
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest, context: RouteContext<"/api/admi
   return row ? json({ customer: publicCustomer(row), orders: listDemoOrdersForCustomer(id) }) : error("Customer not found.", 404);
 }
 
-export async function PATCH(request: NextRequest, context: RouteContext<"/api/admin/customers/[id]">) {
+async function handlePATCH(request: NextRequest, context: RouteContext<"/api/admin/customers/[id]">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -39,3 +40,6 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/ad
   const updated = db.prepare("SELECT id, first_name, last_name, email, phone, location, status, created_at, last_login_at FROM customers WHERE id = ?").get(id) as CustomerRecord;
   return json({ customer: publicCustomer(updated) });
 }
+
+export const GET = adminRoute(handleGET);
+export const PATCH = adminRoute(handlePATCH);

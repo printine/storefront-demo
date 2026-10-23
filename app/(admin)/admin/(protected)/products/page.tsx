@@ -7,6 +7,7 @@ import { adminRequest } from "@/lib/admin/auth-client";
 import type { StoreProduct } from "@/lib/server/products";
 import { Tag } from "@/components/admin/ui";
 import { ProductCover } from "@/components/admin/ProductCover";
+import { useAdminReadOnly } from "@/components/admin/AdminAccess";
 
 const sourceLabel = { model: "Printine model", design_product: "Design work", manual: "Manual" };
 const modeLabel = { full_custom: "Full Custom", easy_customize: "Easy Customize", ready_to_buy: "Ready to buy", standard: "Standard" };
@@ -18,6 +19,7 @@ const startingPrice = (product: StoreProduct) => {
 };
 
 export default function ProductsPage() {
+  const readOnly = useAdminReadOnly();
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [query, setQuery] = useState("");
   const [experience, setExperience] = useState<StoreProduct["customizationMode"] | "all">("all");
@@ -48,7 +50,7 @@ export default function ProductsPage() {
   const empty = products.length ? "No matching products. Adjust your search or filters." : "No products yet. Choose a source to add one.";
 
   return <section className="products-page">
-    <div className="head"><div><div className="eyebrow">CATALOG <span>·</span> STORE PRODUCTS</div><h1>Products</h1><p className="muted">One product library for Printine models, design works, and regular products.</p></div><Link className="btn primary" href="/admin/products/new">+ Add product</Link></div>
+    <div className="head"><div><div className="eyebrow">CATALOG <span>·</span> STORE PRODUCTS</div><h1>Products</h1><p className="muted">One product library for Printine models, design works, and regular products.</p></div>{!readOnly ? <Link className="btn primary" href="/admin/products/new">+ Add product</Link> : null}</div>
     {error ? <p className="err" role="alert">{error}</p> : null}
     <div className="panel">
       <div className="toolbar products-toolbar">

@@ -35,7 +35,7 @@ export function PagesManager() {
     return () => { active = false; };
   }, [search, visibility, sort, page, revision]);
   useEffect(() => { if (allCheck.current) allCheck.current.indeterminate = selected.length > 0 && selected.length < result.pages.length; }, [selected, result.pages.length]);
-  const canEdit = Boolean(actor && actor.role !== "staff");
+  const canEdit = Boolean((actor?.role === "owner" || actor?.role === "admin"));
   function reload() { setLoading(true); setRevision((value) => value + 1); }
   function filter(value: string) { if (value === visibility) return; setVisibility(value); setPage(1); setSelected([]); setLoading(true); }
   async function bulk(action: "visible" | "hidden" | "delete") {

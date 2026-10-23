@@ -1,18 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { login } from "@/lib/admin/auth-client";
+import { useEffect, useState } from "react";
+import { adminRequest, login, setAdminReadOnlySession } from "@/lib/admin/auth-client";
 import { AuthBrand } from "@/components/admin/AuthBrand";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(false);
+  const [demoPending, setDemoPending] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    adminRequest<{ enabled: boolean }>("/auth/demo").then(result => { if (active) setDemoEnabled(result.enabled); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  async function enterDemo() {
+    setDemoPending(true); setError("");
+    try {
+      await adminRequest("/auth/demo", { method: "POST" });
+      setAdminReadOnlySession(true);
+      // Drop any RSC/browser state from a previously authenticated admin session.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Privilege changes must discard the router cache.
+      window.location.assign("/admin/dashboard");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to open the demo."); }
+    finally { setDemoPending(false); }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -20,7 +38,8 @@ export default function LoginPage() {
     setError("");
     try {
       await login(email, password, remember);
-      router.replace("/admin/dashboard");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Privilege changes must discard the router cache.
+      window.location.assign("/admin/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in");
     } finally {
@@ -50,9 +69,10 @@ export default function LoginPage() {
           </label>
           <Link href="/admin/forgot-password">Forgot password?</Link>
         </div>
-        <button className="btn primary" style={{ width: "100%", padding: 11 }} type="submit" disabled={pending}>
+        <button className="btn primary" style={{ width: "100%", padding: 11 }} type="submit" disabled={pending || demoPending}>
           {pending ? "Signing in…" : "Sign in"}
         </button>
+        {demoEnabled ? <div className="admin-demo-entry"><span>Just exploring?</span><button className="btn" type="button" disabled={pending || demoPending} onClick={() => void enterDemo()}>{demoPending ? "Opening demo…" : "Explore the read-only demo"}<span aria-hidden="true">↗</span></button><small>No account needed. Personal details are hidden.</small></div> : null}
         <p className="muted" style={{ textAlign: "center", marginTop: 16 }}><Link href="/">Back to storefront</Link></p>
       </form>
     </div>

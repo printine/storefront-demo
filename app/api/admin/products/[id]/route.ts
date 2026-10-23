@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
@@ -6,13 +7,13 @@ import { PrintineApiError } from "@/lib/server/printine";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handleGET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const product = getProduct((await context.params).id);
   return product ? json({ product }) : error("Product not found.", 404);
 }
 
-export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handlePATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -23,7 +24,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   catch (cause) { return error(cause instanceof Error ? cause.message : "Could not save product.", cause instanceof ProductError || cause instanceof PrintineApiError ? cause.status : 500); }
 }
 
-export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handleDELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -32,3 +33,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   try { deleteProduct((await context.params).id, typeof body?.confirmName === "string" ? body.confirmName : ""); return json({ deleted: true }); }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Could not delete product.", cause instanceof ProductError ? cause.status : 500); }
 }
+
+export const GET = adminRoute(handleGET);
+export const PATCH = adminRoute(handlePATCH);
+export const DELETE = adminRoute(handleDELETE);

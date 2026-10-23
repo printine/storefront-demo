@@ -6,12 +6,14 @@ import { Tag } from "@/components/admin/ui";
 import { ADMIN_COOKIE, adminFromSessionToken } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { listDemoOrders } from "@/lib/server/demo-orders";
+import { demoOrder } from "@/lib/server/admin-demo-data";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  if (!adminFromSessionToken((await cookies()).get(ADMIN_COOKIE)?.value)) redirect("/admin/login");
-  const orders = listDemoOrders();
+  const actor = adminFromSessionToken((await cookies()).get(ADMIN_COOKIE)?.value);
+  if (!actor) redirect("/admin/login");
+  const orders = listDemoOrders().map(order => actor.role === "viewer" ? demoOrder(order) : order);
   const unfulfilled = orders.filter((order) => order.fulfillmentStatus === "unfulfilled").length;
   const inProgress = orders.filter((order) => order.fulfillmentStatus === "in_progress").length;
   const onHold = orders.filter((order) => order.fulfillmentStatus === "on_hold").length;

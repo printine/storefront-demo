@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -8,7 +9,7 @@ import { hashPassword, validatePassword, verifyPassword } from "@/lib/server/pas
 
 export const runtime = "nodejs";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -29,3 +30,5 @@ export async function POST(request: NextRequest) {
   clearSessionCookie(response, "admin");
   return response;
 }
+
+export const POST = adminRoute(handlePOST);

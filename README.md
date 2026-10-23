@@ -16,6 +16,8 @@ pnpm dev
 
 `admin:init` creates the first owner account in `data/printine.sqlite` and prints a random temporary password once. Sign in at [http://localhost:3020/admin/login](http://localhost:3020/admin/login), then change the password in **Profile**. The default owner email is `owner@canvas.local`. Do not commit the generated database or temporary password.
 
+An optional [read-only admin demo](docs/admin-readonly-demo.md) lets visitors explore the current store with customer/order privacy projections and server-enforced write restrictions. It is disabled by default in forks and does not require sharing staff credentials.
+
 The storefront is at [http://localhost:3020](http://localhost:3020). Register at `/account` to create a real customer record; the customer will appear in **Admin → Customers**. Admin users can be created by an owner in **Admin → Users**.
 
 For password recovery, database location, roles, API routes, and deployment limits, read [docs/local-data-and-auth.md](docs/local-data-and-auth.md).

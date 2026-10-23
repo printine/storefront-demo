@@ -4,8 +4,13 @@ import { LoaderCircle } from "lucide-react";
 import { adminRequest, type SessionUser } from "@/lib/admin/auth-client";
 import type { StoreProduct } from "@/lib/server/products";
 import type { ModelUpgradePlan } from "@/lib/server/model-version-upgrade";
+import { useAdminReadOnly } from "./AdminAccess";
 
 export function ProductModelVersion({ product, onUpgraded }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void }) {
+  return useAdminReadOnly() ? <div className="product-model-version"><p><strong>Template v{product.sourceVersion}</strong></p><p className="muted">Template checks and upgrades are disabled in the read-only demo.</p></div> : <EditableProductModelVersion product={product} onUpgraded={onUpgraded} />;
+}
+
+function EditableProductModelVersion({ product, onUpgraded }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void }) {
   const [plan, setPlan] = useState<ModelUpgradePlan | null>(null);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(true);
@@ -16,7 +21,7 @@ export function ProductModelVersion({ product, onUpgraded }: { product: StorePro
   useEffect(() => {
     let active = true;
     Promise.all([adminRequest<ModelUpgradePlan>(`/products/${product.id}/model-version`), adminRequest<{ user: SessionUser }>("/me")])
-      .then(([data, session]) => { if (active) { setPlan(data); setCanEdit(session.user.role !== "staff"); } })
+      .then(([data, session]) => { if (active) { setPlan(data); setCanEdit((session.user.role === "owner" || session.user.role === "admin")); } })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Could not check template updates."); })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };

@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
@@ -9,9 +10,9 @@ type Context = {
         id: string;
     }>;
 };
-export async function GET(request: NextRequest, context: Context) { if (!adminFromRequest(request))
+async function handleGET(request: NextRequest, context: Context) { if (!adminFromRequest(request))
     return error("Sign in required.", 401); return json({ fulfillment: fulfillmentReceipt((await context.params).id, request.nextUrl.searchParams.get("fulfillmentOrderId") ?? undefined) }); }
-export async function POST(request: NextRequest, context: Context) { if (!validMutation(request))
+async function handlePOST(request: NextRequest, context: Context) { if (!validMutation(request))
     return error("Invalid request.", 403); if (!adminFromRequest(request))
     return error("Sign in required.", 401); const body = await bodyObject(request), id = (await context.params).id; try {
     if (body?.fulfillmentOrderId !== undefined && (typeof body.fulfillmentOrderId !== "string" || !/^fo_[a-f0-9-]{36}$/.test(body.fulfillmentOrderId)))
@@ -26,3 +27,6 @@ export async function POST(request: NextRequest, context: Context) { if (!validM
 catch (cause) {
     return error(cause instanceof Error ? cause.message : "Request failed.", cause instanceof PrintineApiError ? cause.status : 502);
 } }
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);

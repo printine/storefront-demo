@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { parseEditorColorConfig } from "@/lib/editor-colors";
@@ -6,12 +7,12 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   return json(readEditorColors());
 }
 
-export async function PUT(request: NextRequest) {
+async function handlePUT(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -21,3 +22,6 @@ export async function PUT(request: NextRequest) {
   const saved = saveEditorColors(config);
   return saved ? json(saved) : error("Colors changed in another tab. Reload the saved palette before saving.", 409);
 }
+
+export const GET = adminRoute(handleGET);
+export const PUT = adminRoute(handlePUT);

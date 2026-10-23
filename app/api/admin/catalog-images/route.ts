@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const query = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
   const page = Math.max(1, Math.min(1000, Number.parseInt(request.nextUrl.searchParams.get("page") ?? "1", 10) || 1));
@@ -23,7 +24,7 @@ export function GET(request: NextRequest) {
   return json({ images: rows.map((row) => ({ id: row.id, name: row.file_name || `Image ${row.id.slice(0, 8)}`, altText: row.alt_text, mimeType: row.mime_type, createdAt: row.created_at, url: imageUrl(row.id) })), total, page, pageSize: limit });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -46,3 +47,6 @@ export async function POST(request: NextRequest) {
     .run(imageId, mime, file.name.slice(0, 255), bytes, Math.floor(Date.now() / 1000));
   return json({ imageId, imageUrl: imageUrl(imageId) }, 201);
 }
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);

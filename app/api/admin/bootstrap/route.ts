@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { getDb } from "@/lib/server/db";
@@ -6,7 +7,7 @@ import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@
 import { databaseTransaction } from "@/lib/server/database-transaction";
 
 /** One-time cloud installation. The deployment script removes the token afterward. */
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const expected = process.env.PRINTINE_BOOTSTRAP_TOKEN;
   const supplied = request.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!expected || !supplied || Buffer.byteLength(supplied) !== Buffer.byteLength(expected) ||
@@ -26,3 +27,5 @@ export async function POST(request: NextRequest) {
   });
   return created ? json({ created: true }, 201) : error("Owner already initialized.", 409);
 }
+
+export const POST = adminRoute(handlePOST);

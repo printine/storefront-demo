@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { GoogleAuthError, googleSettingsStatus, saveGoogleSettings } from "@/lib/server/google-auth";
@@ -5,13 +6,13 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   try { return json(googleSettingsStatus(request.nextUrl.origin)); }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Could not read Google settings.", 500); }
 }
 
-export async function PUT(request: NextRequest) {
+async function handlePUT(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -21,3 +22,6 @@ export async function PUT(request: NextRequest) {
   try { return json(saveGoogleSettings({ enabled: body.enabled, clientId: body.clientId, clientSecret: body.clientSecret }, actor.id, request.nextUrl.origin)); }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Could not save Google settings.", cause instanceof GoogleAuthError ? 400 : 500); }
 }
+
+export const GET = adminRoute(handleGET);
+export const PUT = adminRoute(handlePUT);

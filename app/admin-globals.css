@@ -2423,3 +2423,17 @@ dialog.printine-change-modal::backdrop { background: rgba(15, 23, 42, .48); back
 .product-model-version > p { margin: 0 0 9px; }.product-model-version > p > span { color: #869399; }
 .product-model-version-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
 .product-model-version .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+
+.admin-demo-entry { border-top: 1px solid #e3e7e7; margin-top: 24px; padding-top: 21px; display: grid; gap: 10px; text-align: center; }
+.admin-demo-entry > span { color: #68777a; font-size: 12px; }
+.admin-demo-entry .btn { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; width: 100%; }
+.admin-demo-entry small { color: #718084; font-size: 11px; line-height: 1.6; }
+.admin-demo-banner { display: grid; gap: 6px; background: #f3f0ff; border: 1px solid #dfd7f5; border-radius: 12px; padding: 16px 20px; margin-bottom: 28px; color: #50466d; font-size: 13px; line-height: 1.6; }
+.admin-demo-banner strong { font-size: 14px; color: #3f345b; }
+.admin-demo-fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.admin-demo-fieldset :disabled { cursor: default; }
+.admin-demo-fieldset input:disabled, .admin-demo-fieldset textarea:disabled, .admin-demo-fieldset select:disabled { color: #59676e; opacity: 1; -webkit-text-fill-color: #59676e; }
+.admin-demo-private h2 { font-size: 20px; margin: 10px 0 12px; }
+.admin-demo-private .muted { line-height: 1.7; }
+.admin-demo-private .muted p { margin: 10px 0; }
+@media (max-width: 650px) { .admin-demo-banner { padding: 14px 16px; margin-bottom: 22px; }.is-read-only-demo .top-actions .environment-pill { display: none; } }

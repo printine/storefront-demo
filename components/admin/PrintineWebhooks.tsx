@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Copy, RefreshCw, Search, ShieldCheck, Webhook, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import { WEBHOOK_OUTCOMES, type WebhookLog, type WebhookLogsResult } from "@/lib/webhook-logs";
+import { DemoPrivateNotice, useAdminReadOnly } from "./AdminAccess";
 
 const time = (value: number) => new Date(value * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const failure = (cause: unknown) => cause instanceof Error ? cause.message : "Could not load webhook logs.";
@@ -13,6 +14,10 @@ function ResultBadge({ log }: { log: WebhookLog }) {
 }
 
 export function PrintineWebhooks({ mode = "configuration" }: { mode?: "configuration" | "logs" }) {
+  return useAdminReadOnly() ? <section><div className="head"><div><h1>{mode === "logs" ? "Webhook logs" : "Webhooks"}</h1><p className="muted">Printine fulfillment updates</p></div></div><DemoPrivateNotice title="Private integration details"><p>Signing secrets and delivery logs are hidden in this demo. Automatic refresh and synchronization are disabled.</p><p>Webhook endpoint: <code>/api/printine/webhook</code></p></DemoPrivateNotice></section> : <PrivatePrintineWebhooks mode={mode} />;
+}
+
+function PrivatePrintineWebhooks({ mode }: { mode: "configuration" | "logs" }) {
   const isLogs = mode === "logs";
   const [data, setData] = useState<WebhookLogsResult | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");

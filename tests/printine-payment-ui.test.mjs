@@ -34,6 +34,7 @@ function fixture(file, api, extra = {}) {
       if (id === "next/link") return { __esModule: true, default: "a" };
       if (id.endsWith(".module.css")) return { __esModule: true, default: new Proxy({}, { get: (_, key) => key }) };
       if (id === "@/lib/admin/auth-client") return { adminRequest: api };
+      if (id === "@/components/admin/AdminAccess") return { useAdminReadOnly: () => extra.readOnly === true };
       if (id === "@/lib/admin/order-counts") return { notifyOrderCountsChanged: () => { state.counts++; } };
       if (id === "@/components/admin/PrintinePaymentDialog") return { __esModule: true, default: "PaymentDialog" };
       if (id === "@/components/admin/PrintineOrderChanges" || id === "./OrderListPeek") return { __esModule: true, default: "OtherPanel" };
@@ -197,6 +198,15 @@ test("CSV still exports all matching pages with independent customer and Printin
   assert.equal(csv.trim().split("\n").length, 26);
   assert.match(csv, /"Customer payment","Printine payment"/);
   assert.match(csv, /ORDER24/);
+});
+
+test("demo order browsing keeps filters available and disables exports and bulk selection", t => {
+  const f = fixture("app/(admin)/admin/(protected)/orders/OrdersClient.tsx", () => {}, { readOnly: true }); t.after(f.cleanup);
+  const tree = f.render({ orders: [order("DEMO-ORDER")], now: 1, canPay: false });
+  const buttons = findAll(tree, node => node.type === "button");
+  assert.equal(buttons.find(node => text(node).trim() === "Export CSV").props.disabled, true);
+  assert.ok(findAll(tree, node => node.type === "input" && node.props.type === "checkbox").every(node => node.props.disabled === true));
+  assert.ok(buttons.some(node => !node.props.disabled && /All orders/.test(text(node))));
 });
 
 test("100 selected orders can open a review while 101 are blocked with the batch limit", t => {

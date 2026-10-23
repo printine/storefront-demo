@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { error, json, validMutation } from "@/lib/server/http";
@@ -24,7 +25,7 @@ async function paymentBody(request: NextRequest): Promise<Record<string, unknown
     throw new PrintineApiError("Invalid payment request.", 400);
   } finally { reader.releaseLock(); }
 }
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -36,3 +37,5 @@ export async function POST(request: NextRequest) {
     return error("Choose review or pay.");
   } catch (cause) { return error(cause instanceof Error ? cause.message : "Payment request failed.", cause instanceof PrintineApiError ? cause.status : 502); }
 }
+
+export const POST = adminRoute(handlePOST);

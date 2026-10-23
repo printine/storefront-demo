@@ -15,6 +15,7 @@ import type { FulfillmentStatus } from "@/lib/server/order-fulfillment";
 import OrderListPeek, { type PeekKind, type PeekPosition } from "./OrderListPeek";
 import PrintinePaymentDialog from "@/components/admin/PrintinePaymentDialog";
 import { printineFundingLabels } from "@/lib/printine-funding";
+import { useAdminReadOnly } from "@/components/admin/AdminAccess";
 
 type DateRange = "all" | "today" | "week";
 type SortOrder = "newest" | "oldest";
@@ -41,6 +42,7 @@ function placedAt(timestamp: number) {
 }
 
 export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDemoOrder[]; now: number; canPay?: boolean }) {
+  const readOnly = useAdminReadOnly();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [range, setRange] = useState<DateRange>("all");
@@ -154,7 +156,7 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
   return <><section className="orders-page">
     <div className="head orders-page__head">
       <div><div className="eyebrow">SALES <span>·</span> ORDER MANAGEMENT</div><h1>Orders</h1><p className="muted">Track shop orders, payment and fulfillment in one place.</p></div>
-      <button className="btn orders-page__export" type="button" onClick={() => { setPeek(null); exportOrders(); }} disabled={!rows.length}><Download size={15} aria-hidden="true" /> Export CSV</button>
+      <button className="btn orders-page__export" type="button" onClick={() => { setPeek(null); exportOrders(); }} disabled={readOnly || !rows.length}><Download size={15} aria-hidden="true" /> Export CSV</button>
     </div>
     <div className="orders-page__notice"><span className="orders-page__notice-dot" /><div><strong>Customer payment and Printine payment</strong><p>Customers are charged only when Stripe test payments are turned on in Settings, and an order goes to production only after Stripe confirms payment. Printine fulfillment is paid separately from your Sandbox test balance after you review and confirm its quote.</p></div></div>
     <div className="orders-page__metrics" aria-label="Order overview">
@@ -180,16 +182,16 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
       </div>
       {selected.length ? <div className="orders-page__bulkbar"><strong>{selected.length} selected</strong><button type="button" onClick={() => setSelected([])}>Clear</button><span className="orders-page__bulkbar-divider" />{canPay ? <button type="button" disabled={selected.length > 100} title={selected.length > 100 ? "Select up to 100 orders" : undefined} onClick={() => { setPeek(null); setPayment({ orderIds: [...selected] }); }}>Review Printine payments</button> : null}<button type="button" onClick={() => openBulk("add_tags")}><Tags size={14} /> Add tags</button><button type="button" onClick={() => openBulk("remove_tags")}><Tags size={14} /> Remove tags</button><details className="orders-page__bulk-menu"><summary>Mark as <ChevronDown size={14} /></summary><div>{markStatuses.map((status) => <button key={status} type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); openBulk("mark", status); }}>{fulfillmentLabels[status]}</button>)}</div></details></div> : null}
       {bulkMessage ? <p className="orders-page__bulk-message" role="status">{bulkMessage}</p> : null}
-      <div className="table-scroll"><table><thead><tr><th scope="col" className="orders-page__select-cell"><input ref={selectAllRef} type="checkbox" aria-label="Select all orders on this page" checked={allVisibleSelected} disabled={!visibleIds.length} onChange={(event) => toggleVisible(event.target.checked)} /></th><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Customer payment</th><th scope="col">Printine payment</th><th scope="col">Fulfillment</th><th scope="col" aria-label="View order" /></tr></thead><tbody>
+      <div className="table-scroll"><table><thead><tr><th scope="col" className="orders-page__select-cell"><input ref={selectAllRef} type="checkbox" aria-label="Select all orders on this page" checked={allVisibleSelected} disabled={readOnly || !visibleIds.length} onChange={(event) => toggleVisible(event.target.checked)} /></th><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Total</th><th scope="col">Customer payment</th><th scope="col">Printine payment</th><th scope="col">Fulfillment</th><th scope="col" aria-label="View order" /></tr></thead><tbody>
         {visibleRows.map((order) => { const placed = placedAt(order.createdAt); const count = order.items.reduce((total, item) => total + item.quantity, 0); return <tr key={order.id}>
-          <td className="orders-page__select-cell"><input type="checkbox" aria-label={`Select order ${order.orderNo}`} checked={selected.includes(order.id)} onChange={(event) => toggleRow(order.id, event.target.checked)} /></td>
+          <td className="orders-page__select-cell"><input type="checkbox" aria-label={`Select order ${order.orderNo}`} checked={selected.includes(order.id)} disabled={readOnly} onChange={(event) => toggleRow(order.id, event.target.checked)} /></td>
           <td><Link className="orders-page__order-link" href={"/admin/orders/" + order.id}>#{order.orderNo}</Link><div className="orders-page__subline">Store demo</div>{order.tags.length ? <div className="orders-page__tags">{order.tags.slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}{order.tags.length > 2 && <span>+{order.tags.length - 2}</span>}</div> : null}</td>
           <td><time dateTime={placed.iso} className="orders-page__date">{placed.date}<span>{placed.time}</span></time></td>
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "customer"} aria-label={`View customer and shipping address for order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "customer")}><span><strong className="orders-page__customer">{order.address.firstName} {order.address.lastName}</strong><span className="orders-page__subline">{order.email} · {order.customerId ? "Account" : "Guest"}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><button className="orders-page__peek-trigger" type="button" aria-haspopup="dialog" aria-expanded={peek?.orderId === order.id && peek.kind === "items"} aria-label={`View ${count} ${count === 1 ? "item" : "items"} in order ${order.orderNo}`} onClick={(event) => togglePeek(event, order, "items")}><span><strong>{count} {count === 1 ? "item" : "items"}</strong><span className="orders-page__subline">{order.items[0]?.title ?? "—"}{order.items.length > 1 ? " +" + (order.items.length - 1) + " more" : ""}</span></span><ChevronDown size={14} aria-hidden="true" /></button></td>
           <td><strong className="orders-page__amount">{money(order.total)}</strong></td>
           <td><span className={`orders-page__status orders-page__status--${order.paymentStatus === "paid" ? "fulfilled" : order.paymentStatus === "pending" ? "pending" : "neutral"}`}>{orderPaymentLabels[order.paymentStatus]}</span></td>
-          <td>{order.printineFunding?.length ? order.printineFunding.map(entry => <div key={entry.fulfillmentOrderId} style={{ marginBlock: 5 }}>
+          <td>{readOnly && order.fulfillments?.some(group => group.provider === "printine") ? <span className="orders-page__subline">Hidden in demo</span> : order.printineFunding?.length ? order.printineFunding.map(entry => <div key={entry.fulfillmentOrderId} style={{ marginBlock: 5 }}>
             <span className={`orders-page__status orders-page__status--${entry.funding?.status === "captured" ? "fulfilled" : entry.funding?.mode === "manual" && ["awaiting_payment", "awaiting_funds", "awaiting_quote"].includes(entry.funding.status) ? "pending" : "neutral"}`}>{paymentLabel(entry)}</span>
             {canPay && entry.submitted && entry.funding?.mode === "manual" && !["captured", "voided"].includes(entry.funding.status) ? <div><button type="button" className="orders-page__peek-trigger" style={{ marginTop: 5, width: "auto", color: "#6253a3" }} onClick={() => { setPeek(null); setPayment({ orderIds: [order.id], fulfillmentOrderId: entry.fulfillmentOrderId }); }}>Review quote</button></div> : null}
           </div>) : <span className="orders-page__subline">Not applicable</span>}</td>

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
 import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
+import { AdminReadOnlyContext, DemoPrivateNotice } from "./AdminAccess";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
 
@@ -31,6 +32,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [authError, setAuthError] = useState("");
   const [unfulfilledCount, setUnfulfilledCount] = useState<number | null>(null);
+  const readOnly = session?.readOnly === true;
+  const privateSection = /^\/admin\/(files|users)(\/|$)/.test(pathname) || pathname === "/admin/products/import";
+  const readOnlyEditor = /^\/admin\/(products\/[^/]+|categories\/[^/]+|collections\/[^/]+|pages\/[^/]+|menus\/[^/]+|orders\/[^/]+|settings\/.+|profile)$/.test(pathname);
 
   useEffect(() => {
     let active = true;
@@ -94,7 +98,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
+    <AdminReadOnlyContext.Provider value={readOnly}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
       {mobileOpen ? <button className="backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className="side" id="admin-sidebar">
         <div className="side-brand">
@@ -125,7 +129,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <div className="demo-note"><span className="demo-note-dot" /><span><strong>Demo workspace</strong><small>Local accounts · Sample commerce</small></span></div>
+          <div className="demo-note"><span className="demo-note-dot" /><span><strong>{readOnly ? "Read-only demo" : "Demo workspace"}</strong><small>{readOnly ? "Current store · Private details hidden" : "Local accounts · Sample commerce"}</small></span></div>
           <button className="side-signout" onClick={async () => { try { await clearSession(); router.replace("/admin/login"); } catch (error) { setAuthError(error instanceof Error ? error.message : "Unable to sign out."); } }}><SignOutIcon /><span className="nav-text">Sign out</span></button>
         </div>
       </aside>
@@ -147,16 +151,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <span className="top-parent">Store admin</span><span className="top-separator">/</span><strong>{crumb}</strong>
           </div>
           <div className="top-actions">
-            <span className="environment-pill"><span /> Demo mode</span>
+            <span className="environment-pill"><span /> {readOnly ? "Read-only demo" : "Demo mode"}</span>
             <Link href="/" className="top-store-link">View storefront <span aria-hidden="true">↗</span></Link>
             <Link href="/admin/profile" className="avatar" aria-label="Profile">
               {session?.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "AC"}
             </Link>
           </div>
         </header>
-        <div className="content">{children}</div>
+        <div className="content">
+          {readOnly ? <div className="admin-demo-banner" role="note"><strong>Explore the admin, read-only.</strong><span>You’re viewing the current store. Personal details and credentials are hidden. Changes, uploads, payments and synchronization are disabled.</span></div> : null}
+          {readOnly && privateSection ? <DemoPrivateNotice title={pathname.startsWith("/admin/products/import") ? "Product imports are disabled" : "Private merchant data"} /> : readOnly && readOnlyEditor ? <fieldset className="admin-demo-fieldset" disabled>{children}</fieldset> : children}
+        </div>
       </main>
-    </div>
+    </div></AdminReadOnlyContext.Provider>
   );
 }
 
