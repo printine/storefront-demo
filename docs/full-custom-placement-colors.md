@@ -12,6 +12,8 @@ Previously, official `0.1.15` used a reproducible `pnpm.patchedDependencies` pat
 
 The `0.1.16` upgrade passed a frozen-lockfile install, all 460 storefront tests, TypeScript validation, and 22 browser pixel scenarios against the installed package's public SemiRenderer entry. The consumer bundle check retained advanced text registration and excluded Pixi, Babylon and Full Designer from the initial 2D import graph (407029 decoded bytes / 122362 gzip bytes). Only the SDK dependency changed in the lockfile; all transitive versions remain pinned.
 
+The OpenNext build passed and implementation `4b3da87` was pushed to main. Cloudflare version `56d3e34d-91c2-4384-aece-524dd355e26e` was verified active at 100% on 2026-10-22. On the real PVC product, previously uncached angle 4 rendered and saved with a white body, black front strap and red rear strap. Returning from the Full Designer retained the saved angle and five of seven ready views. The Full Designer loaded the existing artwork and its correct preview; no design edit or save, cart, order or payment action was performed.
+
 ## Cache and data preservation
 
 Derived angles use renderer version `placement-colors-v2` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
