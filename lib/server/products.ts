@@ -403,6 +403,40 @@ function parseProductAttributes(value: unknown): ModelDisplayAttribute[] {
   return attributes;
 }
 
+/** Shared publication rules for single-product edits and status-only bulk actions. */
+export async function validateProductPublication(product: StoreProduct, variants: readonly Pick<StoreVariant, "status" | "priceCents">[] = product.variants) {
+  if (!variants.some((variant) => variant.status === "active") || variants.some((variant) => variant.status === "active" && variant.priceCents === null)) throw new ProductError("Set a price for every active SKU before publishing.", 409);
+  if (product.sourceKind === "manual") return null;
+  const connection = currentConnection();
+  if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
+  if (product.sourceKind === "model") {
+    assertModelSourceMatches(product, await pinnedModel(product));
+  } else {
+    if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
+    const remote = await remoteDesign(product.sourceId!);
+    if (remote.revision !== product.sourceVersion || remote.mode !== product.customizationMode) throw new ProductError("Design work changed. Review the approved revision before publishing.", 409);
+  }
+  return connection;
+}
+
+/** Call inside a synchronous transaction, after upstream validation has completed. */
+export function applyProductPublicationConnection(db: DatabaseSync, product: StoreProduct, connection: NonNullable<Awaited<ReturnType<typeof validateProductPublication>>>, stored = getProduct(product.id)) {
+  const current = currentConnection();
+  if (current.appId !== connection.appId || current.environment !== connection.environment || !stored ||
+    stored.sourceId !== product.sourceId || stored.sourceVersion !== product.sourceVersion || stored.sourceAppId !== product.sourceAppId || stored.sourceEnvironment !== product.sourceEnvironment ||
+    JSON.stringify(stored.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues])) !== JSON.stringify(product.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues]))) {
+    throw new ProductError("The Printine connection or product source changed while saving. Reload the product and try again.", 409);
+  }
+  if (product.sourceKind === "model" && product.sourceAppId !== connection.appId) {
+    if (db.prepare("SELECT 1 FROM store_products WHERE source_kind = 'model' AND source_id = ? AND source_app_id = ? AND source_environment = ? AND id <> ?")
+      .get(product.sourceId, connection.appId, connection.environment, product.id)) {
+      throw new ProductError("This Model is already imported for the current Printine App. Edit that product instead.", 409);
+    }
+    // Public models can be reconnected; private drafts and frozen orders keep their App.
+    db.prepare("UPDATE store_products SET source_app_id = ? WHERE id = ?").run(connection.appId, product.id);
+  }
+}
+
 export async function saveProduct(productId: string, input: Record<string, unknown>) {
   const product = getProduct(productId);
   if (!product) throw new ProductError("Product not found.", 404);
@@ -450,42 +484,10 @@ export async function saveProduct(productId: string, input: Record<string, unkno
   if (descriptionImages.length > 20 || descriptionImages.some((id) => !imageExists(db, id))) throw new ProductError("Description image not found or too many description images.", 409);
   if (db.prepare("SELECT 1 FROM store_products WHERE slug = ? AND id <> ?").get(slug, product.id)) throw new ProductError("That slug is already used.", 409);
   if (categoryIds.some((id) => !db.prepare("SELECT 1 FROM catalog_categories WHERE id = ?").get(id)) || collectionIds.some((id) => !db.prepare("SELECT 1 FROM catalog_collections WHERE id = ?").get(id))) throw new ProductError("A category or collection no longer exists.", 409);
-  let publishConnection: ReturnType<typeof currentConnection> | null = null;
-  if (status === "published") {
-    if (!variants.some((variant) => variant.status === "active") || variants.some((variant) => variant.status === "active" && variant.priceCents === null)) throw new ProductError("Set a price for every active SKU before publishing.", 409);
-    if (product.sourceKind !== "manual") {
-      const connection = currentConnection();
-      if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
-      if (product.sourceKind === "model") {
-        const remote = await pinnedModel(product);
-        assertModelSourceMatches(product, remote);
-      } else {
-        if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
-        const remote = await remoteDesign(product.sourceId!);
-        if (remote.revision !== product.sourceVersion || remote.mode !== product.customizationMode) throw new ProductError("Design work changed. Review the approved revision before publishing.", 409);
-      }
-      publishConnection = connection;
-    }
-  }
+  const publishConnection = status === "published" ? await validateProductPublication(product, variants) : null;
   try {
     transaction(db, () => {
-      if (publishConnection) {
-        const current = currentConnection();
-        const stored = getProduct(product.id);
-        if (current.appId !== publishConnection.appId || current.environment !== publishConnection.environment || !stored ||
-          stored.sourceId !== product.sourceId || stored.sourceVersion !== product.sourceVersion || stored.sourceAppId !== product.sourceAppId || stored.sourceEnvironment !== product.sourceEnvironment ||
-          JSON.stringify(stored.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues])) !== JSON.stringify(product.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues]))) {
-          throw new ProductError("The Printine connection or product source changed while saving. Reload the product and try again.", 409);
-        }
-        if (product.sourceKind === "model" && product.sourceAppId !== publishConnection.appId) {
-          if (db.prepare("SELECT 1 FROM store_products WHERE source_kind = 'model' AND source_id = ? AND source_app_id = ? AND source_environment = ? AND id <> ?")
-            .get(product.sourceId, publishConnection.appId, publishConnection.environment, product.id)) {
-            throw new ProductError("This Model is already imported for the current Printine App. Edit that product instead.", 409);
-          }
-          // Public models can be reconnected after verifying the pinned source. Private drafts and frozen orders retain their original App.
-          db.prepare("UPDATE store_products SET source_app_id = ? WHERE id = ?").run(publishConnection.appId, product.id);
-        }
-      }
+      if (publishConnection) applyProductPublicationConnection(db, product, publishConnection);
       db.prepare("UPDATE store_products SET title = ?, description = ?, description_html = ?, slug = ?, seo_title = ?, seo_description = ?, tags_json = ?, product_attributes_json = ?, options_json = ?, model_presentation_json = ?, image_id = ?, source_image_hidden = ?, status = ?, updated_at = ? WHERE id = ?")
         .run(title, description, descriptionHtml, slug, seoTitle, seoDescription, JSON.stringify(tags), productAttributes ? JSON.stringify(productAttributes) : null, JSON.stringify(options), modelPresentation ? JSON.stringify(modelPresentation) : null, imageIds[0] ?? null, sourceImageHidden ? 1 : 0, status, now(), product.id);
       db.prepare("DELETE FROM store_product_images WHERE product_id = ?").run(product.id);

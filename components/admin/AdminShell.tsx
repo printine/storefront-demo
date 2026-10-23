@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
 import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
-import { AdminReadOnlyContext, DemoPrivateNotice } from "./AdminAccess";
+import { AdminReadOnlyContext, AdminWriteContext, DemoPrivateNotice } from "./AdminAccess";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
 
@@ -98,7 +98,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AdminReadOnlyContext.Provider value={readOnly}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
+    <AdminReadOnlyContext.Provider value={readOnly}><AdminWriteContext.Provider value={session?.role === "owner" || session?.role === "admin"}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
       {mobileOpen ? <button className="backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className="side" id="admin-sidebar">
         <div className="side-brand">
@@ -163,7 +163,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {readOnly && privateSection ? <DemoPrivateNotice title={pathname.startsWith("/admin/products/import") ? "Product imports are disabled" : "Private merchant data"} /> : readOnly && readOnlyEditor ? <fieldset className="admin-demo-fieldset" disabled>{children}</fieldset> : children}
         </div>
       </main>
-    </div></AdminReadOnlyContext.Provider>
+    </div></AdminWriteContext.Provider></AdminReadOnlyContext.Provider>
   );
 }
 
