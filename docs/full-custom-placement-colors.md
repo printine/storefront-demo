@@ -4,11 +4,13 @@ The Full Custom editor correctly saves independent placement colors. Previously,
 
 The storefront now opts into `colorMode="placement"` when generating Full Custom saved angles or a fallback preview. Each placement uses its own color. Existing Easy Customize calls retain the SDK's default global behavior. Neither the Full Designer implementation nor the Render/Mockup services are changed.
 
-## SDK patch and upstream handoff
+## Official SDK dependency
 
-The storefront pins official `@printine/pod-editor@0.1.15` and applies a reproducible `pnpm.patchedDependencies` patch. Run `pnpm install --frozen-lockfile` normally. The patch replaces only the shared SemiRenderer chunk, adds its independent PixelMap chunk, and extends the SemiRenderer declaration. All other 213 original package files, including Full Designer, its original PixelMap dependency, styles and API entry points, remain byte-identical.
+The storefront pins official `@printine/pod-editor@0.1.16` without a package patch. Run `pnpm install --frozen-lockfile` normally. The npm release's `gitHead` is `6d73bbd1ec5b2de09d8deff6a45ba1672c095ced`. Its shared SemiRenderer runtime, PixelMap runtime and SemiRenderer declarations are byte-identical to the previously installed fixed implementation, so the existing `placement-colors-v2` preview cache remains valid.
 
-The SemiRenderer and PixelMap chunks in the published 0.1.15 package matched the source at `f81e481` exactly before this fix. Source changes and browser fixture tooling are on the SDK branch `codex/pod-editor-placement-color`. The maintainer can apply those changes to the complete 0.1.15 source and publish a new official version, then replace this storefront patch. No npm version was published as part of this release.
+Previously, official `0.1.15` used a reproducible `pnpm.patchedDependencies` patch limited to SemiRenderer and its independent PixelMap chunk. The original source fix and browser fixture tooling remain on SDK branch `codex/pod-editor-placement-color`, commit `0b40c02`. The maintainer published `0.1.16`; the storefront now removes that temporary patch and consumes the official package directly. The Full Designer body is unchanged apart from its shared PixelMap chunk import.
+
+The `0.1.16` upgrade passed a frozen-lockfile install, all 460 storefront tests, TypeScript validation, and 22 browser pixel scenarios against the installed package's public SemiRenderer entry. The consumer bundle check retained advanced text registration and excluded Pixi, Babylon and Full Designer from the initial 2D import graph (407029 decoded bytes / 122362 gzip bytes). Only the SDK dependency changed in the lockfile; all transitive versions remain pinned.
 
 ## Cache and data preservation
 

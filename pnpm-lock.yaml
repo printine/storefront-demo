@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@printine/pod-editor@0.1.15':
-    hash: 8390a7f4486f6b9861ff3f6e2febc5cf04566b62bb4dc24bb33abf9fbc87cd60
-    path: patches/@printine__pod-editor@0.1.15.patch
-
 importers:
 
   .:
@@ -23,8 +18,8 @@ importers:
         specifier: 3.2.2
         version: 3.2.2(react@19.2.8)
       '@printine/pod-editor':
-        specifier: 0.1.15
-        version: 0.1.15(patch_hash=8390a7f4486f6b9861ff3f6e2febc5cf04566b62bb4dc24bb33abf9fbc87cd60)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
+        specifier: 0.1.16
+        version: 0.1.16(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
       '@tiptap/extension-image':
         specifier: 3.31.4
         version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))
@@ -1430,8 +1425,8 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@printine/pod-editor@0.1.15':
-    resolution: {integrity: sha512-0xPWmdEzhInfXXOg047mngbF2meXAckP54jm0y9REiaVz2lciRqg/aBx+6yNo5Kf3WnB2OPt6g5YvtauDO15aQ==}
+  '@printine/pod-editor@0.1.16':
+    resolution: {integrity: sha512-yI4g/0kkNhKHHPZgIw4ZeQWrJ/Xzw80f2AsBvGrZMfkGU9l6+h61OVsC+pXb/TDaasJUQqqBiPW7HA6CcB0V0g==}
     peerDependencies:
       react: '>=18 <20'
       react-dom: '>=18 <20'
@@ -6468,7 +6463,7 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@printine/pod-editor@0.1.15(patch_hash=8390a7f4486f6b9861ff3f6e2febc5cf04566b62bb4dc24bb33abf9fbc87cd60)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))':
+  '@printine/pod-editor@0.1.16(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))':
     dependencies:
       '@dnd-kit/core': 6.3.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dnd-kit/modifiers': 9.0.0(@dnd-kit/core@6.3.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
