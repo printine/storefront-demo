@@ -8370,7 +8370,6 @@ nav.desk {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 7px;
   width: 100%;
   min-width: 44px;
   min-height: 44px;
@@ -8414,11 +8413,6 @@ nav.desk {
 .saved-design-picker__choice.is-selected .saved-design-picker__visual {
   border-color: #bd533e;
   box-shadow: inset 0 0 0 1px #bd533e;
-}
-
-.saved-design-picker__choice.is-selected .saved-design-picker__name {
-  color: #94412f;
-  font-weight: 650;
 }
 
 .saved-design-picker__choice.is-pending {
@@ -8471,16 +8465,6 @@ nav.desk {
   border-radius: 50%;
   background: #bd533e;
   color: #fff;
-}
-
-.saved-design-picker__name {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: #625b50;
-  font-size: 10px;
-  line-height: 1.5;
 }
 
 .saved-design-picker__save-status {

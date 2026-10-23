@@ -134,9 +134,10 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
   const views = saved?.views ?? EMPTY_VIEWS;
   const completed = views.filter(view => view.previewUrl);
   const previewImages = completed.length ? completed.map(view => view.previewUrl!) : saved?.previewUrl ? [saved.previewUrl] : [];
-  const previewNames = completed.length ? completed.map(view => `${title} · your design · ${view.name}`) : [`${title} · your saved design`];
+  const previewMedia = views.flatMap((view, index) => view.previewUrl
+    ? [{ id: view.viewId, type: "image" as const, url: view.previewUrl, name: `${title} · your design · Angle ${index + 1}` }] : []);
+  const previewNames = previewMedia.length ? previewMedia.map(view => view.name) : [`${title} · your saved design`];
   const selectedViewId = completed.find(view => view.viewId === displayedViewId)?.viewId ?? completed[0]?.viewId ?? null;
-  const previewMedia = completed.map(view => ({ id: view.viewId, type: "image" as const, url: view.previewUrl!, name: `${title} · your design · ${view.name}` }));
   // Only the latest requested missing angle is prepared. Ready angles remain
   // usable throughout preparation, and entering the page starts no extra work.
   const requested = desiredViewId ? views.find(view => view.viewId === desiredViewId && !view.previewUrl)

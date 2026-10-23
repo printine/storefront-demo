@@ -31,7 +31,8 @@ export function SavedDesignViewPicker({ views, selectedViewId, pendingViewId, fa
   const strip = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const readyCount = views.filter(view => view.previewUrl).length;
-  const pendingName = views.find(view => view.viewId === pendingViewId)?.name;
+  const pendingIndex = views.findIndex(view => view.viewId === pendingViewId);
+  const pendingName = pendingIndex >= 0 ? `Angle ${pendingIndex + 1}` : null;
 
   useEffect(() => {
     const container = strip.current;
@@ -75,12 +76,12 @@ export function SavedDesignViewPicker({ views, selectedViewId, pendingViewId, fa
         const saving = savingViews.includes(view.viewId);
         const unsaved = unsavedViews.includes(view.viewId) && !saving;
         const unavailable = !ready && !canPrepare;
-        const name = view.name || `Angle ${index + 1}`;
+        const name = `Angle ${index + 1}`;
         const action = ready ? "Show preview" : unavailable ? "Preview unavailable" : pending ? "Preparing preview" : failed ? "Preview failed. Retry preview" : "Prepare preview";
 
         return <div className="saved-design-picker__item" key={view.viewId} data-view-index={index}>
           <button type="button" className={`saved-design-picker__choice${selected ? " is-selected" : ""}${pending ? " is-pending" : ""}${failed ? " is-failed" : ""}`}
-            data-view-choice={index} aria-label={`${name}, angle ${index + 1} of ${views.length}. ${action}`}
+            data-view-choice={index} aria-label={`${name} of ${views.length}. ${action}`}
             aria-pressed={selected} aria-busy={pending || undefined} aria-disabled={pending || unavailable || undefined}
             onFocus={event => { if (strip.current) revealChoice(strip.current, event.currentTarget); }}
             onClick={() => { if (!pending && !unavailable) onSelect(view.viewId); }}>
@@ -93,7 +94,6 @@ export function SavedDesignViewPicker({ views, selectedViewId, pendingViewId, fa
               <span className="saved-design-picker__number">{index + 1}</span>
               {selected ? <span className="saved-design-picker__selected"><Check size={12} strokeWidth={3} /></span> : null}
             </span>
-            <span className="saved-design-picker__name" title={name}>{name}</span>
           </button>
           {saving ? <span className="saved-design-picker__save-status">Saving…</span>
             : unsaved ? <button className="saved-design-picker__retry-save" type="button"
