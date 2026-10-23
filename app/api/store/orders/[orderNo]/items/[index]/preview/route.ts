@@ -10,6 +10,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!/^(0|[1-9]\d?)$/.test(index)) return new Response(null, { status: 404 });
   const token = request.nextUrl.searchParams.get("access_token");
   const customer = customerFromRequest(request);
+  if (request.headers.has("authorization") && !customer) return Response.json({ error: "Sign in required." }, { status: 401, headers: { "Cache-Control": "no-store" } });
   const order = (token ? getDemoOrderForGuest(orderNo, token) : null) ?? (customer ? getDemoOrderForCustomer(orderNo, customer.id) : null);
   return order ? orderPreviewResponse(order.id, Number(index)) : new Response(null, { status: 404 });
 }

@@ -56,6 +56,8 @@ This replaces the first active owner's password with a random temporary one, pri
 
 ## Sessions and API
 
+Native App clients can use the separate access/refresh-token endpoints while browsers retain Cookie authentication. See [App token authentication](app-auth.md) for request examples, rotation/reuse rules, revocation and client storage requirements.
+
 Passwords use salted `scrypt` hashes; plaintext passwords are not stored. Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `NODE_ENV=production`. The database stores SHA-256 hashes of random session tokens. Admin sessions last one day, or 30 days when “Remember me” is selected. Customer sessions last 30 days. Admin and customer sign-in lock out an email for 15 minutes after five failed attempts. Mutating account routes require the `x-printine-request: 1` header and reject a mismatched `Origin` when that header is present. Serve production traffic over HTTPS and keep the SQLite file private.
 
 Implemented routes (JSON):

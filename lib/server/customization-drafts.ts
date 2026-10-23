@@ -22,6 +22,7 @@ type DraftRow = {
 export function customizationOwner(request: NextRequest, createGuest = false): CustomizationOwner | null {
   const customer = customerFromRequest(request);
   if (customer) return { kind: "customer", id: customer.id };
+  if (request.headers.has("authorization") && !customer) return null;
   const token = request.cookies.get(COOKIE)?.value;
   if (token && /^[A-Za-z0-9_-]{40,80}$/.test(token)) return { kind: "guest", id: hash(token) };
   if (!createGuest) return null;
@@ -34,6 +35,7 @@ export function customizationOwners(request: NextRequest): CustomizationOwner[] 
   const owners: CustomizationOwner[] = [];
   const customer = customerFromRequest(request);
   if (customer) owners.push({ kind: "customer", id: customer.id });
+  if (request.headers.has("authorization") && !customer) return [];
   const token = request.cookies.get(COOKIE)?.value;
   if (token && /^[A-Za-z0-9_-]{40,80}$/.test(token)) owners.push({ kind: "guest", id: hash(token) });
   return owners;

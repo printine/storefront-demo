@@ -72,6 +72,18 @@ export function listProducts(): StoreProduct[] {
   return hydrate(getDb().prepare("SELECT * FROM store_products ORDER BY updated_at DESC").all() as ProductRow[]);
 }
 
+/** Read only the requested products, batching bindings for the SQLite adapter. */
+export function getProductsByIds(productIds: readonly string[]): StoreProduct[] {
+  const ids = [...new Set(productIds)];
+  const db = getDb(), products: StoreProduct[] = [];
+  for (let offset = 0; offset < ids.length; offset += 80) {
+    const batch = ids.slice(offset, offset + 80);
+    products.push(...hydrate(db.prepare(`SELECT * FROM store_products WHERE id IN (${batch.map(() => "?").join(",")})`)
+      .all(...batch) as ProductRow[], db));
+  }
+  return products;
+}
+
 export function getProduct(id: string): StoreProduct | null {
   const row = getDb().prepare("SELECT * FROM store_products WHERE id = ?").get(id) as ProductRow | undefined;
   return row ? hydrate([row])[0] : null;

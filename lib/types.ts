@@ -117,6 +117,9 @@ export type StoreOrder = {
     quantity: number;
     unitPrice: number;
     previewLabel: string;
+    productId?: string;
+    variantId?: string;
+    imageUrl?: string | null;
     personalizationMode?: "full_custom" | "easy_customize";
     previewUrl?: string;
     snapshot?: Record<string, string>;

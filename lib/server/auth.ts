@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { getDb } from "./db";
 import { verifyPassword } from "./password";
+import { customerFromAccessToken, requestAccessToken, revokeAppAccessToken, revokeAllAppSessions } from "./app-tokens";
+import { databaseTransaction } from "./database-transaction";
 
 export const ADMIN_COOKIE = "printine_admin_session";
 export const CUSTOMER_COOKIE = "printine_customer_session";
@@ -58,6 +60,7 @@ export function adminFromRequest(request: NextRequest): AdminRecord | null {
 }
 
 export function customerFromRequest(request: NextRequest): CustomerRecord | null {
+  if (request.headers.has("authorization")) return customerFromAccessToken(requestAccessToken(request));
   const token = request.cookies.get(CUSTOMER_COOKIE)?.value;
   if (!token) return null;
   return getDb().prepare(`SELECT c.id, c.first_name, c.last_name, c.email, c.phone, c.location, c.status, c.created_at, c.last_login_at
@@ -90,8 +93,21 @@ export function revokeAdminSession(request: NextRequest) {
 }
 
 export function revokeCustomerSession(request: NextRequest) {
+  if (request.headers.has("authorization")) {
+    revokeAppAccessToken(requestAccessToken(request));
+    return;
+  }
   const token = request.cookies.get(CUSTOMER_COOKIE)?.value;
   if (token) getDb().prepare("DELETE FROM customer_sessions WHERE token_hash = ?").run(hashToken(token));
+}
+
+/** Password changes and disabling an account revoke browser and native sessions. */
+export function revokeAllCustomerSessions(customerId: string) {
+  const db = getDb();
+  databaseTransaction(db, () => {
+    db.prepare("DELETE FROM customer_sessions WHERE customer_id = ?").run(customerId);
+    revokeAllAppSessions(customerId);
+  });
 }
 
 export function setSessionCookie(response: NextResponse, kind: "admin" | "customer", token: string, maxAge?: number) {

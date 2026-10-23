@@ -12,6 +12,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
+  const customer = customerFromRequest(request);
+  if (request.headers.has("authorization") && !customer) return error("Sign in required.", 401);
   const body = await bodyObject(request);
   if (!body) return error("Invalid checkout request.");
   const started = performance.now();
@@ -21,7 +23,7 @@ export async function POST(request: NextRequest) {
     const existing = typeof body.idempotencyKey === "string" && getDb().prepare("SELECT id FROM demo_orders WHERE idempotency_key=?").get(body.idempotencyKey);
     const easyDesigns = existing ? undefined : prepareEasyOrderDesignsLocal(body.cart, owners);
     const preparedAt = performance.now();
-    const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns);
+    const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customer?.id ?? null, owners, easyDesigns);
     if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;
     const savedAt = performance.now();
     after(() => runCheckoutFulfillmentJobs(saved.order.id));

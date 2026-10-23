@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { adminFromRequest, publicCustomer, type CustomerRecord } from "@/lib/server/auth";
+import { adminFromRequest, publicCustomer, revokeAllCustomerSessions, type CustomerRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { listDemoOrdersForCustomer } from "@/lib/server/demo-orders";
 import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@/lib/server/http";
@@ -35,7 +35,7 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/ad
   if (db.prepare("SELECT 1 FROM customers WHERE email = ? AND id <> ?").get(email, id)) return error("That email is already in use.", 409);
   db.prepare("UPDATE customers SET first_name = ?, last_name = ?, email = ?, phone = ?, location = ?, status = ?, updated_at = ? WHERE id = ?")
     .run(firstName, lastName, email, phone, location, status as string, Math.floor(Date.now() / 1000), id);
-  if (status === "disabled") db.prepare("DELETE FROM customer_sessions WHERE customer_id = ?").run(id);
+  if (status === "disabled") revokeAllCustomerSessions(id);
   const updated = db.prepare("SELECT id, first_name, last_name, email, phone, location, status, created_at, last_login_at FROM customers WHERE id = ?").get(id) as CustomerRecord;
   return json({ customer: publicCustomer(updated) });
 }

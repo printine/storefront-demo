@@ -50,6 +50,30 @@ CREATE TABLE IF NOT EXISTS customer_sessions (
 CREATE INDEX IF NOT EXISTS customer_sessions_customer ON customer_sessions(customer_id);
 CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at);
 
+-- Native-app credentials use separate token families; browser cookies remain unchanged.
+CREATE TABLE IF NOT EXISTS customer_app_sessions (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS customer_app_sessions_customer ON customer_app_sessions(customer_id);
+CREATE INDEX IF NOT EXISTS customer_app_sessions_expiry ON customer_app_sessions(expires_at);
+
+-- Consumed refresh hashes stay until the family expires, allowing reuse detection.
+-- Only SHA-256 hashes are stored; plaintext credentials exist only in responses.
+CREATE TABLE IF NOT EXISTS customer_app_tokens (
+  access_token_hash TEXT PRIMARY KEY,
+  refresh_token_hash TEXT NOT NULL UNIQUE,
+  session_id TEXT NOT NULL REFERENCES customer_app_sessions(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  access_expires_at INTEGER NOT NULL,
+  refresh_expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS customer_app_tokens_session ON customer_app_tokens(session_id);
+
 CREATE TABLE IF NOT EXISTS customer_cart_items (
   id TEXT PRIMARY KEY,
   customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,

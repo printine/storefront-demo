@@ -26,7 +26,7 @@ export function getDb(): DatabaseSync {
     return durable.db;
   }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 44 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 45 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -90,7 +90,7 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 44;
+  globalDb.__printineSchemaVersion = 45;
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {
