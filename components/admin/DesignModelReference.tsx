@@ -1,5 +1,7 @@
 "use client";
 
+import { productOptionLabel } from "@/lib/product-option-label";
+
 import type { ModelDetails, ModelPackaging } from "@/lib/server/model-details";
 
 export const printineCost = (amount: number | null, currency: string) => amount === null ? "Not supplied" :
@@ -17,7 +19,7 @@ export function DesignModelReference({ details, error, busy, onCopyPackaging }: 
     {!details ? <p className="muted" role={error ? "alert" : "status"}>{error || "Loading the associated Printine model…"}</p> : <>
       <p className="design-model-reference__name">{details.modelName} <span>· current v{details.publishedVersion}</span></p>
       <p className="muted">Current model prices and package measurements. The approved design has no confirmed sellable specifications yet. Copy measurements only after checking this work.</p>
-      {details.specs.length ? <dl className="design-model-reference__specs">{details.specs.map((spec, index) => <div key={`${spec.name}:${index}`}><dt>{spec.name}</dt><dd>{spec.values.join(" / ") || "Not supplied"}</dd></div>)}</dl> : null}
+      {details.specs.length ? <dl className="design-model-reference__specs">{details.specs.map((spec, index) => <div key={`${spec.name}:${index}`}><dt>{productOptionLabel(spec.name)}</dt><dd>{spec.values.join(" / ") || "Not supplied"}</dd></div>)}</dl> : null}
       {details.variants.length ? <div className="design-model-reference__variants">{details.variants.map(variant => <article key={variant.id}>
         <header><strong>{Object.values(variant.optionValues).join(" / ") || variant.name}</strong><div><span>Model supply price</span><strong>{printineCost(variant.salePrice, variant.saleCurrency)}</strong></div></header>
         <dl className="design-model-reference__metrics">
