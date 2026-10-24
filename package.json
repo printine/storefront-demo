@@ -58,6 +58,9 @@
       "esbuild",
       "workerd",
       "sharp"
-    ]
+    ],
+    "patchedDependencies": {
+      "@printine/pod-editor@0.1.16": "patches/@printine__pod-editor@0.1.16.patch"
+    }
   }
 }

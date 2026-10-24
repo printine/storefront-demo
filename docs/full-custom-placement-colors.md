@@ -6,7 +6,7 @@ The storefront now opts into `colorMode="placement"` when generating Full Custom
 
 ## Official SDK dependency
 
-The storefront pins official `@printine/pod-editor@0.1.16` without a package patch. Run `pnpm install --frozen-lockfile` normally. The npm release's `gitHead` is `6d73bbd1ec5b2de09d8deff6a45ba1672c095ced`. Its shared SemiRenderer runtime, PixelMap runtime and SemiRenderer declarations are byte-identical to the previously installed fixed implementation, so the existing `placement-colors-v2` preview cache remains valid.
+The storefront pins official `@printine/pod-editor@0.1.16`. As of the color-blend correction below, it carries a reproducible, single-Worker patch pending the next official SDK release. Run `pnpm install --frozen-lockfile` normally. The npm release's `gitHead` is `6d73bbd1ec5b2de09d8deff6a45ba1672c095ced`. Its shared SemiRenderer runtime, PixelMap runtime and SemiRenderer declarations are byte-identical to the previously installed fixed implementation, so the existing `placement-colors-v2` preview cache remains valid.
 
 Previously, official `0.1.15` used a reproducible `pnpm.patchedDependencies` patch limited to SemiRenderer and its independent PixelMap chunk. The original source fix and browser fixture tooling remain on SDK branch `codex/pod-editor-placement-color`, commit `0b40c02`. The maintainer published `0.1.16`; the storefront now removes that temporary patch and consumes the official package directly. The Full Designer body is unchanged apart from its shared PixelMap chunk import.
 
@@ -14,9 +14,23 @@ The `0.1.16` upgrade passed a frozen-lockfile install, all 460 storefront tests,
 
 The OpenNext build passed and implementation `4b3da87` was pushed to main. Cloudflare version `56d3e34d-91c2-4384-aece-524dd355e26e` was verified active at 100% on 2026-10-22. On the real PVC product, previously uncached angle 4 rendered and saved with a white body, black front strap and red rear strap. Returning from the Full Designer retained the saved angle and five of seven ready views. The Full Designer loaded the existing artwork and its correct preview; no design edit or save, cart, order or payment action was performed.
 
+## Color blend correction — 2026-10-24
+
+The saved-angle PixelMap Worker hardcoded `multiply` for colored artwork and color-only masks, even when the published Model declared `normal` (or numeric `0`). Dark source photos therefore crushed the design colors; white source photos hid much of the difference. The Full Designer uses a separate design-layer composition path, which explained its brighter preview. This storefront path does not call the remote Render API.
+
+The fix respects each layer's configured normal/multiply mode, including numeric `0`/`2`, and keeps the old multiply fallback when no mode is supplied. Pure-color layers also respect opacity. Colored artwork and its fill are composed before applying mask alpha once, preventing colored fringes at translucent edges. Original photos, mask geometry, covers, saved designs and order artwork are not modified or whitened.
+
+`patches/@printine__pod-editor@0.1.16.patch` changes only the embedded Worker literal in `dist/pixel-map-BLlgu5Ix.js`; the surrounding PixelMap client, SemiRenderer and Full Designer modules remain official 0.1.16 bytes. The unpatched chunk SHA-256 is `67ba5c6213929aaeae4fe99e13c4c5335ddb93e31bc2d16bdbe157b436f522f6`. No transitive dependency versions change. Remove this patch and install the official successor after its runtime has passed the same pixel checks.
+
+Derived gallery previews now use `placement-blend-v3`. Old `placement-colors-v2` images remain stored but are neither served as current derived views nor accepted from old tabs. Original approved primary previews and frozen order snapshots stay compatible. Missing angles regenerate only when requested; a renderer-version conflict asks an old tab to reload.
+
+The SDK source fix is commit `637d48e` on `codex/pod-editor-color-blend` in `printine/printine-pod-editor`. Its parent is the previously verified placement-color fix `0b40c02`. GitHub still lacks npm 0.1.16's `gitHead` (`6d73bbd1ec5b2de09d8deff6a45ba1672c095ced`), and this older working tree has other API/type differences from the npm package. Maintainers must apply the small Worker fix to their actual 0.1.16 source before publishing the successor, rather than publish the whole older branch over newer capabilities.
+
+All 30 local GPU pixel regressions pass, including dark normal and multiply surfaces, their numeric equivalents, independent colors, warm caches, view changes, explicit global colors, opacity, translucent masks, and the placement-mode Pixi fallback. The same saved Model v6 / design revision 2 renders all eight angles. Outside the combined printable masks plus a 2-pixel sampling margin, 2,090,401 compared pixels remain byte-identical; this does not certify physical material or lighting quality. Private same-input Model v6 / design revision 2 images are kept outside Git. These fixture checks do not claim every blend mode or production Render API parity.
+
 ## Cache and data preservation
 
-Derived angles use renderer version `placement-colors-v2` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
+Derived angles use renderer version `placement-blend-v3` and an additive `customization_preview_view_versions` table. Only matching-version angles appear in the current gallery. Old derived bytes are retained, while missing current-version angles are regenerated on demand. Original saved previews, design documents, cart snapshots and frozen order artwork are unchanged. Requests from older clients cannot populate the current renderer cache.
 
 ## Angle navigation
 
