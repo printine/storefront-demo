@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import * as React from "react";
 import ts from "typescript";
 
-const version = "placement-blend-v3";
+const version = "default-print-material-v4";
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
   let resolve, reject;

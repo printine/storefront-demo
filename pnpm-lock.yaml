@@ -18,8 +18,8 @@ importers:
         specifier: 3.2.2
         version: 3.2.2(react@19.2.8)
       '@printine/pod-editor':
-        specifier: 0.1.17
-        version: 0.1.17(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
+        specifier: 0.1.18
+        version: 0.1.18(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
       '@tiptap/extension-image':
         specifier: 3.31.4
         version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))
@@ -1425,8 +1425,8 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@printine/pod-editor@0.1.17':
-    resolution: {integrity: sha512-YquxPoC5QJ4s7t5nIOw9PKtFaMOrNDahpisfJzRAr5e7AXMxR7oYVXkpz+QM/NfAy77Unh0En8xmblARPSpqFw==}
+  '@printine/pod-editor@0.1.18':
+    resolution: {integrity: sha512-AbctGcyvvgGs7q8+dmRDzQzpAEGukn4QflLHp+S1rXYmoRqiv41ESwd4u48Q0y6xbKDM7+EEtgS80ytuM8c02A==}
     peerDependencies:
       react: '>=18 <20'
       react-dom: '>=18 <20'
@@ -6463,7 +6463,7 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@printine/pod-editor@0.1.17(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))':
+  '@printine/pod-editor@0.1.18(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))':
     dependencies:
       '@dnd-kit/core': 6.3.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dnd-kit/modifiers': 9.0.0(@dnd-kit/core@6.3.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)

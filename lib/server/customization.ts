@@ -10,12 +10,13 @@ type ManifestLayer = {
 };
 type Manifest = {
   id: string; version: number;
+  flags?: { defaultPrintColor?: string | null };
   variants: { id: string }[];
   placements: {
     id: string; code: string; name: string; widthMm: number; heightMm: number; maskAssetId: string | null;
     editorAssetId?: string | null; maskUrl?: string | null; editorUrl?: string | null
   }[];
-  views: { id: string; name: string; sourceAssetId: string | null; layers: ManifestLayer[] }[];
+  views: { id: string; name: string; defaultPrintColor?: string | null; sourceAssetId: string | null; layers: ManifestLayer[] }[];
   assetFiles?: Record<string, { fileName: string }>;
 };
 
@@ -88,7 +89,13 @@ function workspaceOverlay(width: number, height: number) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+function printMaterial(value: unknown): { defaultPrintColor?: string | null } {
+  if (value === null) return { defaultPrintColor: null };
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? { defaultPrintColor: value.toUpperCase() } : {};
+}
+
 export function customizationBasePlate(context: CustomizationContext, assetUrl?: (assetId: string) => string): BasePlate {
+  const material = printMaterial(context.manifest.flags?.defaultPrintColor);
   const imageFor = (assetId: string | null) => assetId ? assetUrl?.(assetId) ?? modelAssetUrl(context, assetId) : "";
   const areas: BasePlate["areas"] = context.manifest.placements.map((placement, index) => {
     const scale = 1600 / Math.max(placement.widthMm, placement.heightMm);
@@ -97,7 +104,7 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
     const image = imageFor(placement.editorAssetId || placement.maskAssetId);
     if (placement.editorAssetId && !image) throw new PrintineApiError("The editor print-area SVG is unavailable.", 409);
     return {
-      id: placement.id, name: placement.id, display_name: placement.name || placement.code,
+      ...material, id: placement.id, name: placement.id, display_name: placement.name || placement.code,
       image: image || workspaceOverlay(width, height),
       width, height, is_default: index === 0 ? 1 : 0,
     };
@@ -117,10 +124,12 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
       };
       const area = areas.find((item) => item.id === layer.placementId);
       if (layer.role === "printable" && area) {
+        const printBase = printMaterial(view.defaultPrintColor !== undefined ? view.defaultPrintColor : material.defaultPrintColor);
         renderAreas.push({
-          ...common, design: 1, area, texture_transform: {
+          ...common, ...printBase, design: 1, area, texture_transform: {
             ...(layer.warp || {}), blendMode: layer.warp?.blendMode || layer.blendMode || "multiply",
-            opacity: layer.warp?.opacity ?? layer.opacity ?? 1,
+            // The editor duplicates this one control in layer and warp metadata.
+            opacity: printBase.defaultPrintColor ? layer.opacity ?? layer.warp?.opacity ?? 1 : layer.warp?.opacity ?? layer.opacity ?? 1,
           }
         });
       } else {
@@ -128,10 +137,10 @@ export function customizationBasePlate(context: CustomizationContext, assetUrl?:
       }
     });
     const image = imageFor(view.sourceAssetId) || imageFor(background.assetId);
-    return [{ id: viewIndex + 1, image, preview_image: image, render_areas: renderAreas }];
+    return [{ ...printMaterial(view.defaultPrintColor !== undefined ? view.defaultPrintColor : material.defaultPrintColor), id: viewIndex + 1, image, preview_image: image, render_areas: renderAreas }];
   });
   return {
-    id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
+    ...material, id: context.manifest.id, colors: [], preview_img01: "", preview_img02: "", custom_color: 0,
     custom_shape: 0, areas, renders, render_list: renders.map((item) => ({ id: item.id })), td_renders: []
   };
 }
