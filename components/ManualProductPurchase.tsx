@@ -1,7 +1,5 @@
 "use client";
 
-import { productOptionLabel } from "@/lib/product-option-label";
-
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { addToCart } from "@/lib/store";
@@ -33,8 +31,8 @@ export function ManualProductPurchase({ productId, optionName, variants }: { pro
   }
   return <div className="manual-purchase">
     <p className="printine-store-detail__price">${((selected?.priceCents ?? 0) / 100).toFixed(2)}</p>
-    {variants.length > 1 ? <div className="manual-purchase__options" role="group" aria-label={productOptionLabel(optionName)}>
-      <span>{productOptionLabel(optionName)}</span>
+    {variants.length > 1 ? <div className="manual-purchase__options" role="group" aria-label={optionName}>
+      <span>{optionName}</span>
       <div>{variants.map((variant) => <button key={variant.id} type="button" className={variantId === variant.id ? "is-selected" : ""} aria-pressed={variantId === variant.id} onClick={() => { setVariantId(variant.id); setAdded(false); setTint(variantTint(variant.title)); }}>{variant.title}</button>)}</div>
     </div> : null}
     <div className="manual-purchase__actions"><div className="manual-purchase__quantity"><label htmlFor="manual-quantity">Quantity</label><div><button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button><input id="manual-quantity" aria-label="Quantity" type="number" min={1} max={99} value={quantity} onChange={(event) => setQuantity(Math.min(99, Math.max(1, Number(event.target.value) || 1)))} /><button type="button" aria-label="Increase quantity" disabled={quantity >= 99} onClick={() => setQuantity((value) => Math.min(99, value + 1))}>+</button></div></div>

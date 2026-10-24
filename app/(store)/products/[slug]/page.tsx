@@ -1,7 +1,5 @@
 "use client";
 
-import { productOptionLabel } from "@/lib/product-option-label";
-
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
@@ -131,7 +129,7 @@ export default function ProductPage() {
             </div>
             {product.options.map((opt) => (
               <div className="selectrow" key={opt.name}>
-                <span>{productOptionLabel(opt.name)}</span>
+                <span>{opt.name}</span>
                 {opt.values.some((v) => v.colorHex) ? (
                   <div className="sizes">
                     {opt.values.map((v) => (
@@ -147,7 +145,7 @@ export default function ProductPage() {
                   </div>
                 ) : (
                   <select
-                    aria-label={productOptionLabel(opt.name)}
+                    aria-label={opt.name}
                     value={selected[opt.name]}
                     onChange={(e) => setOptions((o) => ({ ...o, [opt.name]: e.target.value }))}
                   >
