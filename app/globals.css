@@ -4822,6 +4822,11 @@ button.filter-option:hover {
   overflow-wrap: anywhere;
 }
 
+/* Imported plain-text descriptions keep the line breaks shown in the admin editor. */
+p.printine-product-description {
+  white-space: pre-line;
+}
+
 .printine-product-description p {
   margin: 0 0 11px;
 }
