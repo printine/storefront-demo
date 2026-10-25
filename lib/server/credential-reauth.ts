@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { getDb } from './db';
 import { adminFromRequest, ADMIN_COOKIE } from './auth';
-import { paymentProtectionStatus, verifyCredentialChange } from './payment-security';
+import { verifyCredentialPassword } from './payment-security';
 import { validMutation } from './http';
 import { boundedJson } from './bounded-json';
 import { databaseTransaction } from './database-transaction';
@@ -46,13 +46,13 @@ export async function guardCredentialMutation(request: NextRequest, scope: Crede
       return null;
     }
   }
-  return Response.json({ error: 'Verify your identity before changing stored credentials.', code: 'CREDENTIAL_REAUTH_REQUIRED', scope, requiresTotp: paymentProtectionStatus(actor).enrolled }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ error: 'Verify your identity before changing stored credentials.', code: 'CREDENTIAL_REAUTH_REQUIRED', scope, requiresTotp: false }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
 }
 export function authorizeCredentialChange(request: NextRequest, body: Record<string, unknown>) {
   const actor = adminFromRequest(request);
   if (!actor || !['owner', 'admin'].includes(actor.role)) throw Object.assign(new Error('Owner or admin access required.'), { status: 403 });
   if (!CREDENTIAL_SCOPES.includes(body.scope as CredentialScope) || Object.keys(body).some(key => !['scope', 'password', 'code'].includes(key)) || body.scope === 'storage' && actor.role !== 'owner') throw Object.assign(new Error('Choose an authorized credential operation.'), { status: 403 });
-  const verified = verifyCredentialChange(actor, request.cookies.get(ADMIN_COOKIE)?.value, body.password, body.code);
+  const verified = verifyCredentialPassword(actor, request.cookies.get(ADMIN_COOKIE)?.value, body.password);
   const token = randomBytes(32).toString('base64url'), expiresAt = now() + 180;
   databaseTransaction(getDb(), () => {
     getDb().prepare('DELETE FROM admin_credential_authorizations WHERE expires_at<=? OR (user_id=? AND scope=?)').run(now(), actor.id, String(body.scope));

@@ -6,9 +6,9 @@ Settings → Security → **Cloudflare Turnstile** controls the existing authent
 
 Create a **Managed** widget in the Cloudflare dashboard and allow the hostname displayed in settings. Widget type is a dashboard setting: this demo does not change it through account APIs or claim to detect it from Siteverify. Client rendering uses `interaction-only` appearance and starts verification only when the visitor submits a protected form.
 
-Enter the public Site Key and a new Secret Key, select the protected actions and **Enable Turnstile**, then choose **Test and save**. A fresh `settings_test` challenge and the existing password/optional enrolled TOTP step-up validate the candidate. The server consumes a single-use test grant bound to the exact credential fingerprint, administrator/session, environment/hostname and settings version before writing encrypted credentials. Activation and validation share one credential approval. The client performs an independent status read and reports activation only after that read sees the saved version.
+Enter the public Site Key and a new Secret Key, select the protected actions and **Enable Turnstile**, then choose **Test and save**. A fresh `settings_test` challenge and the existing account-password step-up validate the candidate. The server consumes a single-use test grant bound to the exact credential fingerprint, administrator/session, environment/hostname and settings version before writing encrypted credentials. Activation and validation share one credential approval. The client performs an independent status read and reports activation only after that read sees the saved version.
 
-**Test configuration** remains an optional test-only action. It does **not** save keys or enable protection. A successful standalone test issues a ten-minute, single-use validation grant for a later save; that separate save still requires a fresh credential approval and, when enrolled, a fresh authenticator code. Key edits invalidate the client test result, and its expiry removes the result automatically. Test and save validates automatically when activation needs a new proof.
+**Test configuration** remains an optional test-only action. It does **not** save keys or enable protection. A successful standalone test issues a ten-minute, single-use validation grant for a later save; that separate save still requires a fresh account-password approval. The payment authenticator is not used for ordinary configuration saves. Key edits invalidate the client test result, and its expiry removes the result automatically. Test and save validates automatically when activation needs a new proof.
 
 Initial activation, replacing an active credential, or expanding protected actions always needs a fresh matching test. Secret/configuration changes and disabling protection use the existing reauthentication guard. Failed validation leaves the active configuration intact; optimistic versions reject stale saves. No automatic enablement occurs merely from filling fields, testing, or saving disabled credentials.
 
@@ -116,3 +116,9 @@ The checkout contains prior uncommitted work. These files changed for Turnstile 
 - `tests/password-recovery.test.mjs`
 - `tests/turnstile-widget.test.mjs`
 - `tests/turnstile.test.mjs`
+
+## Browser verification diagnostics
+
+Client failures retain only documented six-digit Cloudflare error codes in controlled messages. The UI distinguishes invalid Site Keys, unauthorized hostnames, disabled widgets, browser/challenge rejection, iframe loading and clock/cache errors. Unknown provider payloads are never echoed or logged. A browser challenge failure occurs before server-side Secret Key validation; it does not establish that the Secret Key is wrong. Explicit retries create a fresh widget, while failures and cancellation never bypass Siteverify or save configuration.
+
+The follow-up passed **717/717** automated tests, including password approvals with an enrolled payment authenticator, preservation of failed TOTP attempt counters, role/session/scope/replay constraints, unchanged payment/recovery checks, and sanitized browser error categories. Local browser inspection confirmed a password-only settings dialog and cancellation without any saved mutation. Real Cloudflare challenge acceptance still requires a user-operated test with the actual widget.

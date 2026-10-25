@@ -2,7 +2,7 @@
 
 import Script from 'next/script';
 import {forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
-import type {PublicTurnstileConfig,TurnstileAction} from '@/lib/turnstile';
+import {turnstileClientError,type PublicTurnstileConfig,type TurnstileAction} from '@/lib/turnstile';
 
 type WidgetApi={render:(element:HTMLElement,options:Record<string,unknown>)=>string;execute:(id:string)=>void;reset:(id:string)=>void;remove:(id:string)=>void};
 declare global{interface Window{turnstile?:WidgetApi;}}
@@ -14,7 +14,7 @@ export const TurnstileChallenge=forwardRef<TurnstileChallengeHandle,Props>(funct
  const pending=useRef<{resolve:(token:string)=>void;reject:(cause:Error)=>void;timer:ReturnType<typeof setTimeout>}|null>(null);
  const [config,setConfig]=useState<PublicTurnstileConfig|null>(null),[ready,setReady]=useState(false),[checking,setChecking]=useState(false);
  const settle=useCallback((error?:Error,token?:string)=>{const current=pending.current;if(!current)return;clearTimeout(current.timer);pending.current=null;setChecking(false);if(error)current.reject(error);else current.resolve(token!);},[]);
- const reset=useCallback(()=>{configurationAbort.current?.abort();settle(Error('Security verification cancelled.'));if(widget.current&&window.turnstile)window.turnstile.reset(widget.current);setChecking(false);},[settle]);
+ const reset=useCallback(()=>{configurationAbort.current?.abort();settle(Error('Security verification cancelled.'));if(widget.current&&window.turnstile){try{window.turnstile.remove(widget.current);}catch{/* A removed widget has no reusable token. */}widget.current=null;}setChecking(false);},[settle]);
  useImperativeHandle(ref,()=>({reset,async getToken(){
   if(loading.current||pending.current)throw Error('Finish the current security verification first.');
   loading.current=true;const controller=new AbortController();configurationAbort.current=controller;
@@ -32,7 +32,7 @@ export const TurnstileChallenge=forwardRef<TurnstileChallengeHandle,Props>(funct
   if(!config||!ready||!container.current||!window.turnstile)return;
   const api=window.turnstile;
   if(widget.current)api.remove(widget.current);
-  try{const id=api.render(container.current,{sitekey:config.siteKey,action:config.action,theme:'light',size:container.current.getBoundingClientRect().width<300?'compact':'flexible',appearance:'interaction-only',execution:'execute','response-field':false,retry:'auto','refresh-expired':'auto',callback:(token:string)=>settle(undefined,token),'expired-callback':()=>{settle(Error('Security verification expired. Please try again.'));if(widget.current)api.reset(widget.current);},'timeout-callback':()=>{settle(Error('Security verification timed out. Please try again.'));if(widget.current)api.reset(widget.current);},'error-callback':()=>{settle(Error('Security verification failed. Reload the page and try again.'));return true;}});widget.current=id;api.execute(id);}catch{settle(Error('Security verification could not start. Reload the page and try again.'));}
+  try{const id=api.render(container.current,{sitekey:config.siteKey,action:config.action,theme:'light',size:container.current.getBoundingClientRect().width<300?'compact':'flexible',appearance:'interaction-only',execution:'execute','response-field':false,retry:'never','refresh-expired':'auto',callback:(token:string)=>settle(undefined,token),'expired-callback':()=>{settle(Error('Security verification expired. Please try again.'));if(widget.current)api.reset(widget.current);},'timeout-callback':()=>{settle(Error('Security verification timed out. Please try again.'));if(widget.current)api.reset(widget.current);},'error-callback':(code:unknown)=>{settle(Error(turnstileClientError(code,window.location?.hostname)));return true;},'unsupported-callback':()=>settle(Error('Cloudflare Turnstile does not support this browser. Open this page in an up-to-date browser and try again.'))});widget.current=id;api.execute(id);}catch{settle(Error('Security verification could not start. Reload the page and try again.'));}
   return()=>{if(widget.current){try{api.remove(widget.current);}catch{/* Widget might already have been removed. */}widget.current=null;}};
  },[config,ready,settle]);
  useEffect(()=>()=>{configurationAbort.current?.abort();if(pending.current){clearTimeout(pending.current.timer);pending.current.reject(Error('Security verification cancelled.'));pending.current=null;}},[]);

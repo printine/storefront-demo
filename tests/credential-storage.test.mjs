@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCipheriv,randomBytes} from 'node:crypto';
-import {securityFixture,password,session,secondSession} from './helpers/payment-security.mjs';
+import {securityFixture,password,session,secondSession,owner} from './helpers/payment-security.mjs';
 
 function fixture(t){
  const f=securityFixture(t),crypto=f.load('lib/server/credential-crypto.ts'),bindings=f.load('lib/server/credential-bindings.ts');
@@ -71,7 +71,7 @@ test('deployment-managed Stripe credentials override database values and cannot 
  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM integration_settings').get().n,0);
 });
 
-test('credential mutations require fresh password/TOTP step-up bound to role, session, scope and one use',async t=>{
+test('credential mutations require password step-up bound to role, session, scope and one use without consuming payment TOTP',async t=>{
  const f=fixture(t),route=f.load('app/api/admin/settings/credentials/reauth/route.ts');
  const request=()=>f.request('settings/stripe',{enabled:false},session);const challenge=await f.reauth.guardCredentialMutation(request(),'stripe');assert.equal(challenge.status,403);assert.equal((await challenge.json()).code,'CREDENTIAL_REAUTH_REQUIRED');
  assert.equal((await route.POST(f.request('settings/credentials/reauth',{scope:'stripe',password:'wrong'}))).status,403);
@@ -81,8 +81,13 @@ test('credential mutations require fresh password/TOTP step-up bound to role, se
  assert.equal(await f.reauth.guardCredentialMutation(f.request('settings/stripe',{enabled:false},session,header),'stripe'),null);
  assert.equal((await f.reauth.guardCredentialMutation(f.request('settings/stripe',{enabled:false},session,header),'stripe')).status,403);
  assert.equal(JSON.stringify(f.db.prepare('SELECT * FROM admin_credential_authorizations').all()).includes(token),false);assert.equal(JSON.stringify(f.db.prepare('SELECT * FROM admin_security_events').all()).includes(password),false);
- const enrolled=await f.enroll();f.advance();assert.equal((await route.POST(f.request('settings/credentials/reauth',{scope:'google',password}))).status,403);
- const verified=await route.POST(f.request('settings/credentials/reauth',{scope:'google',password,code:f.code(enrolled.secret)}));assert.equal(verified.status,200);
+ const enrolled=await f.enroll();f.advance();
+ const before=f.db.prepare('SELECT last_step FROM admin_payment_security WHERE user_id=?').get(owner.id).last_step;
+ const challengeAfterEnrollment=await f.reauth.guardCredentialMutation(request(),'stripe');assert.equal((await challengeAfterEnrollment.json()).requiresTotp,false);
+ const verified=await route.POST(f.request('settings/credentials/reauth',{scope:'google',password}));assert.equal(verified.status,200);
+ assert.equal(f.db.prepare('SELECT last_step FROM admin_payment_security WHERE user_id=?').get(owner.id).last_step,before);
+ assert.throws(()=>f.security.setPaymentProtection(owner,session,password,undefined,true,0),error=>error.status===403);
+ assert.equal(f.security.setPaymentProtection(owner,session,password,f.code(enrolled.secret),true,0).status.protectionRequired,true);
  f.advance(181);const expired=(await verified.json()).authorization;assert.equal((await f.reauth.guardCredentialMutation(f.request('settings/google',{enabled:false},session,{'x-printine-credential-authorization':expired}),'google')).status,403);
 });
 
@@ -146,4 +151,19 @@ test('the shared admin route guard normalizes trailing slashes and never bypasse
   const blocked=await handler(f.request('settings/stripe'+suffix,{enabled:false}));assert.equal(blocked.status,403);assert.equal((await blocked.json()).code,'CREDENTIAL_REAUTH_REQUIRED');
  }
  assert.equal(mutations,0);
+});
+
+ test('settings password approval does not authorize payments, weaken recovery or bypass throttling',async t=>{
+ const f=fixture(t),route=f.load('app/api/admin/settings/credentials/reauth/route.ts'),enrolled=await f.protect();
+ const approval=await route.POST(f.request('settings/credentials/reauth',{scope:'turnstile',password}));assert.equal(approval.status,200);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM admin_payment_authorizations').get().n,0);
+ assert.throws(()=>f.security.verifyCredentialChange(owner,session,password,undefined),error=>error.status===403);
+ assert.throws(()=>f.security.setPaymentProtection(owner,session,password,undefined,false,1),error=>error.status===403);
+ assert.equal(f.security.paymentSecurityStatus(owner).protectionRequired,true);
+ const secondApproval=await route.POST(f.request('settings/credentials/reauth',{scope:'turnstile',password}));assert.equal(secondApproval.status,200);
+ assert.equal(f.db.prepare('SELECT failures FROM admin_security_attempts WHERE user_id=?').get(owner.id).failures,2);
+ for(let index=0;index<3;index++)assert.equal((await route.POST(f.request('settings/credentials/reauth',{scope:'turnstile',password:'wrong'}))).status,403);
+ assert.equal((await route.POST(f.request('settings/credentials/reauth',{scope:'turnstile',password}))).status,429);
+ assert.equal(f.security.paymentSecurityStatus(owner).authenticatorEnabled,true);
+ assert.equal(JSON.stringify(f.db.prepare('SELECT * FROM admin_security_events').all()).includes(enrolled.secret),false);
 });

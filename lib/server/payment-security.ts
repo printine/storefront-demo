@@ -9,7 +9,7 @@ import type { AdminRecord } from "./auth";
 
 type Credential = { user_id: string; encrypted_secret: string | null; last_step: number; credential_version: number; recovery_hashes_json: string; pending_encrypted_secret: string | null; pending_expires_at: number | null; pending_session_hash: string | null; updated_at: number };
 type Policy = { require_2fa: number; version: number; updated_at: number };
-type Factor = "existing" | "totp" | "recovery" | "pending";
+type Factor = "existing" | "totp" | "recovery" | "pending" | "password";
 type Proof = { sessionToken?: string; password?: unknown; code?: unknown; recoveryCode?: unknown; passwordRequired: boolean; factor: Factor };
 export type PaymentAuthorizationContext = { sessionToken?: string; authorizationToken?: unknown };
 const now = () => Math.floor(Date.now() / 1000);
@@ -48,7 +48,7 @@ function runVerification<T>(actor: AdminRecord, proof: Proof, action: (value: { 
     const user = requireActor(actor), session = sessionHash(actor, proof.sessionToken);
     const attempts = db.prepare("SELECT blocked_until FROM admin_security_attempts WHERE user_id=?").get(actor.id) as { blocked_until: number } | undefined;
     if (attempts && attempts.blocked_until > now()) throw fail("Too many verification attempts. Try again in five minutes.", 429);
-    const reject = () => { failedAttempt(actor.id); return { failure: factorMessage, status: 403 }; };
+    const reject = () => { failedAttempt(actor.id); return { failure: proof.factor === "password" ? "Password verification failed. Check your account password and try again." : factorMessage, status: 403 }; };
     if (proof.passwordRequired && (typeof proof.password !== "string" || !proof.password || proof.password.length > 128 || !verifyPassword(proof.password, user.password_hash))) return reject();
     const row = credential(actor.id); let step: number | undefined;
     if (proof.factor === "pending") {
@@ -62,7 +62,7 @@ function runVerification<T>(actor: AdminRecord, proof: Proof, action: (value: { 
       for (let index = 0; index < saved.length; index++) if (timingSafeEqual(Buffer.from(saved[index], "hex"), Buffer.from(supplied, "hex"))) match = index;
       if (!/^[A-F0-9]{32}$/.test(normalized) || match < 0 || !row?.encrypted_secret) return reject();
       db.prepare("UPDATE admin_payment_security SET recovery_hashes_json=? WHERE user_id=?").run(JSON.stringify(saved.filter((_, index) => index !== match)), actor.id);
-    } else if (proof.factor === "totp" || row?.encrypted_secret) {
+    } else if (proof.factor === "totp" || proof.factor === "existing" && row?.encrypted_secret) {
       if (!row?.encrypted_secret) throw fail("Set up an authenticator in Settings → Security before verifying payments.", 409);
       const match = verifyTotp(decryptedSecret(actor, row.encrypted_secret), proof.code, { lastStep: row.last_step });
       if (match === null) return reject(); step = match;
@@ -70,7 +70,8 @@ function runVerification<T>(actor: AdminRecord, proof: Proof, action: (value: { 
       if (Number(update.changes) !== 1) return reject();
     }
     const value = action({ row, session, step, email: user.email });
-    db.prepare("DELETE FROM admin_security_attempts WHERE user_id=?").run(actor.id);
+    // Knowing the account password must not reset failed payment-authenticator attempts.
+    if (proof.factor !== "password") db.prepare("DELETE FROM admin_security_attempts WHERE user_id=?").run(actor.id);
     return { value };
   });
   if ("failure" in result) throw fail(result.failure, result.status);
@@ -177,4 +178,9 @@ export function beginAuthorizedPayment(actor: AdminRecord, intentId: string, con
 /** Shared step-up verification; it never issues or consumes a payment authorization. */
 export function verifyCredentialChange(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code: unknown) {
   return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: 'existing' }, ({ session }) => ({ session }));
+}
+
+/** Ordinary provider settings use password step-up; payment TOTP is a separate authorization. */
+export function verifyCredentialPassword(actor: AdminRecord, sessionToken: string | undefined, password: unknown) {
+  return runVerification(actor, { sessionToken, password, passwordRequired: true, factor: 'password' }, ({ session }) => ({ session }));
 }
