@@ -722,3 +722,21 @@ CREATE TABLE IF NOT EXISTS admin_model_update_checks (
   error TEXT,
   PRIMARY KEY (model_id, app_id, environment)
 );
+
+-- Immutable display thumbnails only; original previews and artwork remain unchanged.
+CREATE TABLE IF NOT EXISTS customization_order_previews (
+  design_id TEXT NOT NULL, revision INTEGER NOT NULL, source_sha256 TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/webp')),
+  bytes BLOB NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(design_id, revision),
+  FOREIGN KEY (design_id, revision) REFERENCES customization_previews(draft_id, revision) ON DELETE CASCADE
+);
+
+-- Immutable display thumbnails only; original previews and artwork remain unchanged.
+CREATE TABLE IF NOT EXISTS easy_cart_order_previews (
+  design_id TEXT NOT NULL, revision INTEGER NOT NULL, source_sha256 TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/webp')),
+  bytes BLOB NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(design_id, revision),
+  FOREIGN KEY (design_id) REFERENCES easy_customization_snapshots(id) ON DELETE CASCADE
+);

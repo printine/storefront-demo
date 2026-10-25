@@ -1,18 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ShoppingBag, Trash2 } from "lucide-react";
 import { money } from "@/lib/catalog";
 import { cartLines, cartSubtotalCents } from "@/lib/cart-catalog";
 import { usePurchasableProducts } from "@/lib/use-purchasable-products";
 import { removeItem, retryCartSync, updateQty, useStore } from "@/lib/store";
+import { RemoveCartItemDialog } from "@/components/RemoveCartItemDialog";
+import { prepareCartOrderPreviews } from "@/lib/prepare-order-previews";
 import { ProductPlaceholder } from "@/components/ProductArtwork";
 
 export default function CartPage() {
   const { cart, authReady, cartSyncError } = useStore();
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
+  const changing = useRef(false);
+  const previewKey = JSON.stringify(cart.filter(item => item.personalizationMode).map(item => ({ personalizationMode: item.personalizationMode, designSessionId: item.designSessionId, designReference: item.designReference })));
+  useEffect(() => { if (authReady && !cartSyncError) void prepareCartOrderPreviews(JSON.parse(previewKey)).catch(() => {}); }, [authReady, cartSyncError, previewKey]);
   const { products, loading, error } = usePurchasableProducts();
   const lines = cartLines(cart, products);
   const subtotalCents = cartSubtotalCents(cart, products);
@@ -24,11 +30,12 @@ export default function CartPage() {
   const itemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
   async function change(action: () => Promise<void>) {
-    if (pending) return;
+    if (changing.current) return false;
+    changing.current = true;
     setPending(true); setActionError("");
-    try { await action(); }
-    catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update your bag."); }
-    finally { setPending(false); }
+    try { await action(); return true; }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : "Could not update your bag."); return false; }
+    finally { changing.current = false; setPending(false); }
   }
 
   if (!authReady) return <div className="w cart-empty-page"><p className="muted">Loading your bag…</p></div>;
@@ -72,7 +79,7 @@ export default function CartPage() {
                     <span aria-live="polite">{item.quantity}</span>
                     <button type="button" aria-label={`Increase quantity of ${product?.title ?? "item"}`} disabled={pending || item.quantity >= 99} onClick={() => void change(() => updateQty(item.id, item.quantity + 1))}>+</button>
                   </div> : null}
-                  <button className="cart-line__remove" type="button" disabled={pending} onClick={() => void change(() => removeItem(item.id))}><Trash2 size={15} aria-hidden="true" /> Remove</button>
+                  <button className="cart-line__remove" type="button" disabled={pending} onClick={() => { setActionError(""); setRemoving({ id: item.id, title: product?.title ?? "Unavailable item" }); }}><Trash2 size={15} aria-hidden="true" /> Remove</button>
                 </div>
               </div>
               <strong className="cart-line__total">{variant ? money(variant.priceCents * item.quantity / 100) : "—"}</strong>
@@ -91,6 +98,7 @@ export default function CartPage() {
           <p className="cart-summary__foot">Demo checkout · No payment will be collected</p>
         </aside>
       </div>
+      {removing ? <RemoveCartItemDialog title={removing.title} busy={pending} error={actionError} onCancel={() => { if (!pending) setRemoving(null); }} onConfirm={() => { const id = removing.id; void change(() => removeItem(id)).then(removed => { if (removed) setRemoving(null); }); }} /> : null}
     </div>
   );
 }

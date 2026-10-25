@@ -1,4 +1,5 @@
 import { databaseTransaction } from "./database-transaction";
+import { OrderPreviewRequired } from "./order-previews";
 import { archiveCheckoutDesign, releaseCheckoutDesigns, type CheckoutDesignReference } from "./checkout-design-assets";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { getDb } from "./db";
@@ -145,8 +146,9 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         } | undefined;
         if (!preview)
             throw new PrintineApiError("This order has no frozen design preview.", 422);
-        if (preview.bytes.byteLength > 550000 || !["image/png", "image/jpeg", "image/webp"].includes(preview.mime_type))
-            throw new PrintineApiError("This customized preview exceeds Printine's Sandbox image limit. Save a smaller preview before checkout.", 422);
+        if (preview.bytes.byteLength > 550000) throw new OrderPreviewRequired();
+        if (!["image/png", "image/jpeg", "image/webp"].includes(preview.mime_type))
+            throw new PrintineApiError("This order preview format is not supported.", 422);
         return { external_item_id: String(index), model_id: design.modelId, model_version: design.modelVersion, variant_id: design.sourceVariantId, sku: design.sku, title: item.title, quantity, design_revision: design.revision,
             ...(asset ? { design_snapshot_reference: asset } : design.designPending ? { _checkout_design_pending: { item_index: index } } : document!.inlineDesign ? { design_snapshot: document!.inlineDesign } : { _design_snapshot_pending: { design_sha256: document!.designSha256 } }),
             preview: { mime_type: preview.mime_type, base64: Buffer.from(preview.bytes).toString("base64") } };
@@ -160,7 +162,7 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
             item._design_snapshot_pending = { design_sha256: designDigests.get(item.external_item_id)! };
         }
     }
-    if (JSON.stringify(result).length > 3000000) throw new PrintineApiError("The order previews exceed Printine's Sandbox request limit.", 422);
+    if (JSON.stringify(result).length > 3000000) throw new OrderPreviewRequired();
     return result;
 }
 function saveArchivedDesignReference(orderId: string, index: number, reference: CheckoutDesignReference) {

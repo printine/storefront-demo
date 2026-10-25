@@ -9,6 +9,8 @@ import { getDb } from "@/lib/server/db";
 import { prepareEasyOrderDesignsLocal } from "@/lib/server/easy-order-designs";
 import { createCheckoutSession, StripeError, stripeCheckoutEnabled } from "@/lib/server/stripe";
 
+import { OrderPreviewError } from "@/lib/server/order-previews";
+
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
     return response;
   }
   catch (cause) {
+    if (cause instanceof OrderPreviewError) return json({ error: cause.message, ...(cause.code ? { code: cause.code } : {}) }, cause.status);
     return error(cause instanceof Error ? cause.message : "Could not create order.", cause instanceof PrintineApiError ? cause.status :
       cause instanceof StripeError ? [409, 503].includes(cause.status) ? cause.status : 502 : 409);
   }
