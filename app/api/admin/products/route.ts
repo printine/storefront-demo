@@ -5,11 +5,14 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { createProduct, listProducts, ProductError } from "@/lib/server/products";
 import { PrintineApiError } from "@/lib/server/printine";
 
+import { modelUpdateStatuses } from "@/lib/server/model-updates";
+
 export const runtime = "nodejs";
 
 function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
-  return json({ products: listProducts() });
+  const products = listProducts();
+  return json({ products, modelUpdates: modelUpdateStatuses(products) });
 }
 
 async function handlePOST(request: NextRequest) {

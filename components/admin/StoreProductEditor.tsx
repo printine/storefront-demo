@@ -9,10 +9,11 @@ import { ChevronDown, CircleAlert, CircleCheck, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { ProductOption, StoreProduct, StoreVariant } from "@/lib/server/products";
 import type { ModelDisplayAttribute, ModelPresentation } from "@/lib/model-presentation";
+import { modelAttributePresets } from "@/lib/model-attributes";
 import type { ModelDetails, ModelPackaging } from "@/lib/server/model-details";
 import { ProductModelPicker } from "./ProductModelPicker";
 import { ProductModelVersion } from "./ProductModelVersion";
-import { ProductAttributesEditor, ProductModelDetails } from "./ProductModelDetails";
+import { ProductAttributesEditor, ProductModelDetails, presetFromPrintine } from "./ProductModelDetails";
 import { ProductCategory, ProductOrganization } from "./ProductOrganization";
 import { ProductMediaEditor } from "./ProductMediaEditor";
 import type { MediaPreferences, ProductMediaItem } from "@/lib/product-media";
@@ -212,8 +213,19 @@ export function StoreProductEditor({ id }: { id: string }) {
   const modelSourceVariants = new Map(modelDetails?.variants.map((variant) => [variant.id, variant]) ?? []);
   const selectedIds = variants.filter(variant => selectedVariantIds.includes(variant.id)).map(variant => variant.id);
   const mediaLoading = product.sourceKind !== "manual" && mediaLoadedKey !== `${id}:${product.sourceId}:${product.sourceVersion}:${product.sourceAppId}:${product.sourceEnvironment}:${mediaRetry}`;
+  const initialAttributes = product.productAttributes ?? (modelDetails ? modelAttributePresets(modelDetails) : modelDetailsError ? [] : null);
+  const initialPresentation = product.modelPresentation ? { ...product.modelPresentation,
+    ...(product.modelPresentation.productionDaysMin === undefined && modelDetails ? { productionDaysMin: modelDetails.productionDaysMin } : {}),
+    ...(product.modelPresentation.productionDaysMax === undefined && modelDetails ? { productionDaysMax: modelDetails.productionDaysMax } : {}),
+  } : modelDetails || modelDetailsError ? presetFromPrintine(modelDetails, product.variants) : null;
+  const dirty = title !== product.title || description !== product.description || descriptionHtml !== product.descriptionHtml || slug !== product.slug ||
+    seoTitle !== product.seoTitle || seoDescription !== product.seoDescription || status !== product.status ||
+    JSON.stringify([productAttributes, imageIds, sourceImageHidden, mediaPreferences, options, variants, modelPresentation, categoryIds, collectionIds, tags]) !==
+    JSON.stringify([initialAttributes, product.imageIds, product.sourceImageHidden, product.mediaPreferences ?? { order: [], hidden: [] }, product.options, product.variants, initialPresentation, product.categoryIds, product.collectionIds, product.tags]) ||
+    variants.some(item => prices[item.id] !== moneyText(item.priceCents) || comparePrices[item.id] !== moneyText(item.compareAtCents));
   return <section className="products-page product-edit-page">
     <div className="head product-editor-head"><div><Link className="btn" href="/admin/products">← Products</Link><h1>{title || "New product"}</h1><p className="muted">Product + {product.sourceKind === "manual" ? "store" : "POD"} configuration</p></div><div className="product-editor-actions"><a className="btn" href={`/products/printine/${encodeURIComponent(product.id)}?preview=1`} target="_blank" rel="noopener noreferrer" title="Preview the last saved version in the storefront">Preview ↗</a><details className="product-editor-more"><summary className="btn">More actions ▾</summary><div className="product-editor-more__menu"><button type="button" aria-label="Delete product" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDeleteName(""); setShowDelete(true); }}>Delete product</button></div></details><button className="btn primary" type="button" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></div></div>
+    {product.sourceKind === "model" ? <ProductModelVersion key={`${product.id}:${product.sourceVersion}`} product={product} disabled={busy || dirty} onUpgraded={updated => { load(updated); setMediaRetry(value => value + 1); }} /> : null}
     {error ? <div className="product-feedback product-feedback--error" role="alert" aria-atomic="true">
       <CircleAlert className="product-feedback__icon" size={24} aria-hidden="true" />
       <p>{error}</p>
@@ -274,15 +286,7 @@ export function StoreProductEditor({ id }: { id: string }) {
           <div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={event => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : product.sourceKind === "design_product" ? "1 store SKU · model reference below" : "No Printine variants"}</div></div>
             {product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}
           </div>
-          {product.sourceKind === "model" ? <ProductModelVersion key={product.sourceVersion} product={product} onUpgraded={updated => {
-            setProduct(updated); setOptions(updated.options);
-            const added = updated.variants.filter(item => !variants.some(existing => existing.id === item.id));
-            setVariants(current => [...current, ...added]);
-            setPrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.priceCents)])), ...current }));
-            setComparePrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.compareAtCents)])), ...current }));
-            setMediaRetry(current => current + 1);
-            setMessage(`Template upgraded to v${updated.sourceVersion}. Existing prices and store SKUs kept; saved designs keep their original version.`);
-          }} /> : null}
+
         </>}
       </div>
       <ProductSearchListing title={title} description={description} slug={slug} seoTitle={seoTitle} seoDescription={seoDescription} busy={busy} onSlugChange={setSlug} onSeoTitleChange={setSeoTitle} onSeoDescriptionChange={setSeoDescription} onSave={save} />

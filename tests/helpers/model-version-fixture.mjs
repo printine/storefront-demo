@@ -28,7 +28,7 @@ export function createModelVersionFixture(t) {
    const path=id.startsWith('@/')?resolve(id.slice(2)+'.ts'):resolve(dirname(file),id+'.ts');
    if(path===resolve('lib/server/db.ts'))return {getDb:()=>db};
    if(path===resolve('lib/server/printine.ts'))return {connectionStatus:()=>({...state.connection}),PrintineApiError,printineRequest:async path=>{
-    state.requests.push(path);if(!state.available)throw new PrintineApiError('Model withdrawn',404);
+    state.requests.push(path);if(state.response)return state.response(path);if(!state.available)throw new PrintineApiError('Model withdrawn',state.failureStatus??404);
     const url=new URL(path,'https://api.printine.dev');let data;
     if(url.pathname.endsWith('/manifest')){data=state.versions[Number(url.searchParams.get('version'))];if(!data)throw new PrintineApiError('Missing published snapshot',404);}
     else if(url.pathname==='/v1/models/model')data={...state.versions[state.latest],publishedVersion:state.latest};

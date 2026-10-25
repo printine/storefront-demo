@@ -1,57 +1,45 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
-import { adminRequest, type SessionUser } from "@/lib/admin/auth-client";
+import { adminRequest } from "@/lib/admin/auth-client";
+import type { ModelUpdateMap, ModelUpdateStatus } from "@/lib/admin/model-updates";
 import type { StoreProduct } from "@/lib/server/products";
-import type { ModelUpgradePlan } from "@/lib/server/model-version-upgrade";
-import { useAdminReadOnly } from "./AdminAccess";
+import { useAdminCanWrite } from "./AdminAccess";
+import { ModelUpgradeDialog } from "./ModelUpgradeDialog";
 
-export function ProductModelVersion({ product, onUpgraded }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void }) {
-  return useAdminReadOnly() ? <div className="product-model-version"><p><strong>Template v{product.sourceVersion}</strong></p><p className="muted">Template checks and upgrades are disabled in the read-only demo.</p></div> : <EditableProductModelVersion product={product} onUpgraded={onUpgraded} />;
+export function ModelUpdateBadge({ update }: { update?: ModelUpdateStatus }) {
+  if (!update) return null;
+  return <span className="model-update-badge" data-state={update.state} title={update.checkedAt ? `Last checked ${new Date(update.checkedAt).toLocaleString()}${update.error ? ` · ${update.error}` : ""}` : update.error ?? "Not checked yet"}>
+    {update.state === "available" ? `Update v${update.latestVersion}` : update.state === "current" ? `v${update.currentVersion} · Up to date` : update.state === "error" ? "Check failed" : "Not checked"}
+  </span>;
 }
-
-function EditableProductModelVersion({ product, onUpgraded }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void }) {
-  const [plan, setPlan] = useState<ModelUpgradePlan | null>(null);
-  const [error, setError] = useState("");
-  const [checking, setChecking] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [canEdit, setCanEdit] = useState(false);
+export function ProductModelVersion({ product, onUpgraded, disabled = false }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void; disabled?: boolean }) {
+  const canWrite = useAdminCanWrite(), [update, setUpdate] = useState<ModelUpdateStatus | undefined>(), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(""), [reviewIds, setReviewIds] = useState<string[] | null>(null);
   useEffect(() => {
     let active = true;
-    Promise.all([adminRequest<ModelUpgradePlan>(`/products/${product.id}/model-version`), adminRequest<{ user: SessionUser }>("/me")])
-      .then(([data, session]) => { if (active) { setPlan(data); setCanEdit((session.user.role === "owner" || session.user.role === "admin")); } })
-      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Could not check template updates."); })
-      .finally(() => { if (active) setChecking(false); });
+    adminRequest<{ updates: ModelUpdateMap }>(`/products/model-updates?productId=${encodeURIComponent(product.id)}`).then(async data => {
+      if (active) setUpdate(data.updates[product.id]);
+      if (canWrite && data.updates[product.id]?.needsCheck) {
+        const checked = await adminRequest<{ updates: ModelUpdateMap }>("/products/model-updates", { method: "POST", body: JSON.stringify({ action: "check", productIds: [product.id] }) });
+        if (active) setUpdate(checked.updates[product.id]);
+      }
+    }).catch(cause => { if (active) setError(cause.message); });
     return () => { active = false; };
-  }, [product.id, product.sourceVersion, retry]);
-  async function upgrade() {
-    if (!plan || busy || !canEdit || plan.blockers.length) return;
+  }, [product.id, product.sourceVersion, canWrite]);
+  async function check() {
     setBusy(true); setError("");
-    try {
-      const result = await adminRequest<{ product: StoreProduct }>(`/products/${product.id}/model-version`, { method: "POST", body: JSON.stringify(plan) });
-      setConfirm(false); onUpgraded(result.product);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not upgrade the template."); }
+    try { const data = await adminRequest<{ updates: ModelUpdateMap }>("/products/model-updates", { method: "POST", body: JSON.stringify({ action: "check", productIds: [product.id], force: true }) }); setUpdate(data.updates[product.id]); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not check for updates."); }
     finally { setBusy(false); }
   }
-  const newer = plan && plan.latestVersion > plan.currentVersion;
-  return <div className="product-model-version">
-    <p><strong>Template v{product.sourceVersion}</strong>{plan ? <span> · Latest publication v{plan.latestVersion}</span> : null}</p>
-    <p className="muted">Gallery updates automatically. Your template remains fixed until you choose to upgrade.</p>
-    {error ? <p className="err" role="alert">{error}</p> : null}
-    {checking ? <p className="muted" role="status">Checking template updates…</p> : null}
-    {newer && plan.blockers.length ? <div role="status">{plan.blockers.map(message => <p className="err" key={message}>{message}</p>)}</div> : null}
-    {newer && !plan.blockers.length ? <p className="muted">A new template is available. Your current version continues to work.</p> : null}
-    <div className="product-model-version-actions"><button className="btn" type="button" disabled={busy || checking} onClick={() => { setChecking(true); setError(""); setPlan(null); setRetry(value => value + 1); }}>Check for updates</button>{newer && canEdit ? <button className="btn primary" type="button" disabled={busy || checking || plan.blockers.length > 0} onClick={() => setConfirm(true)}>Upgrade to v{plan.latestVersion}</button> : null}</div>
-    {confirm && plan ? <div className="product-delete-backdrop"><div className="product-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="model-upgrade-title" onKeyDown={event => { if (event.key === "Escape" && !busy) setConfirm(false); }}>
-      <h2 id="model-upgrade-title">Upgrade template v{plan.currentVersion} → v{plan.latestVersion}?</h2>
-      <p>Your existing prices, store SKUs, specifications and product content will be kept.</p>
-      {plan.geometryChanged ? <p>Printable areas changed in this version. New designs will use the new template.</p> : null}
-      {plan.addedVariants.length ? <p>{plan.addedVariants.length} new specification(s) will be added as unpriced drafts. Set prices before activating them.</p> : null}
-      <p>Saved designs and orders keep their original template version.</p>
-      {error ? <p className="err" role="alert">{error}</p> : null}
-      <div className="product-delete-dialog__actions"><button className="btn" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button><button className="btn primary" disabled={busy} onClick={upgrade} aria-busy={busy}>{busy ? <LoaderCircle size={15} className="editor-colors-spinner" /> : null}{busy ? "Upgrading…" : "Confirm upgrade"}</button></div>
-    </div></div> : null}
-  </div>;
+  return <section className="model-update-notice" data-state={update?.state ?? "unknown"} aria-label="Printine template updates">
+    <div><p className="model-update-eyebrow">PRINTINE TEMPLATE</p><strong aria-live="polite">Template v{product.sourceVersion}{update?.state === "available" ? ` → v${update.latestVersion} available` : update?.state === "current" ? " · Up to date" : " · Update status"}</strong>
+      <p>{update?.state === "available" ? "A published update is available. Review it before upgrading your template." : "Your template stays fixed until you confirm an upgrade."}</p>
+      <small>{update?.checkedAt ? `Last checked ${new Date(update.checkedAt).toLocaleString()}` : "Not checked yet"}</small>
+      {update?.error || error ? <p className="err" role="alert">{error || update?.error}</p> : null}
+      {disabled && update?.state === "available" ? <p className="muted">Save your product changes before upgrading.</p> : null}
+    </div>
+    {canWrite ? <div className="model-update-notice__actions"><button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check for updates"}</button><button type="button" className="btn primary" disabled={busy || disabled || update?.state !== "available"} onClick={() => setReviewIds([product.id])}>Review upgrade</button></div> : null}
+    {reviewIds ? <ModelUpgradeDialog productIds={reviewIds} onClose={() => setReviewIds(null)} onComplete={async () => { const data = await adminRequest<{ product: StoreProduct }>(`/products/${product.id}`); onUpgraded(data.product); }} /> : null}
+  </section>;
 }

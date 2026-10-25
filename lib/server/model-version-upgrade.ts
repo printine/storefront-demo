@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
-import { connectionStatus, printineRequest } from "./printine";
+import { connectionStatus } from "./printine";
+import { productSourceJson } from "./product-source-reads";
 import { getProduct, modelVersionSnapshot, ProductError, type StoreProduct } from "./products";
 
 function canonical(value: unknown): string {
@@ -23,7 +24,7 @@ async function inspect(id: string) {
   if (!product || product.sourceKind !== "model" || !product.sourceId || !product.sourceVersion) throw new ProductError("Only Full Custom Model products can upgrade their template.", 409);
   const connected = identity();
   if (!connected[0] || connected[1] !== product.sourceAppId || connected[2] !== product.sourceEnvironment) throw new ProductError("Reconnect this product's App and environment before upgrading.", 409);
-  const remote = await (await printineRequest(`/v1/models/${encodeURIComponent(product.sourceId)}`)).json() as { id?: string; publishedVersion?: number };
+  const remote = await productSourceJson<{ id?: string; publishedVersion?: number }>(`/v1/models/${encodeURIComponent(product.sourceId)}`);
   if (remote.id !== product.sourceId || !Number.isSafeInteger(remote.publishedVersion) || Number(remote.publishedVersion) < product.sourceVersion) throw new ProductError("Latest published Model unavailable.", 409);
   const latestVersion = remote.publishedVersion!;
   const currentRead = modelVersionSnapshot(product.sourceId, product.sourceVersion);

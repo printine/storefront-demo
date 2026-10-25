@@ -714,3 +714,11 @@ CREATE TABLE IF NOT EXISTS printine_webhook_logs (
 );
 CREATE INDEX IF NOT EXISTS printine_webhook_logs_received ON printine_webhook_logs(received_at DESC);
 CREATE INDEX IF NOT EXISTS printine_webhook_logs_app_test ON printine_webhook_logs(app_id,environment,is_test,received_at DESC);
+
+-- Admin-only version metadata. Storefront, drafts and frozen orders never read it.
+CREATE TABLE IF NOT EXISTS admin_model_update_checks (
+  model_id TEXT NOT NULL, app_id TEXT NOT NULL, environment TEXT NOT NULL,
+  latest_version INTEGER, checked_at INTEGER, attempted_at INTEGER NOT NULL,
+  error TEXT,
+  PRIMARY KEY (model_id, app_id, environment)
+);
