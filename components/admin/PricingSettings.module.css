@@ -15,9 +15,6 @@
 .inputUnit { position: relative; }
 .inputUnit input { width: 100%; padding-right: 80px; }
 .inputUnit > span { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: #7d8791; font-size: 11px; pointer-events: none; }
-.divider { border-top: 1px solid #e8ebee; margin-top: 23px; padding-top: 20px; }
-.divider h2 { margin-bottom: 6px; }
-.divider p { font-size: 12px; line-height: 1.7; margin: 0 0 18px; }
 .footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid #e8ebee; font-size: 11px; }
 .preview h2 { display: flex; align-items: center; gap: 8px; }
 .breakdown { margin: 20px 0; font-size: 12px; }

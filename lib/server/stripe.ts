@@ -1,3 +1,5 @@
+import { recordCustomerPayment, queueFinancialSync } from "./financials";
+import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { enqueueCheckoutFulfillment } from "./checkout-fulfillment-jobs";
 import { getDb } from "./db";
@@ -29,6 +31,7 @@ export function stripeWebhookUrl(requestOrigin: string) {
 
 function settings() {
   const saved = readIntegration<StripeConfig, StripeSecrets>("stripe");
+  if (saved.secrets.secretKey && /^(sk|rk)_live_/.test(saved.secrets.secretKey)) throw new StripeError('Only Stripe test credentials are supported.',503);
   const ready = Boolean(saved.secrets.secretKey && saved.secrets.webhookSecret);
   return { ...saved, ready, active: saved.enabled && ready };
 }
@@ -39,27 +42,27 @@ export function stripeCheckoutEnabled() {
 
 export function stripeSettingsStatus(requestOrigin: string) {
   const saved = settings();
-  return { enabled: saved.enabled, ready: saved.ready, secretKeyHint: secretHint(saved.secrets.secretKey), webhookSecretHint: secretHint(saved.secrets.webhookSecret),
+  return { enabled: saved.enabled, ready: saved.ready, secretKeyHint: saved.sources.secretKey === "worker" ? null : secretHint(saved.secrets.secretKey), webhookSecretHint: saved.sources.webhookSecret === "worker" ? null : secretHint(saved.secrets.webhookSecret), credentialSources: saved.sources, configured: { secretKey: Boolean(saved.secrets.secretKey), webhookSecret: Boolean(saved.secrets.webhookSecret) },
     webhookUrl: stripeWebhookUrl(requestOrigin), updatedAt: saved.updatedAt };
 }
 
 /** Only Stripe sandbox (test mode) keys are accepted; live keys would charge real cards. */
-export async function saveStripeSettings(input: { enabled: boolean; secretKey?: string; webhookSecret?: string }, actorId: string, requestOrigin: string) {
+export async function saveStripeSettings(input: { enabled: boolean; secretKey?: string; webhookSecret?: string; removeSecrets?: string[] }, actorId: string, requestOrigin: string) {
   const secretKey = input.secretKey?.trim();
   const webhookSecret = input.webhookSecret?.trim();
   if (secretKey && /^(sk|rk)_live_/.test(secretKey)) throw new StripeError("Live keys are not allowed. Use a test mode secret key from your Stripe sandbox.");
   if (secretKey && !/^(sk|rk)_test_[A-Za-z0-9]{10,240}$/.test(secretKey)) throw new StripeError("Enter a Stripe test secret key starting with sk_test_ or rk_test_.");
   if (webhookSecret && !/^whsec_[A-Za-z0-9+/=]{10,200}$/.test(webhookSecret)) throw new StripeError("Enter the webhook signing secret starting with whsec_.");
   const current = settings();
-  if (input.enabled && !((secretKey || current.secrets.secretKey) && (webhookSecret || current.secrets.webhookSecret)))
+  if (input.enabled && !((secretKey || (!input.removeSecrets?.includes("secretKey") && current.secrets.secretKey)) && (webhookSecret || (!input.removeSecrets?.includes("webhookSecret") && current.secrets.webhookSecret))))
     throw new StripeError("Add a test secret key and a webhook signing secret before enabling Stripe payments.");
   if (secretKey) await stripeRequest(secretKey, "GET", "/v1/checkout/sessions?limit=1").catch((cause) => {
-    throw new StripeError(cause instanceof StripeError && cause.status === 401 ? "Stripe rejected this secret key." : `Stripe could not verify this key: ${cause instanceof Error ? cause.message : "unknown error"}`);
+    throw new StripeError(cause instanceof StripeError && cause.status === 401 ? "Stripe rejected this secret key." : "Stripe could not verify this key. Check its permissions and try again.");
   });
   const secrets: Partial<StripeSecrets> = {};
   if (secretKey) secrets.secretKey = secretKey;
   if (webhookSecret) secrets.webhookSecret = webhookSecret;
-  saveIntegration<StripeConfig, StripeSecrets>("stripe", { enabled: input.enabled, config: {}, secrets }, actorId);
+  await saveIntegration<StripeConfig, StripeSecrets>("stripe", { enabled: input.enabled, config: {}, secrets, removeSecrets: input.removeSecrets }, actorId);
   return stripeSettingsStatus(requestOrigin);
 }
 
@@ -76,14 +79,15 @@ export function encodeStripeForm(values: Record<string, FormValue>) {
 }
 
 async function stripeRequest<T>(secretKey: string, method: "GET" | "POST", path: string, body?: Record<string, FormValue>, idempotencyKey?: string): Promise<T> {
-  const response = await fetch(`https://api.stripe.com${path}`, {
+  let response: Response;
+  try { response = await fetch(`https://api.stripe.com${path}`, {
     method, cache: "no-store", signal: AbortSignal.timeout(15000),
     headers: { Authorization: `Bearer ${secretKey}`, "Stripe-Version": "2024-06-20",
       ...(body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
     body: body ? encodeStripeForm(body).toString() : undefined,
-  });
+  }); } catch { throw new StripeError("Stripe could not be reached. Try again later.", 502); }
   const result = await response.json().catch(() => null) as (T & { error?: { message?: string } }) | null;
-  if (!response.ok || !result) throw new StripeError(result?.error?.message || `Stripe request failed (${response.status}).`, response.status);
+  if (!response.ok || !result) throw new StripeError(`Stripe request failed (${response.status}).`, response.status);
   return result;
 }
 
@@ -158,6 +162,12 @@ export async function settleCheckoutSession(session: StripeCheckoutSession, asyn
   } else if (session.status === "expired" || asyncPaymentFailed) {
     db.prepare("UPDATE demo_orders SET payment_status = 'expired' WHERE id = ? AND payment_status = 'pending' AND stripe_session_id = ?").run(order.id, session.id);
   }
+  if (newlyPaid) {
+    try { const intent = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+      if (intent) recordCustomerPayment(order.id, intent, "USD", order.total_cents, session.id);
+    } catch { /* The confirmed customer payment remains successful; reconciliation stays pending. */ }
+    safeQueueOrderNotification("payment_confirmed", session.id, order.id);
+  }
   const current = orderForPayment(order.id)!;
   return { orderId: order.id, orderNo: order.order_no, paymentStatus: current.payment_status, newlyPaid };
 }
@@ -200,4 +210,13 @@ export async function verifyStripeWebhook(payload: string, header: string | null
   const event = JSON.parse(payload) as { id: string; type: string; livemode: boolean; data: { object: StripeCheckoutSession } };
   if (event.livemode) throw new StripeError("Live mode events are not accepted.", 400);
   return event;
+}
+
+/** A verified event only schedules reconciliation; current Stripe records are read server-side. */
+export function queueStripeFinancialEvent(event: { type: string; data: { object: unknown } }) {
+  if (!['charge.succeeded','charge.updated','charge.refunded','refund.created','charge.refund.updated','refund.updated','refund.failed','charge.dispute.created','charge.dispute.closed'].includes(event.type)) return;
+  const item = event.data.object as { payment_intent?: unknown };
+  if (!item || typeof item.payment_intent !== 'string') return;
+  const row = getDb().prepare('SELECT id FROM demo_orders WHERE stripe_payment_intent_id=?').get(item.payment_intent) as {id:string}|undefined;
+  if (row) queueFinancialSync(row.id);
 }

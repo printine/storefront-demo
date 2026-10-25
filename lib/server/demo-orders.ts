@@ -1,3 +1,4 @@
+import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { getProductsByIds } from "./products";
 import { storefrontProduct } from "../storefront-products";
@@ -349,5 +350,6 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     }
     if (customerId && !options.awaitPayment) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
   });
+  safeQueueOrderNotification("order_created", id, id);
   return { order: getDemoOrderForAdmin(id)!, accessToken };
 }

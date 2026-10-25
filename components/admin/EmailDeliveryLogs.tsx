@@ -1,0 +1,24 @@
+'use client';
+import Link from 'next/link';
+import {ArrowLeft,RefreshCw} from 'lucide-react';
+import {useEffect,useState} from 'react';
+import {adminRequest} from '@/lib/admin/auth-client';
+import {EMAIL_LABELS,type EmailTemplate} from '@/lib/email-notifications';
+import {DemoPrivateNotice,useAdminReadOnly,useAdminCanWrite} from './AdminAccess';
+import styles from './EmailNotifications.module.css';
+type Delivery={id:string;template:EmailTemplate;recipient:string;subject:string;provider:string;state:string;attempts:number;last_error:string|null;created_at:number;sent_at:number|null};
+type Logs={items:Delivery[];page:number;pageSize:number;total:number};
+const states:Record<string,string>={pending:'Queued',running:'Sending',retry:'Retry scheduled',sent:'Accepted by provider',failed:'Failed',uncertain:'Outcome uncertain',suppressed:'Suppressed'};
+const date=(value:number)=>new Date(value).toLocaleString('en-US');
+export function EmailDeliveryLogs(){const readOnly=useAdminReadOnly(),canWrite=useAdminCanWrite();return readOnly||!canWrite?<section><Link href="/admin/settings" className="webhook-back"><ArrowLeft size={15}/> Settings</Link><DemoPrivateNotice title="Email delivery logs are private"/></section>:<PrivateLogs/>;}
+function PrivateLogs(){
+ const [data,setData]=useState<Logs|null>(null),[state,setState]=useState(''),[page,setPage]=useState(1),[revision,setRevision]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{const controller=new AbortController();adminRequest<Logs>(`/settings/email/logs?${new URLSearchParams({state,page:String(page)})}`,{signal:controller.signal}).then(value=>{if(!controller.signal.aborted){setData(value);setError('');}}).catch(cause=>{if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'Email logs could not be loaded.');});return()=>controller.abort();},[state,page,revision]);
+ useEffect(()=>{const timer=window.setInterval(()=>{if(document.visibilityState==='visible')setRevision(value=>value+1);},10000);return()=>window.clearInterval(timer);},[]);
+ async function retry(id:string){if(busy)return;setBusy(true);try{await adminRequest('/settings/email/logs',{method:'POST',body:JSON.stringify({action:'retry',id})});setRevision(value=>value+1);}catch(cause){setError(cause instanceof Error?cause.message:'Retry could not be queued.');}finally{setBusy(false);}}
+ return <section><Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15}/> Settings</Link><div className={`head ${styles.header}`}><div><h1>Email Delivery Logs</h1><p className="muted">Provider acceptance and retries for store notifications.</p></div><button className="btn" onClick={()=>setRevision(value=>value+1)}><RefreshCw size={14}/> Refresh</button></div>
+ {error?<p className="err" role="alert">{error}</p>:null}<div className="panel"><div className={styles.logTools}><Link href="/admin/settings/email">Email Notifications</Link><label><span className="muted">Status </span><select className="input" aria-label="Email delivery status" value={state} onChange={event=>{setState(event.target.value);setPage(1);}}><option value="">All statuses</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>
+ <div className="table-scroll"><table><thead><tr><th>Created</th><th>Notification</th><th>Recipient</th><th>Status</th><th>Attempts</th><th>Action</th></tr></thead><tbody>{data?.items.map(row=><tr key={row.id}><td>{date(row.created_at)}</td><td>{EMAIL_LABELS[row.template]}<div className="muted">{row.provider.toUpperCase()}</div></td><td>{row.recipient}</td><td><strong>{states[row.state]??'Unknown'}</strong>{row.last_error?<div className={styles.logError}>{row.last_error}</div>:null}{row.state==='sent'&&row.sent_at?<div className="muted">{date(row.sent_at)}</div>:null}</td><td>{row.attempts}</td><td>{['failed','suppressed'].includes(row.state)?<button className="btn" disabled={busy} onClick={()=>void retry(row.id)}>Retry</button>:row.state==='uncertain'?<small>Check provider logs</small>:'—'}</td></tr>)}{!data?.items.length?<tr><td colSpan={6} className="empty-table">{data?'No email deliveries match this filter.':'Loading email deliveries…'}</td></tr>:null}</tbody></table></div>
+ <div className={styles.logTools}><span className="muted">{data?.total??0} deliveries</span><div><button className="btn" disabled={page<=1} onClick={()=>setPage(value=>Math.max(1,value-1))}>Previous</button><span className={styles.pageNumber}>Page {data?.page??page}</span><button className="btn" disabled={!data||data.page*data.pageSize>=data.total} onClick={()=>setPage(value=>value+1)}>Next</button></div></div></div>
+ <p className={styles.footnote}>Accepted by provider does not confirm inbox delivery. Automatic retries are bounded. An interrupted or ambiguous SMTP attempt is marked uncertain and is never resent automatically.</p></section>;
+}

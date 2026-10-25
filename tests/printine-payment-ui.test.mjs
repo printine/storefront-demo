@@ -311,7 +311,7 @@ test("protected payments link missing enrollment to Security and never pay after
     f.render(props); await flush(); let tree = f.render(props);
     const confirm = () => findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0];
     if (!enrolled) {
-      assert.equal(findAll(tree, node => node.props?.href === "/admin/settings/security").length, 1);
+      assert.equal(findAll(tree, node => node.props?.href === "/admin/settings/payment-2fa").length, 1);
       assert.equal(findAll(tree, node => node.type === "input" && node.props.id === "payment-verification-code").length, 0);
       assert.equal(confirm().props.disabled, true); confirm().props.onClick(); await flush();
       assert.deepEqual(requests.map(request => request.action), ["review"]);

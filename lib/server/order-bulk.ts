@@ -1,3 +1,4 @@
+import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import { HOLD_REASONS } from "../order-fulfillment-options";
@@ -103,7 +104,9 @@ export function bulkUpdateDemoOrders(actorName: string, input: BulkOrderAction):
           db.prepare("UPDATE demo_fulfillment_orders SET delivered_at = unixepoch('now') WHERE id = ?").run(groupId);
           kind = "delivered"; title = "Marked as delivered"; detail = "Store staff recorded delivery in a bulk action.";
         }
-        record.run(`fve_${randomUUID()}`, orderId, groupId, actorName, kind, title, detail);
+        const eventId = `fve_${randomUUID()}`;
+        record.run(eventId, orderId, groupId, actorName, kind, title, detail);
+        safeQueueOrderNotification("fulfillment_update", eventId, orderId);
         updated++;
       }
     }

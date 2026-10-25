@@ -21,7 +21,7 @@ export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; so
 type ProductRow = { id: string; source_kind: ProductSourceKind; customization_mode: ProductMode; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; title: string; description: string; description_html: string | null; image_id: string | null; source_image_hidden: number; seo_title: string; seo_description: string; tags_json: string; product_attributes_json: string | null; options_json: string; model_presentation_json: string | null; slug: string; status: ProductStatus; currency: "USD"; created_at: number; updated_at: number };
 type VariantRow = { id: string; product_id: string; source_variant_id: string | null; title: string; option_values_json: string; sku: string; price_cents: number | null; compare_at_cents: number | null; status: "active" | "draft"; sort_order: number };
 type RemoteModel = { id: string; name: string; description?: string; publishedVersion: number; variants?: { id: string; name?: string; optionValues?: Record<string, string>; colorHex?: string; salePrice?: number | null; saleCurrency?: string }[] };
-type RemoteDesign = { id: string; modelId: string; title: string; revision: number; mode: "easy_customize" | "ready_to_buy" };
+type RemoteDesign = { id: string; modelId: string; title: string; revision: number; mode: "easy_customize" | "ready_to_buy"; salePrice?: number | null; saleCurrency?: string };
 
 export class ProductError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const now = () => Math.floor(Date.now() / 1000);
@@ -186,6 +186,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
   let sourceAppId: string | null = null;
   let sourceEnvironment: string | null = null;
   let model: RemoteModel | null = null;
+  let designPrice: Pick<RemoteDesign, "salePrice" | "saleCurrency"> | null = null;
   if (input.sourceKind === "model" || input.sourceKind === "design_product") {
     if (!input.sourceId) throw new ProductError("Choose a Printine source.");
     const connection = currentConnection();
@@ -199,6 +200,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
       sourceVersion = model.publishedVersion; sourceModelId = model.id;
     } else {
       const design = await remoteDesign(sourceId);
+      designPrice = { salePrice: design.salePrice, saleCurrency: design.saleCurrency };
       mode = design.mode; title = design.title.trim();
       sourceVersion = design.revision; sourceModelId = design.modelId;
     }
@@ -220,7 +222,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
         db.prepare("UPDATE store_products SET options_json = ? WHERE id = ?").run(JSON.stringify(modelOptions(model)), id);
         insertModelVariants(db, id, model, pricingRules);
       } else if (input.sourceKind === "design_product") {
-        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), priceCents: defaultImportPrice("design_product", null, pricingRules).priceCents, sortOrder: 0 });
+        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), priceCents: defaultImportPrice("design_product", designPrice, pricingRules).priceCents, sortOrder: 0 });
       } else {
         insertVariant(db, id, { title: "Default", sku: input.sku!, sortOrder: 0 });
       }

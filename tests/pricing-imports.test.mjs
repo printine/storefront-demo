@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {createModelVersionFixture as fixture} from './helpers/model-version-fixture.mjs';
-const rules={markupPercent:50,minimumProfitCny:10,exchangeRateCnyPerUsd:7,domesticShippingReserveCny:0,warehouseHandlingReserveCny:0,afterSalesReserveCny:0,rounding:'up_cent'};
+const rules={markupPercent:50,minimumMarkupCny:10,exchangeRateCnyPerUsd:7,rounding:'up_cent'};
 const source={id:'new-model',name:'Importable shirt',publishedVersion:3,variants:[
  {id:'small',name:'Small',optionValues:{Size:'S'},salePrice:42,saleCurrency:'CNY',costPrice:1},
  {id:'large',name:'Large',optionValues:{Size:'L'},salePrice:56,saleCurrency:'CNY',costPrice:999},
@@ -46,13 +46,13 @@ test('unconfigured rules and manual products never receive automatic prices',asy
  const saved=await f.products.saveProduct(manual.id,{variants:[{...manual.variants[0],priceCents:1399}]});assert.equal(saved.variants[0].priceCents,1399);
 });
 
-test('Design Work pricing fails closed for incomplete designer-inclusive cost without inventing production SKU bindings',async t=>{
+test('Design Work imports leave missing published API prices unset without inventing SKU bindings',async t=>{
  const f=setup(t),product=await f.products.createProduct({sourceKind:'design_product',sourceId:'work'});
  assert.equal(product.status,'draft');assert.equal(product.sourceVersion,2);assert.equal(product.variants.length,1);
  assert.equal(product.variants[0].sourceVariantId,null);assert.equal(product.variants[0].priceCents,null);assert.equal(product.variants[0].title,'Default');
  assert.deepEqual(f.state.requests,['/v1/design-products/work']); // No associated Model pricing fallback.
  const saved=await f.products.saveProduct(product.id,{variants:[{...product.variants[0],priceCents:2400}]});assert.equal(saved.variants[0].priceCents,2400);
- const editor=readFileSync('components/admin/StoreProductEditor.tsx','utf8');assert.match(editor,/Default pricing is unavailable: Printine has not supplied a complete designer-inclusive SKU cost/);assert.match(editor,/Enter a confirmed USD selling price manually/);
+ const editor=readFileSync('components/admin/StoreProductEditor.tsx','utf8');assert.match(editor,/If Printine has not published a CNY SKU price/);assert.match(editor,/enter a confirmed USD selling price manually/i);
 });
 
 test('saved pricing rules never reprice existing merchant SKUs or newly added template upgrade SKUs',async t=>{
@@ -62,4 +62,13 @@ test('saved pricing rules never reprice existing merchant SKUs or newly added te
  const updated=await f.upgrade.upgradeModelVersion('product',await f.upgrade.inspectModelUpgrade('product'));
  assert.equal(updated.variants.find(v=>v.id==='variant').priceCents,1000);assert.equal(updated.variants.find(v=>v.sourceVariantId==='new').priceCents,null);
  assert.equal(updated.variants.find(v=>v.sourceVariantId==='new').status,'draft');assert.deepEqual(f.db.prepare('SELECT * FROM demo_orders WHERE id=?').get('order'),orderBefore);
+});
+
+test('a directly published designer-product price populates its supported SKU without using Model prices',async t=>{
+ const f=setup(t);
+ f.state.response=path=>{assert.equal(path,'/v1/design-products/priced-work');return Response.json({id:'priced-work',title:'Priced work',modelId:'new-model',revision:2,mode:'ready_to_buy',salePrice:70,saleCurrency:'CNY'});};
+ const product=await f.products.createProduct({sourceKind:'design_product',sourceId:'priced-work'});
+ assert.equal(product.status,'draft');assert.equal(product.variants.length,1);assert.equal(product.variants[0].sourceVariantId,null);assert.equal(product.variants[0].priceCents,1500);
+ const override={...product.variants[0],priceCents:1999};await f.products.saveProduct(product.id,{variants:[override]});
+ assert.equal((await f.products.createProduct({sourceKind:'design_product',sourceId:'priced-work'})).variants[0].priceCents,1999);
 });

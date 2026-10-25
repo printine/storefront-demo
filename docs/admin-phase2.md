@@ -16,9 +16,9 @@ The additive schema includes the payment policy, encrypted per-admin credentials
 
 ## Product pricing
 
-See [Default product pricing](DEFAULT_PRODUCT_PRICING.md) for formula, decimal arithmetic, rounding and verified cost contracts. Rules persist with optimistic version checks; no exchange rate is assumed. New Model draft SKUs receive individually calculated USD prices only where their public CNY source cost is complete. Merchants can override them. Existing prices and template-upgrade behavior stay intact.
+See [Default product pricing](DEFAULT_PRODUCT_PRICING.md) for formula, decimal arithmetic, rounding and published SKU price contracts. Rules persist with optimistic version checks; no exchange rate is assumed. New Model draft SKUs receive individually calculated USD prices only where their published CNY API SKU price is complete. Merchants can override them. Existing prices and template-upgrade behavior stay intact.
 
-The public Design Work API does not expose a complete designer-inclusive cost. Those imports retain their current SKU mapping and show an explicit manual-pricing requirement instead of guessing a designer fee or silently using the associated Model's price. Optional reserves represent only costs not already included in the source SKU price, and are never added to actual fulfillment quotes.
+Designer-product imports retain their current SKU mapping and use their own published CNY API price when available. Missing prices require manual pricing; the associated Model's price is not substituted. The current configuration contains only markup percentage, minimum markup amount, CNY per USD exchange rate, and rounding. Legacy reserve fields are ignored and removed on the next explicit settings save.
 
 ## Sidebar wallet
 

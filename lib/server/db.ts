@@ -26,7 +26,7 @@ export function getDb(): DatabaseSync {
     return durable.db;
   }
   if (globalDb.__printineDb) {
-    if (globalDb.__printineSchemaVersion !== 49 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
+    if (globalDb.__printineSchemaVersion !== 55 || !demoOrderSchemaReady(globalDb.__printineDb)) initialize(globalDb.__printineDb);
     return globalDb.__printineDb;
   }
 
@@ -95,7 +95,13 @@ function initialize(db: DatabaseSync) {
     UNION SELECT image_id FROM catalog_categories WHERE image_id IS NOT NULL
     UNION SELECT image_id FROM catalog_collections WHERE image_id IS NOT NULL
   )`);
-  globalDb.__printineSchemaVersion = 49;
+  globalDb.__printineSchemaVersion = 55;
+  // Resume durable mail/reconciliation work after a local Node process restart.
+  // Cloudflare uses its existing Durable Object alarm instead of Node timers.
+  if (!databaseContext.getStore() && process.env.NODE_ENV !== "test") {
+    const wake = setTimeout(() => { void import("./email-outbox").then(module => module.nudgeLocalNotifications()).catch(() => {}); }, 100);
+    wake.unref?.();
+  }
 }
 
 function demoOrderSchemaReady(db: DatabaseSync): boolean {

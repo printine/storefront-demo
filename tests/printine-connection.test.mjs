@@ -1,4 +1,5 @@
 import test from "node:test";
+import {credentialGrantHeaders} from "./helpers/credential-grants.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire, Module } from "node:module";
@@ -53,7 +54,7 @@ function fixture(t) {
   const route = load("app/api/admin/printine/connection/route.ts");
   function request(role = "owner", body, method = body === undefined ? "GET" : "POST", headers = {}) {
     return new NextRequest("https://shop.test/api/admin/printine/connection", {
-      method, headers: { ...(role ? { cookie: "printine_admin_session=" + role } : {}), "content-type": "application/json", "x-printine-request": "1", origin: "https://shop.test", ...headers },
+      method, headers: { ...(method!=="GET"?credentialGrantHeaders(db,role,"printine"):{}),...(role ? { cookie: "printine_admin_session=" + role } : {}), "content-type": "application/json", "x-printine-request": "1", origin: "https://shop.test", ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }

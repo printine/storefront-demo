@@ -51,8 +51,8 @@ export function securityFixture(t) {
   const security=load("lib/server/payment-security.ts"),totp=load("lib/server/totp.ts"),payments=load("lib/server/printine-payments.ts");
   const advance=(seconds=30)=>{clock+=seconds*1000;};
   const code=secret=>totp.totpCode(secret,clock);
-  const enroll=()=>{const setup=security.startAuthenticatorEnrollment(owner,session,password);const confirmed=security.confirmAuthenticatorEnrollment(owner,session,code(setup.secret));return {...setup,...confirmed};};
-  const protect=()=>{const setup=enroll();advance();security.setPaymentProtection(owner,session,password,code(setup.secret),true,0);advance();return setup;};
+  const enroll=async()=>{const setup=await security.startAuthenticatorEnrollment(owner,session,password);const confirmed=security.confirmAuthenticatorEnrollment(owner,session,code(setup.secret));return {...setup,...confirmed};};
+  const protect=async()=>{const setup=await enroll();advance();security.setPaymentProtection(owner,session,password,code(setup.secret),true,0);advance();return setup;};
   const request=(path,body,token=session,headers={})=>new NextRequest(`https://shop.test/api/admin/${path}`,{method:body===undefined?"GET":"POST",headers:{cookie:`printine_admin_session=${token}`,"content-type":"application/json","x-printine-request":"1",origin:"https://shop.test",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
   return {db,state,security,payments,printine,totp,load,advance,code,enroll,protect,request};
 }

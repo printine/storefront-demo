@@ -1,3 +1,8 @@
+import { readPrintineShipments } from "../printine-shipments";
+import { webhookCredentialContext } from './credential-crypto';
+import { deploymentSecret,assertDynamicCredential } from './credential-bindings';
+import { safeQueueOrderNotification } from "./email-outbox";
+import { recordWalletSnapshot } from "./wallet-snapshots";
 import { databaseTransaction } from "./database-transaction";
 import { walletTransactionPage, type WalletTransactionPage } from "../printine-wallet";
 import { OrderPreviewRequired } from "./order-previews";
@@ -99,6 +104,7 @@ export async function fulfillmentAccount(page = 1, options: { balanceOnly?: bool
     }
     const currentConnection = connectionStatus();
     if (!currentConnection.connected || JSON.stringify([currentConnection.appId, currentConnection.workspaceId, currentConnection.environment, currentConnection.keySuffix, [...(currentConnection.scopes ?? [])].sort()]) !== connectionIdentity) throw new PrintineApiError("The Printine connection changed while reading the wallet. Refresh to load the current account.", 409);
+    try { recordWalletSnapshot(connection, safeBalance); } catch { /* A read projection cannot break wallet access. */ }
     return { balance: safeBalance, identity: { appId: connection.appId, workspaceId: connection.workspaceId, environment: connection.environment }, refreshedAt: new Date().toISOString(), transactions, transactionsError, webhook: webhookStatus() };
 }
 function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: string, environment: string) {
@@ -260,6 +266,7 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
     }
     catch (cause) {
         db.prepare("UPDATE printine_order_requests SET state=CASE WHEN printine_order_id IS NULL THEN 'failed' ELSE state END,last_error=?,updated_at=? WHERE id=?").run(cause instanceof Error ? cause.message : "Submission failed.", now(), row.id);
+        safeQueueOrderNotification("fulfillment_failure", `submission:${row.id}:${row.state}`, row.order_id);
         throw cause;
     }
 }
@@ -268,7 +275,9 @@ function saveReceipt(row: Pick<RequestRow, "id" | "app_id" | "environment" | "ex
     if (typeof data.id !== "string" || data.app_id !== row.app_id || data.environment !== row.environment || !externalId || data.external_order_id !== externalId || !Number.isSafeInteger(data.order_version) || Number(data.order_version) < 1)
         throw new PrintineApiError("Printine returned an invalid order receipt.", 502);
     const db = getDb();
+    const previous = db.prepare("SELECT remote_status,remote_version,receipt_json FROM printine_order_requests WHERE id=?").get(row.id) as {remote_status:string|null;remote_version:number;receipt_json:string|null}|undefined;
     db.prepare("UPDATE printine_order_requests SET state='accepted',printine_order_id=?,remote_status=?,remote_version=?,receipt_json=?,last_error=NULL,updated_at=? WHERE id=? AND remote_version<=?").run(data.id, String(data.status), Number(data.order_version), JSON.stringify(data), now(), row.id, Number(data.order_version));
+    if (!previous || Number(data.order_version) > previous.remote_version) notifyReceipt(row.id, previous?.remote_status ?? null, previous?.receipt_json ?? null);
     applyPendingEvents(row.id);
 }
 /** Payment reconciliation reads only identity fields, never the frozen order design. */
@@ -366,15 +375,17 @@ export function webhookStatus() {
         environment: string;
     } | undefined;
     const connection = connectionStatus();
-    return { configured: Boolean(row && row.app_id === connection.appId && row.environment === connection.environment), path: "/api/printine/webhook" };
+    return { configured: Boolean(deploymentSecret('PRINTINE_WEBHOOK_SECRET') ? connection.connected : row && row.app_id === connection.appId && row.environment === connection.environment), credentialSource: deploymentSecret('PRINTINE_WEBHOOK_SECRET') ? 'worker' : row ? 'database' : 'none', path: "/api/printine/webhook" };
 }
-export function saveWebhookSecret(secret: string) {
+export async function saveWebhookSecret(secret: string) {
+    assertDynamicCredential('PRINTINE_WEBHOOK_SECRET',true);
     const connection = connectionStatus();
     if (!connection.connected || connection.environment !== "development" || !connection.appId)
         throw new PrintineApiError("Connect a Sandbox App first.", 409);
     if (!/^whsec_[A-Za-z0-9_-]{20,160}$/.test(secret))
         throw new PrintineApiError("Paste the signing secret from Developer Center.", 422);
-    getDb().prepare("INSERT INTO printine_webhook_settings(id,app_id,environment,secret_encrypted,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id,environment=excluded.environment,secret_encrypted=excluded.secret_encrypted,updated_at=excluded.updated_at").run(connection.appId, connection.environment, protectCredential(secret), now());
+    const encrypted = await protectCredential(secret, webhookCredentialContext({app_id:connection.appId,environment:connection.environment}));
+    getDb().prepare("INSERT INTO printine_webhook_settings(id,app_id,environment,secret_encrypted,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id,environment=excluded.environment,secret_encrypted=excluded.secret_encrypted,updated_at=excluded.updated_at").run(connection.appId, connection.environment, encrypted, now());
     return webhookStatus();
 }
 export function receiveWebhook(raw: string, header: string) {
@@ -387,16 +398,18 @@ export function receiveWebhook(raw: string, header: string) {
     try {
         if (Buffer.byteLength(raw, "utf8") > MAX_WEBHOOK_BYTES)
             reject("payload_too_large", "Webhook payload exceeds 20 KB.", 413);
-        const config = getDb().prepare("SELECT * FROM printine_webhook_settings WHERE id=1").get() as {
+        let config = getDb().prepare("SELECT * FROM printine_webhook_settings WHERE id=1").get() as {
             app_id: string; environment: string; secret_encrypted: string;
         } | undefined;
+        const managedSecret=deploymentSecret('PRINTINE_WEBHOOK_SECRET');
+        if(managedSecret){const c=connectionStatus();if(c.connected&&c.appId&&c.environment)config={app_id:c.appId,environment:c.environment,secret_encrypted:''};}
         if (!config) reject("not_configured", "Webhook signing secret is not configured.", 503);
         const timestamp = /(?:^|[, ]+)t=([0-9]+)(?=,| |$)/.exec(header)?.[1];
         const provided = /(?:^|[, ]+)v1=([a-f0-9]{64})(?=,| |$)/.exec(header)?.[1];
         log.signature = "rejected";
         if (!timestamp || !provided || !Number.isSafeInteger(Number(timestamp)) || Math.abs(now() - Number(timestamp)) > 300)
             reject("signature_expired_or_missing", "Invalid or expired webhook signature.", 401);
-        const expected = createHmac("sha256", revealCredential(config.secret_encrypted)).update(timestamp + "." + raw).digest();
+        const expected = createHmac("sha256", managedSecret ?? revealCredential(config.secret_encrypted, webhookCredentialContext(config))).update(timestamp + "." + raw).digest();
         if (!timingSafeEqual(Buffer.from(provided, "hex"), expected))
             reject("signature_invalid", "Invalid webhook signature.", 401);
         log.signature = "verified";
@@ -460,12 +473,14 @@ function applyPendingEvents(requestId: string) {
                 recordPrintineChangeWebhook(row.id, event);
                 if (item.order_version > row.remote_version) {
                     const receipt = JSON.parse(row.receipt_json || "{}") as Row;
+                    const priorReceipt=row.receipt_json ?? null, priorStatus=String(receipt.status ?? "");
                     Object.assign(receipt, event.data, { order_version: item.order_version });
                     if (Array.isArray((event.data as Row).cancelled_items) && Array.isArray(receipt.items)) {
                         const cancelled = (event.data as Row).cancelled_items as { item_id: string; quantity: number }[];
                         receipt.items = (receipt.items as Row[]).map(i => ({ ...i, cancelled_quantity: cancelled.find(line => line.item_id === i.id)?.quantity ?? i.cancelled_quantity ?? 0 }));
                     }
                     db.prepare("UPDATE printine_order_requests SET remote_status=?,remote_version=?,receipt_json=?,updated_at=? WHERE id=? AND remote_version<?").run(String((event.data as Row).status), item.order_version, JSON.stringify(receipt), now(), row.id, item.order_version);
+                    notifyReceipt(row.id, priorStatus, priorReceipt);
                     row.remote_version = item.order_version;
                     row.receipt_json = JSON.stringify(receipt);
                 }
@@ -474,3 +489,22 @@ function applyPendingEvents(requestId: string) {
         }
     });
 }
+
+function notifyReceipt(requestId: string, previousStatus: string | null, previousJson: string | null) {
+  try {
+    const row = getDb().prepare('SELECT order_id,fulfillment_order_id,remote_status,remote_version,receipt_json FROM printine_order_requests WHERE id=?').get(requestId) as {order_id:string;fulfillment_order_id:string;remote_status:string;remote_version:number;receipt_json:string}|undefined;
+    if (!row) return;
+    const receipt=JSON.parse(row.receipt_json) as Row, funding=readPrintineFunding(receipt);
+    if (funding?.mode==='manual' && ['awaiting_payment','awaiting_funds'].includes(funding.status)) safeQueueOrderNotification('payment_required',`${requestId}:${funding.version}`,row.order_id);
+    const previous=JSON.parse(previousJson ?? "{}") as Row;
+    const cancelled=(value:Row)=>Array.isArray(value.items)?value.items.reduce((sum:number,item:unknown)=>sum+(item&&typeof item==="object"&&Number.isSafeInteger((item as Row).cancelled_quantity)?Number((item as Row).cancelled_quantity):0),0):0;
+    const cancellation=(row.remote_status==='cancelled'&&previousStatus!=='cancelled')||cancelled(receipt)>cancelled(previous);
+    const shipmentChanged=JSON.stringify(readPrintineShipments(receipt))!==JSON.stringify(readPrintineShipments(previous));
+    const labels:Record<string,string>={created:'Fulfillment accepted.',production:'Production is in progress.',fulfillment:'The order is being prepared for shipment.',shipped:'The order has shipped.',delivered:'Delivery has been recorded.',exception:'The fulfillment provider reported an issue.',cancelled:'Cancellation has been confirmed.'};
+    if(cancellation)safeQueueOrderNotification('cancellation',`${requestId}:${row.remote_version}`,row.order_id);
+    else if(row.remote_status!==previousStatus||shipmentChanged)safeQueueOrderNotification(row.remote_status==='shipped'?'shipping':'fulfillment_update',`${requestId}:${row.remote_version}`,row.order_id,{detail:labels[row.remote_status]??'The fulfillment status changed.',fulfillmentOrderId:row.fulfillment_order_id});
+    if(row.remote_status==='exception')safeQueueOrderNotification('fulfillment_failure',`${requestId}:exception:${row.remote_version}`,row.order_id);
+  } catch { /* Optional mail never changes receipt reconciliation. */ }
+}
+
+export function removeWebhookSecret() { assertDynamicCredential('PRINTINE_WEBHOOK_SECRET',true); getDb().prepare('DELETE FROM printine_webhook_settings WHERE id=1').run(); return webhookStatus(); }

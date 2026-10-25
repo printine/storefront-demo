@@ -1,0 +1,17 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { adminRequest, registerCredentialReauthentication, type CredentialChallenge } from '@/lib/admin/auth-client';
+import { useAdminCanWrite, useAdminReadOnly } from './AdminAccess';
+import styles from './CredentialReauthDialog.module.css';
+export function CredentialReauthDialog() {
+ const canWrite=useAdminCanWrite(),readOnly=useAdminReadOnly(),dialog=useRef<HTMLDialogElement>(null);
+ const [challenge,setChallenge]=useState<CredentialChallenge|null>(null),[password,setPassword]=useState(''),[code,setCode]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const pending=useRef<{resolve:(token:string)=>void;reject:(cause:Error)=>void}|null>(null);
+ useEffect(()=>{if(!canWrite||readOnly)return;const unregister=registerCredentialReauthentication(value=>new Promise((resolve,reject)=>{if(pending.current){reject(Error('Finish the current verification first.'));return;}pending.current={resolve,reject};setPassword('');setCode('');setError('');setChallenge(value);}));return()=>{unregister();pending.current?.reject(Error('Credential change cancelled.'));pending.current=null;};},[canWrite,readOnly]);
+ useEffect(()=>{if(challenge&&!dialog.current?.open)dialog.current?.showModal();else if(!challenge&&dialog.current?.open)dialog.current.close();},[challenge]);
+ function cancel(){if(busy)return;pending.current?.reject(Error('Credential change cancelled.'));pending.current=null;setChallenge(null);setPassword('');setCode('');setError('');}
+ async function submit(event:FormEvent){event.preventDefault();if(!challenge||busy)return;setBusy(true);setError('');const body={...challenge,password,code};delete (body as Partial<typeof body>).requiresTotp;setPassword('');setCode('');try{const result=await adminRequest<{authorization:string}>('/settings/credentials/reauth',{method:'POST',body:JSON.stringify(body)});pending.current?.resolve(result.authorization);pending.current=null;setChallenge(null);}catch(cause){setError(cause instanceof Error?cause.message:'Verification failed.');}finally{setBusy(false);}}
+ return <dialog ref={dialog} className={styles.dialog} aria-labelledby="credential-verification-title" onCancel={event=>{event.preventDefault();cancel();}} onClose={cancel}>
+  {challenge?<form onSubmit={submit}><h2 id="credential-verification-title">Verify credential change</h2><p>Confirm your identity to change sensitive credentials. This approval expires in three minutes and can be used once.</p>{error?<p className="err" role="alert">{error}</p>:null}<label className="field"><span>Account password</span><input className="input" type="password" autoComplete="current-password" value={password} maxLength={128} required disabled={busy} onChange={event=>setPassword(event.target.value)}/></label>{challenge.requiresTotp?<label className="field"><span>Authenticator code</span><input className="input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} disabled={busy} onChange={event=>setCode(event.target.value)}/><small>Use a fresh code from your configured authenticator.</small></label>:null}<div className={styles.actions}><button type="button" className="btn" disabled={busy} onClick={cancel}>Cancel</button><button className="btn primary" disabled={busy}>{busy?'Verifying…':'Verify and continue'}</button></div></form>:null}
+ </dialog>;
+}

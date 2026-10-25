@@ -33,6 +33,7 @@ function dashboardFixture(orders, { actor = { role: "owner" }, products = 17, pr
     "next/navigation": { redirect: path => { throw Error(`REDIRECT:${path}`); } },
     "@/lib/catalog": { money: value => `$${value.toFixed(2)}` },
     "@/components/admin/ui": { Tag: "tag" },
+    "@/components/admin/DashboardOperations": { DashboardOperations: "operations-panel" },
     "@/lib/server/auth": { ADMIN_COOKIE: "session", adminFromSessionToken: () => actor },
     "@/lib/server/db": { getDb: () => ({ prepare: () => ({ get: () => ({ total: products }) }) }) },
     "@/lib/server/demo-orders": { listDemoOrders: () => orders },
@@ -118,7 +119,7 @@ function shellFixture(t, { role = "owner", collapsed = false, pathname = "/admin
       adminRequest: async path => { requests.push(path); return { unfulfilled: 3 }; }, clearSession: async () => {} },
     "@/lib/admin/order-counts": { ORDER_COUNTS_UPDATED: "order-counts-updated" },
     "./SidebarWalletBalance": { SidebarWalletBalance: () => null },
-    "./AdminAccess": { AdminReadOnlyContext: { Provider: "readonly-provider" }, AdminWriteContext: { Provider: "write-provider" }, DemoPrivateNotice: "private-notice" },
+    "./AdminAccess": { AdminOwnerContext: { Provider: "owner-provider" }, AdminReadOnlyContext: { Provider: "readonly-provider" }, AdminWriteContext: { Provider: "write-provider" }, DemoPrivateNotice: "private-notice" },
   });
   t.after(() => {
     for (const cell of cells) cell?.cleanup?.();
@@ -143,7 +144,8 @@ test("wallet footer remains active and accessible when collapsed, while owner na
   assert.equal(wallet.props.title, "Printine Wallet");
   assert.equal(wallet.props["aria-current"], "page");
   assert.ok(hasClass(wallet, "active"));
-  assert.ok(findAll(tree, node => node.props.href === "/admin/users").length);
+  assert.equal(findAll(tree, node => node.props.href === "/admin/users").length, 0);
+  assert.equal(findAll(tree, node => node.type === "owner-provider")[0].props.value, true);
   const orders = findAll(tree, node => node.props.href === "/admin/orders")[0];
   assert.equal(orders.props["aria-label"], "Orders, 3 unfulfilled orders");
   assert.equal(nodeText(findAll(orders, node => hasClass(node, "nav-count"))[0]), "3");
@@ -153,7 +155,7 @@ test("wallet footer remains active and accessible when collapsed, while owner na
   toggle.props.onClick(); tree = f.render();
   assert.equal(f.stored.get("printine-admin-sidebar-collapsed"), "0");
   assert.equal(findAll(tree, node => node.props["aria-label"] === "Collapse sidebar")[0].props["aria-expanded"], true);
-  f.navigate("/admin/settings/printine"); tree = f.render();
+  f.navigate("/admin/settings/users"); tree = f.render();
   assert.equal(findAll(tree, node => node.props.href === "/admin/settings")[0].props["aria-current"], "page");
   assert.equal(findAll(tree, node => node.props.href === "/admin/wallet")[0].props["aria-current"], undefined);
   assert.deepEqual(f.requests, ["/orders/summary"], "navigation must not introduce wallet or repeated order queries");
@@ -188,8 +190,37 @@ test("read-only viewers keep their access boundary after navigating from the wal
   assert.equal(findAll(tree, node => node.type === "write-provider")[0].props.value, false);
   assert.ok(findAll(tree, node => node.props.href === "/admin/wallet").length);
   assert.equal(findAll(tree, node => node.props.href === "/admin/users").length, 0);
+  f.navigate("/admin/settings/users"); tree = f.render();
+  assert.equal(findAll(tree, node => node.type === "private-notice")[0].props.title, "Private merchant data");
   f.navigate("/admin/files"); tree = f.render();
   assert.equal(findAll(tree, node => node.type === "private-notice")[0].props.title, "Private merchant data");
   f.navigate("/admin/settings/printine"); tree = f.render();
   assert.equal(findAll(tree, node => node.type === "fieldset" && node.props.disabled)[0].props.children, "Current page");
+});
+
+test("Users lives in Settings for owners and stays hidden from other roles", () => {
+  for (const isOwner of [true, false]) {
+    const tree = compile("app/(admin)/admin/(protected)/settings/page.tsx", {
+      "next/link": { __esModule: true, default: "a" },
+      "@/components/admin/AdminAccess": { useAdminIsOwner: () => isOwner },
+    }).default();
+    assert.equal(findAll(tree, node => node.props.href === "/admin/settings/users").length, isOwner ? 1 : 0);
+    assert.equal(findAll(tree, node => node.props.href === "/admin/users").length, 0);
+    for (const href of ["payment-2fa", "authentication", "email", "email/templates", "email/logs", "pricing", "printine", "stripe", "shipping", "webhooks", "editor-colors", "google"]) assert.equal(findAll(tree, node => node.props.href === `/admin/settings/${href}`).length, 1);
+  }
+});
+
+test("legacy Users links redirect to Settings and non-owners never mount user management", () => {
+  assert.throws(() => compile("app/(admin)/admin/(protected)/users/page.tsx", {
+    "next/navigation": { redirect: path => { throw Error(`REDIRECT:${path}`); } },
+  }).default(), /REDIRECT:\/admin\/settings\/users/);
+  const tree = compile("components/admin/UsersSettings.tsx", {
+    "next/link": { __esModule: true, default: "a" },
+    "./AdminAccess": { useAdminIsOwner: () => false },
+    "@/lib/admin/auth-client": { adminRequest: () => { throw Error("Non-owners must not query user records"); } },
+    "@/components/admin/ui": { Tag: "tag" },
+  }).UsersSettings();
+  assert.match(nodeText(tree), /Only store owners/);
+  assert.equal(findAll(tree, node => typeof node.type === "function").length, 0);
+  assert.equal(findAll(tree, node => node.props.href === "/admin/settings").length, 1);
 });

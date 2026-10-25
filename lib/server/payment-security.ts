@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
 import { verifyPassword } from "./password";
 import { connectionStatus, PrintineApiError, protectCredential, revealCredential } from "./printine";
+import { totpCredentialContext } from './credential-crypto';
 import { generateTotpSecret, verifyTotp } from "./totp";
 import type { AdminRecord } from "./auth";
 
@@ -29,9 +30,9 @@ function sessionHash(actor: AdminRecord, token?: string) {
   if (!getDb().prepare("SELECT 1 FROM admin_sessions WHERE token_hash=? AND user_id=? AND expires_at>?").get(hash, actor.id, now())) throw fail("Sign in again before changing payment security.", 401);
   return hash;
 }
-function encryptedSecret(actor: AdminRecord, secret: string) { return protectCredential(JSON.stringify({ purpose: "printine-payment-totp-v1", userId: actor.id, secret })); }
+function encryptedSecret(actor: AdminRecord, secret: string) { return protectCredential(JSON.stringify({ purpose: "printine-payment-totp-v1", userId: actor.id, secret }), totpCredentialContext(actor.id)); }
 function decryptedSecret(actor: AdminRecord, encrypted: string) {
-  try { const value = JSON.parse(revealCredential(encrypted)); if (value.purpose !== "printine-payment-totp-v1" || value.userId !== actor.id || typeof value.secret !== "string") throw Error(); return value.secret as string; }
+  try { const value = JSON.parse(revealCredential(encrypted, totpCredentialContext(actor.id))); if (value.purpose !== "printine-payment-totp-v1" || value.userId !== actor.id || typeof value.secret !== "string") throw Error(); return value.secret as string; }
   catch { throw fail("Authenticator configuration is unavailable. Contact the store administrator.", 503); }
 }
 function event(actor: AdminRecord, action: string) { getDb().prepare("INSERT INTO admin_security_events(id,user_id,action,created_at) VALUES(?,?,?,?)").run(randomUUID(), actor.id, action, now()); }
@@ -80,9 +81,9 @@ export function paymentSecurityStatus(actor: AdminRecord) {
   requireActor(actor); const state = policy(), row = credential(actor.id);
   return { protectionRequired: state.require_2fa === 1, policyVersion: state.version, authenticatorEnabled: Boolean(row?.encrypted_secret), recoveryCodesRemaining: hashes(row).length, pendingSetup: Boolean(row?.pending_encrypted_secret && row.pending_expires_at && row.pending_expires_at > now()), updatedAt: row?.updated_at ?? null };
 }
-function pendingEnrollment(actor: AdminRecord, email: string, session: string) {
-  const secret = generateTotpSecret(), expiresAt = now() + 600, db = getDb();
-  db.prepare("INSERT INTO admin_payment_security(user_id,pending_encrypted_secret,pending_expires_at,pending_session_hash,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET pending_encrypted_secret=excluded.pending_encrypted_secret,pending_expires_at=excluded.pending_expires_at,pending_session_hash=excluded.pending_session_hash,updated_at=excluded.updated_at").run(actor.id, encryptedSecret(actor, secret), expiresAt, session, now());
+function pendingEnrollment(actor: AdminRecord, email: string, session: string, secret: string, encrypted: string) {
+  const expiresAt = now() + 600, db = getDb();
+  db.prepare("INSERT INTO admin_payment_security(user_id,pending_encrypted_secret,pending_expires_at,pending_session_hash,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET pending_encrypted_secret=excluded.pending_encrypted_secret,pending_expires_at=excluded.pending_expires_at,pending_session_hash=excluded.pending_session_hash,updated_at=excluded.updated_at").run(actor.id, encrypted, expiresAt, session, now());
   const issuer = "Printine Demo Store", label = `${issuer}:${email}`;
   return { secret, otpAuthUri: `otpauth://totp/${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`, expiresAt };
 }
@@ -92,13 +93,14 @@ function recoveryCodes(actor: AdminRecord) {
   getDb().prepare("UPDATE admin_payment_security SET recovery_hashes_json=? WHERE user_id=?").run(JSON.stringify(saved), actor.id);
   return codes;
 }
-export function startAuthenticatorEnrollment(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code?: unknown) {
-  return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: "existing" }, ({ email, session }) => { const setup = pendingEnrollment(actor, email, session); event(actor, "authenticator_setup_started"); return setup; });
+export async function startAuthenticatorEnrollment(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code?: unknown) {
+  const secret = generateTotpSecret(), encrypted = await encryptedSecret(actor, secret);
+  return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: "existing" }, ({ email, session }) => { const setup = pendingEnrollment(actor, email, session, secret, encrypted); event(actor, "authenticator_setup_started"); return setup; });
 }
 export function confirmAuthenticatorEnrollment(actor: AdminRecord, sessionToken: string | undefined, code: unknown) {
   return runVerification(actor, { sessionToken, code, passwordRequired: false, factor: "pending" }, ({ row, step }) => {
     const db = getDb(); db.prepare("UPDATE admin_payment_security SET encrypted_secret=pending_encrypted_secret,last_step=?,credential_version=credential_version+1,pending_encrypted_secret=NULL,pending_expires_at=NULL,pending_session_hash=NULL,updated_at=? WHERE user_id=?").run(step!, now(), actor.id);
-    db.prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id);
+    db.prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id);db.prepare("DELETE FROM admin_credential_authorizations WHERE user_id=?").run(actor.id);
     const codes = recoveryCodes(actor); event(actor, row?.encrypted_secret ? "authenticator_replaced" : "authenticator_enrolled");
     return { status: paymentSecurityStatus(actor), recoveryCodes: codes };
   });
@@ -114,15 +116,16 @@ export function setPaymentProtection(actor: AdminRecord, sessionToken: string | 
 export function regenerateRecoveryCodes(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code: unknown) {
   return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: "totp" }, () => { const codes = recoveryCodes(actor); event(actor, "recovery_codes_regenerated"); return { status: paymentSecurityStatus(actor), recoveryCodes: codes }; });
 }
-export function startAuthenticatorRecovery(actor: AdminRecord, sessionToken: string | undefined, password: unknown, recoveryCode: unknown) {
+export async function startAuthenticatorRecovery(actor: AdminRecord, sessionToken: string | undefined, password: unknown, recoveryCode: unknown) {
+  const secret = generateTotpSecret(), encrypted = await encryptedSecret(actor, secret);
   return runVerification(actor, { sessionToken, password, recoveryCode, passwordRequired: true, factor: "recovery" }, ({ email, session }) => {
-    const setup = pendingEnrollment(actor, email, session); getDb().prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id); event(actor, "authenticator_recovery_started"); return setup;
+    const setup = pendingEnrollment(actor, email, session, secret, encrypted); getDb().prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id);getDb().prepare("DELETE FROM admin_credential_authorizations WHERE user_id=?").run(actor.id); event(actor, "authenticator_recovery_started"); return setup;
   });
 }
 export function removeAuthenticator(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code: unknown) {
   return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: "totp" }, () => {
     if (policy().require_2fa) throw fail("Disable mandatory payment protection before removing your authenticator. Recovery can replace a lost authenticator while protection stays enabled.", 409);
-    const db = getDb(); db.prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id); db.prepare("DELETE FROM admin_payment_security WHERE user_id=?").run(actor.id); event(actor, "authenticator_removed"); return { status: paymentSecurityStatus(actor) };
+    const db = getDb(); db.prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id);db.prepare("DELETE FROM admin_credential_authorizations WHERE user_id=?").run(actor.id); db.prepare("DELETE FROM admin_payment_security WHERE user_id=?").run(actor.id); event(actor, "authenticator_removed"); return { status: paymentSecurityStatus(actor) };
   });
 }
 type Binding = { id: string; request_id: string; payload_json: string; state: string; order_id: string; fulfillment_order_id: string; printine_order_id: string; app_id: string; environment: string; amount_minor: number; currency: string; request_key: string; quote_id: string; quote_version: number; order_version: number };
@@ -169,4 +172,9 @@ export function beginAuthorizedPayment(actor: AdminRecord, intentId: string, con
     db.prepare("UPDATE printine_payment_intents SET state='pending',actor_id=?,actor_name=?,last_error=NULL,updated_at=unixepoch('now') WHERE id=? AND state<>'succeeded'").run(actor.id, actor.name, intentId);
     return true;
   });
+}
+
+/** Shared step-up verification; it never issues or consumes a payment authorization. */
+export function verifyCredentialChange(actor: AdminRecord, sessionToken: string | undefined, password: unknown, code: unknown) {
+  return runVerification(actor, { sessionToken, password, code, passwordRequired: true, factor: 'existing' }, ({ session }) => ({ session }));
 }

@@ -192,6 +192,7 @@ test("server-rendered Orders and Dashboard pass only masked data, and order deta
     "next/link": { __esModule: true, default: "a" },
     "@/components/admin/ui": { Tag: "span" },
     "./OrdersClient": { OrdersClient: "OrdersClient" },
+    "@/components/admin/DashboardOperations": { DashboardOperations: "operations-panel" },
     "@/lib/server/demo-orders": { listDemoOrders: () => [order()], demoOrderClock: () => 1, getDemoOrderForAdmin: () => order(), getDemoOrderAdminNote: privateRead, listDemoOrderComments: privateRead },
     "@/lib/server/order-bulk": { listDemoOrdersForAdmin: () => [order()], getDemoOrderTags: privateRead },
     "@/lib/server/order-fulfillment": { getOrderFulfillment: () => ({ status: "unfulfilled", holds: [], tracking: [{ number: privateMarker, carrier: privateMarker }] }),

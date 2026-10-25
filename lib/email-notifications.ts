@@ -1,0 +1,12 @@
+export const CUSTOMER_EMAILS=['order_confirmation','payment_confirmation','fulfillment_update','shipping_confirmation','cancellation','refund'] as const;
+export const ADMIN_EMAILS=['new_paid_order','fulfillment_payment_required','fulfillment_failure','low_wallet_balance','webhook_failure'] as const;
+export type CustomerEmail=typeof CUSTOMER_EMAILS[number];
+export type AdminEmail=typeof ADMIN_EMAILS[number];
+export const SECURITY_EMAILS=['password_reset','password_changed'] as const;
+export type SecurityEmail=typeof SECURITY_EMAILS[number];
+export type EmailTemplate=CustomerEmail|AdminEmail|SecurityEmail|'test';
+export type EmailConfig={provider:'smtp'|'resend';fromName:string;fromEmail:string;replyTo:string;smtpHost:string;smtpPort:465|587;adminRecipients:string[];customer:Record<CustomerEmail,boolean>;admin:Record<AdminEmail,boolean>;lowWalletCurrency:string;lowWalletThresholdMinor:number;enabledAt:number};
+export type EmailSettings={enabled:boolean;ready:boolean;config:EmailConfig;version:number;updatedAt:number|null;credentialSources?:Record<string,'worker'|'database'|'none'>;smtpUsernameHint:string|null;smtpPasswordHint:string|null;apiKeyHint:string|null};
+export const EMAIL_LABELS:Record<EmailTemplate,string>={order_confirmation:'Order confirmation',payment_confirmation:'Payment confirmation',fulfillment_update:'Fulfillment status updates',shipping_confirmation:'Shipping confirmation',cancellation:'Cancellation notifications',refund:'Refund notifications',new_paid_order:'New paid orders',fulfillment_payment_required:'Fulfillment payment required',fulfillment_failure:'Fulfillment failures',low_wallet_balance:'Low Printine Wallet balance',webhook_failure:'Important webhook failures',password_reset:'Password reset',password_changed:'Password changed',test:'Test email'};
+export function defaultEmailConfig():EmailConfig{return {provider:'smtp',fromName:'Canvas & Co.',fromEmail:'',replyTo:'',smtpHost:'',smtpPort:587,adminRecipients:[],customer:Object.fromEntries(CUSTOMER_EMAILS.map(key=>[key,true])) as Record<CustomerEmail,boolean>,admin:Object.fromEntries(ADMIN_EMAILS.map(key=>[key,true])) as Record<AdminEmail,boolean>,lowWalletCurrency:'CNY',lowWalletThresholdMinor:0,enabledAt:0};}
+export function minorMoney(value:number,currency:string){try{const formatter=new Intl.NumberFormat('en-US',{style:'currency',currency});const digits=formatter.resolvedOptions().maximumFractionDigits??2;return formatter.format(value/10**digits);}catch{return `${currency} ${value}`;}}

@@ -18,7 +18,7 @@ async function handlePUT(request: NextRequest) {
   if (!actor) return error("Sign in required.", 401);
   if (actor.role !== "owner" && actor.role !== "admin") return error("Owner or admin access required.", 403);
   const input = parsePricingUpdate(await bodyObject(request));
-  if (!input) return error("Check pricing rules: markup 0–10,000% (up to 2 decimals), CNY amounts 0–1,000,000 (up to 2 decimals), a positive exchange rate up to 1,000,000 (up to 6 decimals), and a supported rounding policy are required.");
+  if (!input) return error("Check pricing rules: markup 0–10,000% (up to 2 decimals), minimum markup 0–1,000,000 CNY (up to 2 decimals), a positive exchange rate up to 1,000,000 (up to 6 decimals), and a supported rounding policy are required.");
   try {
     const saved = savePricingSettings(input);
     return saved ? json(saved) : error("Pricing rules changed in another tab. Reload before saving.", 409);

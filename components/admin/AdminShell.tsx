@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
 import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
-import { AdminReadOnlyContext, AdminWriteContext, DemoPrivateNotice } from "./AdminAccess";
+import { AdminReadOnlyContext, AdminWriteContext, AdminOwnerContext, DemoPrivateNotice } from "./AdminAccess";
 import { SidebarWalletBalance } from "./SidebarWalletBalance";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
@@ -20,12 +20,12 @@ const NAV = [
   { href: "/admin/pages", label: "Pages", group: "Content", icon: FilesIcon },
   { href: "/admin/menus", label: "Menus", group: "Content", icon: ListIcon },
   { href: "/admin/files", label: "Files", group: "Content", icon: FilesIcon },
-  { href: "/admin/users", label: "Users", group: "System", icon: UsersIcon },
   { href: "/admin/settings", label: "Settings", group: "System", icon: GearIcon },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const navigationPath = /^\/admin\/users(\/|$)/.test(pathname) ? "/admin/settings" : pathname;
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -34,7 +34,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState("");
   const [unfulfilledCount, setUnfulfilledCount] = useState<number | null>(null);
   const readOnly = session?.readOnly === true;
-  const privateSection = /^\/admin\/(files|users)(\/|$)/.test(pathname) || pathname === "/admin/products/import";
+  const privateSection = /^\/admin\/(files|users)(\/|$)/.test(pathname) || pathname === "/admin/settings/users" || pathname === "/admin/products/import";
   const readOnlyEditor = /^\/admin\/(products\/[^/]+|categories\/[^/]+|collections\/[^/]+|pages\/[^/]+|menus\/[^/]+|orders\/[^/]+|settings\/.+|profile)$/.test(pathname);
 
   useEffect(() => {
@@ -89,10 +89,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }, [mobileOpen]);
 
   const crumb = useMemo(() => {
-    if (pathname === "/admin/wallet") return "Printine Wallet";
-    const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
+    if (navigationPath === "/admin/wallet") return "Printine Wallet";
+    const item = NAV.find((n) => navigationPath === n.href || navigationPath.startsWith(`${n.href}/`));
     return item?.label ?? "Admin";
-  }, [pathname]);
+  }, [navigationPath]);
 
   function toggleCollapsed() {
     const next = !collapsed;
@@ -109,7 +109,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AdminReadOnlyContext.Provider value={readOnly}><AdminWriteContext.Provider value={session?.role === "owner" || session?.role === "admin"}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
+    <AdminOwnerContext.Provider value={session?.role === "owner" && !readOnly}><AdminReadOnlyContext.Provider value={readOnly}><AdminWriteContext.Provider value={session?.role === "owner" || session?.role === "admin"}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
       {mobileOpen ? <button className="backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className="side" id="admin-sidebar">
         <div className="side-brand">
@@ -120,7 +120,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <button className="side-mobile-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}>×</button>
         </div>
         <nav aria-label="Admin navigation">
-          {NAV.filter((item) => item.href !== "/admin/users" || session?.role === "owner").map((item, index, items) => (
+          {NAV.map((item, index, items) => (
             <div key={item.href}>
               {item.group && items[index - 1]?.group !== item.group ? (
                 <b className="nav-label">{item.group}</b>
@@ -128,10 +128,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <Link
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`nav-btn ${pathname === item.href || pathname.startsWith(`${item.href}/`) ? "active" : ""}`}
+                className={`nav-btn ${navigationPath === item.href || navigationPath.startsWith(`${item.href}/`) ? "active" : ""}`}
                 title={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders · ${unfulfilledCount} unfulfilled` : collapsed ? item.label : undefined}
                 aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : item.label}
-                aria-current={pathname === item.href || pathname.startsWith(`${item.href}/`) ? "page" : undefined}
+                aria-current={navigationPath === item.href || navigationPath.startsWith(`${item.href}/`) ? "page" : undefined}
               >
                 <item.icon />
                 <span className="nav-text">{item.label}</span>
@@ -175,7 +175,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {readOnly && privateSection ? <DemoPrivateNotice title={pathname.startsWith("/admin/products/import") ? "Product imports are disabled" : "Private merchant data"} /> : readOnly && readOnlyEditor ? <fieldset className="admin-demo-fieldset" disabled>{children}</fieldset> : children}
         </div>
       </main>
-    </div></AdminWriteContext.Provider></AdminReadOnlyContext.Provider>
+    </div></AdminWriteContext.Provider></AdminReadOnlyContext.Provider></AdminOwnerContext.Provider>
   );
 }
 
@@ -230,16 +230,6 @@ function UserIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <circle cx="12" cy="8" r="3.5" />
       <path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19" />
-    </svg>
-  );
-}
-function UsersIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="9" cy="8" r="3" />
-      <path d="M3 19c1.2-2.6 3.3-4 6-4s4.8 1.4 6 4" />
-      <circle cx="17" cy="9" r="2.4" />
-      <path d="M21 19c-.8-2-2.3-3.2-4.2-3.6" />
     </svg>
   );
 }

@@ -184,13 +184,13 @@ async function signedIn(customer: NonNullable<AuthState>) {
   finally { authReady = true; emit(); }
 }
 
-export async function signIn(email: string, password: string) {
-  const result = await request<CustomerResponse>("/login", { method: "POST", body: JSON.stringify({ email, password }) });
+export async function signIn(email: string, password: string,turnstileToken?:string) {
+  const result = await request<CustomerResponse>("/login", { method: "POST", body: JSON.stringify({ email, password,...(turnstileToken?{turnstileToken}:{}) }) });
   await signedIn(result.customer);
 }
 
-export async function register(profile: CustomerProfile, password: string) {
-  const result = await request<CustomerResponse>("/register", { method: "POST", body: JSON.stringify({ ...profile, password }) });
+export async function register(profile: CustomerProfile, password: string,turnstileToken?:string) {
+  const result = await request<CustomerResponse>("/register", { method: "POST", body: JSON.stringify({ ...profile, password,...(turnstileToken?{turnstileToken}:{}) }) });
   await signedIn(result.customer);
 }
 

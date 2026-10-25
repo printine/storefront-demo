@@ -1,6 +1,7 @@
 import { after, type NextRequest } from "next/server";
 import { createDemoOrder } from "@/lib/server/demo-orders";
-import { resumeCheckoutFulfillment, runCheckoutFulfillmentJobs } from "@/lib/server/checkout-fulfillment-jobs";
+import { resumeCheckoutFulfillment } from "@/lib/server/checkout-fulfillment-jobs";
+import { runStoreBackgroundJobs } from "@/lib/server/store-background-jobs";
 import { PrintineApiError } from "@/lib/server/printine";
 import { customerFromRequest } from "@/lib/server/auth";
 import { customizationOwners } from "@/lib/server/customization-drafts";
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
       checkoutUrl = session.url;
     } else {
       if (existing && resumeCheckoutFulfillment(saved.order.id).changes) saved.order.fulfillmentPending = true;
-      after(() => runCheckoutFulfillmentJobs(saved.order.id));
+      after(() => runStoreBackgroundJobs(saved.order.id));
     }
     const response = json({ ...saved, ...(checkoutUrl ? { checkoutUrl } : {}) }, 201);
     const finished = performance.now();

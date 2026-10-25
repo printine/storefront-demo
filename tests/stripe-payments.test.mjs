@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {credentialGrantHeaders} from './helpers/credential-grants.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire,Module} from 'node:module';
@@ -43,7 +44,7 @@ function fixture(t) {
   return mod.exports;
  }
  const admin=(role,body)=>new NextRequest('https://shop.test/api/admin/settings/stripe',{method:body?'PUT':'GET',
-  headers:{...(role?{cookie:'printine_admin_session='+role}:{}),'content-type':'application/json','x-printine-request':'1',origin:'https://shop.test'},...(body?{body:JSON.stringify(body)}:{})});
+  headers:{...(body?credentialGrantHeaders(db,role,'stripe'):{}),...(role?{cookie:'printine_admin_session='+role}:{}),'content-type':'application/json','x-printine-request':'1',origin:'https://shop.test'},...(body?{body:JSON.stringify(body)}:{})});
  return {db,after,admin,stripe:load(resolve('lib/server/stripe.ts')),settings:load(resolve('app/api/admin/settings/stripe/route.ts')),
   webhook:load(resolve('app/api/stripe/webhook/route.ts')),config:load(resolve('app/api/store/checkout/config/route.ts')),
   order:()=>db.prepare("SELECT * FROM demo_orders WHERE id='order'").get()};

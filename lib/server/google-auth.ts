@@ -1,3 +1,4 @@
+import { deploymentSecret } from './credential-bindings';
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { databaseTransaction } from "./database-transaction";
 import { getDb } from "./db";
@@ -23,6 +24,7 @@ export function googleRedirectUri(requestOrigin: string) {
 
 function settings() {
   const saved = readIntegration<GoogleConfig, GoogleSecrets>("google");
+  const managedId=deploymentSecret('GOOGLE_CLIENT_ID');if(managedId)saved.config={...saved.config,clientId:managedId};
   const ready = Boolean(saved.config.clientId && saved.secrets.clientSecret);
   return { ...saved, ready, active: saved.enabled && ready };
 }
@@ -33,17 +35,18 @@ export function googleSignInEnabled() {
 
 export function googleSettingsStatus(requestOrigin: string) {
   const saved = settings();
-  return { enabled: saved.enabled, ready: saved.ready, clientId: saved.config.clientId ?? "", clientSecretHint: secretHint(saved.secrets.clientSecret), redirectUri: googleRedirectUri(requestOrigin), updatedAt: saved.updatedAt };
+  return { enabled: saved.enabled, ready: saved.ready, clientId: saved.config.clientId ?? "", clientSecretHint: saved.sources.clientSecret === "worker" ? null : secretHint(saved.secrets.clientSecret), credentialSources: saved.sources, configured: Boolean(saved.secrets.clientSecret), clientIdManaged: Boolean(deploymentSecret('GOOGLE_CLIENT_ID')), redirectUri: googleRedirectUri(requestOrigin), updatedAt: saved.updatedAt };
 }
 
-export function saveGoogleSettings(input: { enabled: boolean; clientId: string; clientSecret?: string }, actorId: string, requestOrigin: string) {
+export async function saveGoogleSettings(input: { enabled: boolean; clientId: string; clientSecret?: string; removeSecrets?: string[] }, actorId: string, requestOrigin: string) {
   const clientId = input.clientId.trim();
   if (clientId && !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new GoogleAuthError("unavailable", "Enter the OAuth client ID ending in .apps.googleusercontent.com.");
   const clientSecret = input.clientSecret?.trim();
   if (clientSecret && (clientSecret.length < 10 || clientSecret.length > 200 || /\s/.test(clientSecret))) throw new GoogleAuthError("unavailable", "Enter a valid OAuth client secret.");
   const current = settings();
-  if (input.enabled && !(clientId && (clientSecret || current.secrets.clientSecret))) throw new GoogleAuthError("unavailable", "Add a client ID and client secret before enabling Google sign-in.");
-  saveIntegration<GoogleConfig, GoogleSecrets>("google", { enabled: input.enabled, config: { clientId }, secrets: clientSecret ? { clientSecret } : {} }, actorId);
+  if(deploymentSecret('GOOGLE_CLIENT_ID')&&clientId!==deploymentSecret('GOOGLE_CLIENT_ID'))throw new GoogleAuthError('unavailable','This OAuth client ID is deployment managed. Update it through deployment configuration.');
+  if (input.enabled && !(clientId && (clientSecret || (!input.removeSecrets?.includes("clientSecret") && current.secrets.clientSecret)))) throw new GoogleAuthError("unavailable", "Add a client ID and client secret before enabling Google sign-in.");
+  await saveIntegration<GoogleConfig, GoogleSecrets>("google", { enabled: input.enabled, config: { clientId }, secrets: clientSecret ? { clientSecret } : {}, removeSecrets: input.removeSecrets }, actorId);
   return googleSettingsStatus(requestOrigin);
 }
 
@@ -53,7 +56,7 @@ export function safeReturnTo(value: string | null) {
   return value && value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\") && value.length <= 300 ? value : "/account";
 }
 
-export function beginGoogleSignIn(requestOrigin: string, returnTo: string) {
+export async function beginGoogleSignIn(requestOrigin: string, returnTo: string) {
   const saved = settings();
   if (!saved.active) throw new GoogleAuthError("unavailable", "Google sign-in is not available.");
   const state: OAuthState = { state: base64url(randomBytes(24)), verifier: base64url(randomBytes(32)), nonce: base64url(randomBytes(24)), returnTo, exp: Math.floor(Date.now() / 1000) + STATE_TTL };
@@ -62,13 +65,13 @@ export function beginGoogleSignIn(requestOrigin: string, returnTo: string) {
     client_id: saved.config.clientId!, redirect_uri: googleRedirectUri(requestOrigin), response_type: "code", scope: "openid email profile",
     state: state.state, nonce: state.nonce, code_challenge: base64url(createHash("sha256").update(state.verifier).digest()), code_challenge_method: "S256", prompt: "select_account",
   }).toString();
-  return { url: url.toString(), cookie: protectCredential(JSON.stringify(state)), maxAge: STATE_TTL };
+  return { url: url.toString(), cookie: await protectCredential(JSON.stringify(state), "google-oauth-state"), maxAge: STATE_TTL };
 }
 
 function readState(cookie: string | undefined, returnedState: string | null): OAuthState {
   if (!cookie || !returnedState) throw new GoogleAuthError("state", "Your sign-in session expired. Try again.");
   let state: OAuthState;
-  try { state = JSON.parse(revealCredential(cookie)) as OAuthState; } catch { throw new GoogleAuthError("state", "Your sign-in session expired. Try again."); }
+  try { state = JSON.parse(revealCredential(cookie, "google-oauth-state")) as OAuthState; } catch { throw new GoogleAuthError("state", "Your sign-in session expired. Try again."); }
   if (state.exp < Date.now() / 1000 || state.state !== returnedState) throw new GoogleAuthError("state", "Your sign-in session expired. Try again.");
   return state;
 }

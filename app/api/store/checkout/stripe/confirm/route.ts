@@ -1,5 +1,5 @@
 import { after, type NextRequest } from "next/server";
-import { runCheckoutFulfillmentJobs } from "@/lib/server/checkout-fulfillment-jobs";
+import { runStoreBackgroundJobs } from "@/lib/server/store-background-jobs";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { retrieveCheckoutSession, settleCheckoutSession, StripeError } from "@/lib/server/stripe";
 
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     const session = await retrieveCheckoutSession(body.sessionId);
     const result = await settleCheckoutSession(session);
     if (!result) return error("Order not found.", 404);
-    if (result.newlyPaid) after(() => runCheckoutFulfillmentJobs(result.orderId));
+    if (result.newlyPaid) after(() => runStoreBackgroundJobs(result.orderId));
     return json({ orderNo: result.orderNo, paymentStatus: result.paymentStatus });
   } catch (cause) {
     return error(cause instanceof Error ? cause.message : "Could not confirm payment.", cause instanceof StripeError && cause.status < 500 ? cause.status : 502);

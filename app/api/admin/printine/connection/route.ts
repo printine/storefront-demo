@@ -1,3 +1,4 @@
+import { CredentialStorageError } from "@/lib/server/credential-bindings";
 import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { connectionStatus, disconnect, PrintineApiError, validateAndSaveConnecti
 export const runtime = "nodejs";
 
 function responseError(cause: unknown) {
-  return error(cause instanceof PrintineApiError ? cause.message : "Printine connection failed. Try again later.", cause instanceof PrintineApiError ? cause.status : 502);
+  return error(cause instanceof PrintineApiError || cause instanceof CredentialStorageError ? cause.message : "Printine connection failed. Try again later.", cause instanceof PrintineApiError || cause instanceof CredentialStorageError ? cause.status : 502);
 }
 
 function handleGET(request: NextRequest) {

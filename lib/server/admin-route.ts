@@ -49,7 +49,16 @@ async function redactResponse(response: Response, policy: ReadPolicy): Promise<R
 export function adminRoute<Args extends unknown[]>(handler: Handler<Args>): Handler<Args> {
   return (request, ...args) => {
     const token = request?.cookies?.get(cookieName)?.value;
-    if (!token?.startsWith(DEMO_TOKEN_PREFIX)) return handler(request, ...args);
+    if (!token?.startsWith(DEMO_TOKEN_PREFIX)) {
+      const path = request?.nextUrl?.pathname?.replace(/\/$/, "");
+      if (path && ['POST','PUT','DELETE'].includes(request.method) && ['/api/admin/printine/connection','/api/admin/settings/google','/api/admin/settings/stripe','/api/admin/settings/email','/api/admin/printine/webhooks','/api/admin/printine/fulfillment','/api/admin/settings/credentials/migrate','/api/admin/settings/turnstile'].includes(path)) {
+        return import('./credential-reauth').then(async ({credentialMutationScope,guardCredentialMutation}) => {
+          const scope=credentialMutationScope(request);const blocked=scope?await guardCredentialMutation(request,scope):null;
+          return blocked??handler(request,...args);
+        }).catch(()=>demoJson({error:'Credential verification is unavailable.'},503));
+      }
+      return handler(request, ...args);
+    }
     if (!readAdminDemoSession(token)) return demoJson({ error: "Sign in required." }, 401);
     // This existing POST is a bounded, local catalog query, not a mutation.
     const catalogSearch = request.method === "POST" && request.nextUrl.pathname === "/api/admin/catalog-products/search";

@@ -41,7 +41,7 @@ function placedAt(timestamp: number) {
   return { date: dateFormat.format(date), time: timeFormat.format(date) + " UTC", iso: date.toISOString() };
 }
 
-export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDemoOrder[]; now: number; canPay?: boolean }) {
+export function OrdersClient({ orders, now, canPay = false, attentionLabel }: { orders: AdminDemoOrder[]; now: number; canPay?: boolean; attentionLabel?: string }) {
   const readOnly = useAdminReadOnly();
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -154,6 +154,7 @@ export function OrdersClient({ orders, now, canPay = false }: { orders: AdminDem
   const peekOrderCount = peekOrder ? orders.filter((order) => peekOrder.customerId ? order.customerId === peekOrder.customerId : !order.customerId && order.email.toLowerCase() === peekOrder.email.toLowerCase()).length : 0;
 
   return <><section className="orders-page">
+    {attentionLabel ? <p className="taxonomy-alert">Needs Attention: {attentionLabel}. <Link href="/admin/orders">View all orders</Link></p> : null}
     <div className="head orders-page__head">
       <div><div className="eyebrow">SALES <span>·</span> ORDER MANAGEMENT</div><h1>Orders</h1><p className="muted">Track shop orders, payment and fulfillment in one place.</p></div>
       <button className="btn orders-page__export" type="button" onClick={() => { setPeek(null); exportOrders(); }} disabled={readOnly || !rows.length}><Download size={15} aria-hidden="true" /> Export CSV</button>

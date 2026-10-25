@@ -46,11 +46,11 @@ async function handlePOST(request: NextRequest) {
   try {
     const body = await securityBody(request), session = request.cookies.get(ADMIN_COOKIE)?.value;
     switch (body.action) {
-      case "start_enrollment": return json(startAuthenticatorEnrollment(actor, session, body.password, body.code));
+      case "start_enrollment": return json(await startAuthenticatorEnrollment(actor, session, body.password, body.code));
       case "confirm_enrollment": return json(confirmAuthenticatorEnrollment(actor, session, body.code));
       case "set_protection": return json(setPaymentProtection(actor, session, body.password, body.code, body.enabled, body.version));
       case "regenerate_codes": return json(regenerateRecoveryCodes(actor, session, body.password, body.code));
-      case "start_recovery": return json(startAuthenticatorRecovery(actor, session, body.password, body.recoveryCode));
+      case "start_recovery": return json(await startAuthenticatorRecovery(actor, session, body.password, body.recoveryCode));
       case "remove_authenticator": return json(removeAuthenticator(actor, session, body.password, body.code));
       default: return error("Choose a security action.");
     }

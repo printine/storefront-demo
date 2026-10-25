@@ -1,3 +1,4 @@
+import { safeQueueOrderNotification } from "./email-outbox";
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
@@ -116,6 +117,7 @@ export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, a
     db.prepare("UPDATE printine_payment_intents SET state=?,last_error=?,updated_at=unixepoch('now') WHERE id=? AND state<>'succeeded'").run(state, message, intentId);
     const persisted = db.prepare("SELECT state FROM printine_payment_intents WHERE id=?").get(intentId) as { state: string };
     if (persisted.state === "succeeded") return { intentId, state: "succeeded" };
+    safeQueueOrderNotification("fulfillment_failure", `${intentId}:${state}`, row.order_id);
     return { intentId, state, error: state === "unknown" ? `${message} Payment outcome is uncertain; retry this same request to reconcile it.` : message };
   }
 }

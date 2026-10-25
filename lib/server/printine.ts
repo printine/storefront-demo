@@ -1,11 +1,11 @@
 import { databaseTransaction } from "./database-transaction";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { getDb, databasePath } from "./db";
-import { databaseContext } from "./database-context";
+import { createHash } from 'node:crypto';
+import { getDb } from './db';
+import { sealCredential, openCredentialSync, printineCredentialContext } from './credential-crypto';
+import { deploymentSecret } from './credential-bindings';
 
 type ConnectionRow = { encrypted_key: string; key_suffix: string; app_id: string; workspace_id: string; environment: string; scopes_json: string; verified_at: number };
-export type ConnectionStatus = { connected: boolean; keySuffix?: string; appId?: string; workspaceId?: string; environment?: string; scopes?: string[]; verifiedAt?: number; apiBaseUrl: string };
+export type ConnectionStatus = { connected: boolean; keySuffix?: string; appId?: string; workspaceId?: string; environment?: string; scopes?: string[]; verifiedAt?: number; configured?: boolean; credentialSource?: "worker" | "database" | "none"; apiBaseUrl: string };
 export type RemoteItem = { id: string; name?: string; title?: string; coverUrl?: string | null; previewUrl?: string | null; publishedVersion?: number; revision?: number; mode?: string; categories?: { name: string }[]; designer?: { name: string } };
 
 const defaultBase = "https://api.printine.dev";
@@ -17,55 +17,16 @@ export function apiBaseUrl() {
   return url.origin;
 }
 
-function encryptionKey() {
-  const configured = process.env.PRINTINE_CREDENTIAL_ENCRYPTION_KEY;
-  if (configured) {
-    const key = /^[a-f0-9]{64}$/i.test(configured) ? Buffer.from(configured, "hex") : Buffer.from(configured, "base64");
-    if (key.length !== 32) throw new Error("PRINTINE_CREDENTIAL_ENCRYPTION_KEY must be 32 bytes (hex or base64).");
-    return key;
-  }
-  if (databaseContext.getStore()) throw new Error("Configure PRINTINE_CREDENTIAL_ENCRYPTION_KEY before connecting Printine.");
-  const path = `${databasePath()}.credentials.key`;
-  try {
-    const key = readFileSync(path);
-    if (key.length !== 32) throw new Error("Invalid local credential key file.");
-    chmodSync(path, 0o600);
-    return key;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    const key = randomBytes(32);
-    try {
-      const fd = openSync(path, "wx", 0o600);
-      try { writeFileSync(fd, key); } finally { closeSync(fd); }
-      return key;
-    } catch (writeError) {
-      if ((writeError as NodeJS.ErrnoException).code === "EEXIST") return readFileSync(path);
-      throw writeError;
-    }
-  }
-}
-
-function encrypt(secret: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
-  const bytes = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), bytes]).toString("base64");
-}
-
-function decrypt(value: string) {
-  const bytes = Buffer.from(value, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), bytes.subarray(0, 12));
-  decipher.setAuthTag(bytes.subarray(12, 28));
-  return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
-}
-
 function connectionRow(): ConnectionRow | undefined {
   return getDb().prepare("SELECT * FROM printine_connection WHERE id = 1").get() as ConnectionRow | undefined;
 }
 
+function managedRecord(key: string) { return JSON.stringify({ source: 'worker', fingerprint: createHash('sha256').update(key).digest('hex') }); }
 export function connectionStatus(): ConnectionStatus {
-  const row = connectionRow();
-  return row ? { connected: true, keySuffix: row.key_suffix, appId: row.app_id, workspaceId: row.workspace_id, environment: row.environment, scopes: JSON.parse(row.scopes_json) as string[], verifiedAt: row.verified_at, apiBaseUrl: apiBaseUrl() } : { connected: false, apiBaseUrl: apiBaseUrl() };
+  const row = connectionRow(), managed = deploymentSecret('PRINTINE_APP_API_KEY');
+  const connected = Boolean(row && (managed ? row.encrypted_key === managedRecord(managed) : !(row.encrypted_key??'').includes('"source":"worker"')));
+  const safe = { configured: Boolean(managed || row), credentialSource: managed ? 'worker' as const : row ? 'database' as const : 'none' as const, apiBaseUrl: apiBaseUrl() };
+  return connected && row ? { ...safe, connected: true, ...(!managed ? { keySuffix: row.key_suffix?.slice(-4) } : {}), appId: row.app_id, workspaceId: row.workspace_id, environment: row.environment, scopes: JSON.parse(row.scopes_json) as string[], verifiedAt: row.verified_at } : { ...safe, connected: false };
 }
 
 export class PrintineApiError extends Error {
@@ -73,25 +34,21 @@ export class PrintineApiError extends Error {
 }
 
 async function remoteFetch(path: string, apiKey: string, init: RequestInit = {}, acceptedStatuses: number[] = []): Promise<Response> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+  let response: Response;
+  try { response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,
     headers: { ...Object.fromEntries(new Headers(init.headers)), Authorization: `Bearer ${apiKey}`, Accept: "application/json, image/webp" },
     cache: "no-store",
     signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
-  });
+  }); } catch { throw new PrintineApiError("The Printine service could not be reached. Try again later.", 502); }
   if (!response.ok && !acceptedStatuses.includes(response.status)) {
     let message = `Printine API returned ${response.status}.`;
     let requestId: string | undefined, code: string | undefined;
     try {
       const payload = await response.json() as { error?: { message?: string; code?: unknown } | string; request_id?: unknown };
       const id = payload.request_id;
-      if (typeof id === "string" && /^(?:req_[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)) requestId = id;
-      if (payload.error && typeof payload.error === "object" && typeof payload.error.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.error.code)) code = payload.error.code;
-      // Key verification errors must never echo the submitted credential from an upstream response.
-      if (path !== "/v1/key-info") {
-        if (typeof payload.error === "string") message = payload.error;
-        else if (payload.error?.message) message = payload.error.message;
-      }
+      if (typeof id === "string" && !id.includes(apiKey) && /^(?:req_[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)) requestId = id;
+      if (payload.error && typeof payload.error === "object" && typeof payload.error.code === "string" && !payload.error.code.includes(apiKey) && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.error.code)) code = payload.error.code;
     } catch { /* Keep generic status. */ }
     if (path === "/v1/key-info") {
       message = response.status === 401 ? "The Printine API key is invalid or has been revoked. Replace the key to reconnect."
@@ -103,7 +60,9 @@ async function remoteFetch(path: string, apiKey: string, init: RequestInit = {},
   return response;
 }
 
-export async function validateAndSaveConnection(apiKey: string) {
+export async function validateAndSaveConnection(apiKey: string, managed = false) {
+  const original=connectionRow();
+  if (!managed && deploymentSecret('PRINTINE_APP_API_KEY')) throw new PrintineApiError('This API key is managed by deployment. Update its Worker Secret instead.', 409);
   const clean = apiKey.trim();
   if (clean.length < 16 || clean.length > 512 || /\s/.test(clean)) throw new PrintineApiError("Enter a valid Printine App API key.", 400);
   const envelope = await (await remoteFetch("/v1/key-info", clean)).json() as { data?: Record<string, unknown> };
@@ -120,11 +79,13 @@ export async function validateAndSaveConnection(apiKey: string) {
   }
   if (!scopes.includes("models:read") && !scopes.includes("designs:read")) throw new PrintineApiError("The key needs models:read or designs:read to browse products.", 403);
   const now = Math.floor(Date.now() / 1000);
+  const encrypted = managed ? managedRecord(clean) : await sealCredential(clean, printineCredentialContext({ app_id: appId, workspace_id: workspaceId, environment }));
   const previous = connectionRow();
   const db = getDb();
   databaseTransaction(db, () => {
+    if(connectionRow()?.encrypted_key!==original?.encrypted_key)throw new PrintineApiError('The API connection changed. Reload before replacing it.',409);
     db.prepare("INSERT INTO printine_connection (id, encrypted_key, key_suffix, app_id, workspace_id, environment, scopes_json, verified_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET encrypted_key=excluded.encrypted_key, key_suffix=excluded.key_suffix, app_id=excluded.app_id, workspace_id=excluded.workspace_id, environment=excluded.environment, scopes_json=excluded.scopes_json, verified_at=excluded.verified_at")
-      .run(encrypt(clean), clean.slice(-4), appId, workspaceId, environment, JSON.stringify(scopes), now);
+      .run(encrypted, managed ? "" : clean.slice(-4), appId, workspaceId, environment, JSON.stringify(scopes), now);
     if (previous && (previous.app_id !== appId || previous.workspace_id !== workspaceId || previous.environment !== environment)) {
       db.prepare("UPDATE printine_products SET status = 'draft', updated_at = ?").run(now);
       db.prepare("UPDATE store_products SET status = 'draft', updated_at = ? WHERE source_kind <> 'manual'").run(now);
@@ -134,9 +95,11 @@ export async function validateAndSaveConnection(apiKey: string) {
 }
 
 export async function verifySavedConnection() {
+  const managed = deploymentSecret('PRINTINE_APP_API_KEY');
+  if (managed) return validateAndSaveConnection(managed, true);
   const row = connectionRow();
   if (!row) throw new PrintineApiError("Connect a Printine API key first.", 409);
-  const apiKey = decrypt(row.encrypted_key);
+  const apiKey = openCredentialSync(row.encrypted_key, printineCredentialContext(row));
   const envelope = await (await remoteFetch("/v1/key-info", apiKey)).json() as { data?: Record<string, unknown> };
   const payload = envelope.data ?? {};
   if (payload.appId !== row.app_id || payload.workspaceId !== row.workspace_id || payload.environment !== row.environment) {
@@ -148,12 +111,12 @@ export async function verifySavedConnection() {
   return connectionStatus();
 }
 
-export function disconnect() { getDb().prepare("DELETE FROM printine_connection WHERE id = 1").run(); }
+export function disconnect() { if (deploymentSecret('PRINTINE_APP_API_KEY')) throw new PrintineApiError('This API key is managed by deployment. Remove its Worker Secret through deployment configuration.', 409); getDb().prepare("DELETE FROM printine_connection WHERE id = 1").run(); }
 
 export async function printineRequest(path: string, init: RequestInit = {}, acceptedStatuses: number[] = []) {
   const row = connectionRow();
-  if (!row) throw new PrintineApiError("Connect a Printine API key in Settings first.", 409);
-  return remoteFetch(path, decrypt(row.encrypted_key), init, acceptedStatuses);
+  if (!row || !connectionStatus().connected) throw new PrintineApiError('Verify the Printine API connection in Settings first.', 409);
+  return remoteFetch(path, deploymentSecret('PRINTINE_APP_API_KEY') ?? openCredentialSync(row.encrypted_key, printineCredentialContext(row)), init, acceptedStatuses);
 }
-export const protectCredential = encrypt;
-export const revealCredential = decrypt;
+export const protectCredential = sealCredential;
+export const revealCredential = openCredentialSync;

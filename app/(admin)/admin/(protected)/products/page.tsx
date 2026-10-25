@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LayoutGrid, LoaderCircle, Table2, X } from "lucide-react";
+import { LayoutGrid, LoaderCircle, RefreshCw, Table2, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { StoreProduct } from "@/lib/server/products";
 import { Tag } from "@/components/admin/ui";
@@ -49,6 +49,8 @@ export default function ProductsPage() {
     adminRequest<{ products: StoreProduct[]; modelUpdates: ModelUpdateMap }>("/products").then(result => {
       if (!active) return;
       try { if (localStorage.getItem(viewKey) === "grid") setView("grid"); } catch { /* Storage may be disabled. */ }
+      const requested = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("updates");
+      if (requested && ["available", "error", "unknown"].includes(requested)) setUpdateFilter(requested);
       setProducts(result.products); setUpdates(result.modelUpdates ?? {});
     }).catch(cause => { if (active) setError(cause.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -126,11 +128,10 @@ export default function ProductsPage() {
 
   return <section className="products-page">
     <div className="head"><div><div className="eyebrow">CATALOG <span>·</span> STORE PRODUCTS</div><h1>Products</h1><p className="muted">One product library for Printine models, design works, and regular products.</p></div>{canWrite ? <Link className="btn primary" href="/admin/products/new">+ Add product</Link> : null}</div>
-    {modelProducts.length ? <section className="model-update-notice" data-state={availableUpdates.length ? "available" : "unknown"} aria-label="Product template updates">
-      <div><p className="model-update-eyebrow">PRINTINE TEMPLATE UPDATES</p><strong aria-live="polite">{availableUpdates.length ? `${availableUpdates.length} product update${availableUpdates.length === 1 ? "" : "s"} available` : "Keep your templates up to date"}</strong>
-        <p>{updateBusy ? "Checking published Model versions…" : "Review updates before changing templates. Existing designs, orders and store prices are kept."}</p>
-        <small>{lastChecked ? `Last checked ${new Date(lastChecked).toLocaleString()}` : "No template checks yet"}</small>
-      </div>{canWrite ? <div className="model-update-notice__actions"><button type="button" className="btn" disabled={busy || updateBusy || !checkIds.length} onClick={() => void checkUpdates(checkIds, true)}>{updateBusy ? "Checking…" : selectedIds.length ? "Check selected" : "Check all updates"}</button><button type="button" className="btn primary" disabled={busy || updateBusy || !reviewableIds.length} onClick={() => setReviewIds(reviewableIds)}>Review upgrades ({reviewableIds.length})</button></div> : null}
+    {modelProducts.length ? <section className="model-update-notice model-update-notice--compact" data-state={availableUpdates.length ? "available" : "unknown"} aria-label="Product template updates" aria-describedby="products-template-update-help">
+      <div className="model-update-summary" title={lastChecked ? `Last checked ${new Date(lastChecked).toLocaleString()}` : "No template checks yet"}><RefreshCw size={15} aria-hidden="true" /><strong aria-live="polite">{availableUpdates.length ? `${availableUpdates.length} product update${availableUpdates.length === 1 ? "" : "s"} available` : "Product templates"}</strong><span className="model-update-optional">Optional</span></div>
+      <span id="products-template-update-help" className="sr-only">{updateBusy ? "Checking published Model versions." : "Template upgrades are optional. Review updates before changing templates. Existing designs, orders and store prices are kept."} {lastChecked ? `Last checked ${new Date(lastChecked).toLocaleString()}` : "No template checks yet"}</span>
+      {canWrite ? <div className="model-update-notice__actions"><button type="button" className="btn" disabled={busy || updateBusy || !checkIds.length} onClick={() => void checkUpdates(checkIds, true)}>{updateBusy ? "Checking…" : selectedIds.length ? "Check selected" : "Check all updates"}</button><button type="button" className="btn model-update-review" disabled={busy || updateBusy || !reviewableIds.length} onClick={() => setReviewIds(reviewableIds)}>Review upgrades ({reviewableIds.length})</button></div> : null}
     </section> : null}
     {updateMessage ? <p className="muted" role="status">{updateMessage}</p> : null}
     {upgradeResults.length ? <div className="products-bulk-result" role={upgradeResults.some(item => item.outcome === "failed") ? "alert" : "status"}><strong>{upgradeResults.filter(item => item.outcome === "updated").length} upgraded · {upgradeResults.filter(item => item.outcome === "unchanged").length} already updated · {upgradeResults.filter(item => item.outcome === "failed").length} failed</strong>{upgradeResults.filter(item => item.error).map(item => <p key={item.productId}>{item.title}: {item.error}</p>)}</div> : null}

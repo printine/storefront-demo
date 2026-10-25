@@ -154,7 +154,7 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
           <p>Enter a fresh six-digit authenticator code to authorize only these reviewed orders, amounts and currencies. Each authorization expires after three minutes and can be used once. Retries need a new code.</p>
           <label htmlFor="payment-verification-code">Authenticator code</label>
           <input id="payment-verification-code" name="payment-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={verificationCode} disabled={busy} onChange={event => setVerificationCode(event.target.value.replace(/[^0-9]/g, ""))} placeholder="000000" />
-        </> : <p>Set up your authenticator in <Link href="/admin/settings/security">Settings → Security</Link> before making a protected payment. Then reload this review.</p>}
+        </> : <p>Set up your authenticator in <Link href="/admin/settings/payment-2fa">Settings → Printine Payment 2FA</Link> before making a protected payment. Then reload this review.</p>}
       </section> : null}
       {unknown ? <p className={styles.notice}>A payment result is uncertain. Retry the same reviewed request here to reconcile it; a successful payment will not be charged again.</p> : null}
     </div>

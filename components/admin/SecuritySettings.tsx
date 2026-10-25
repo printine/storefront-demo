@@ -18,7 +18,7 @@ const timestamp = (value: number) => new Date(value * 1000).toLocaleString("en-U
 
 function SecurityHeader() {
   return <><Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} aria-hidden="true" /> Settings</Link>
-    <div className="head"><div><h1>Security</h1><p className="muted">Protect manual Printine fulfillment payments.</p></div></div></>;
+    <div className="head"><div><h1>Printine Payment 2FA</h1><p className="muted">Protect manual Printine fulfillment payments.</p></div></div></>;
 }
 
 export function SecuritySettings() {

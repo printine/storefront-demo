@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Copy, RefreshCw, Search, ShieldCheck, Webhook, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
+import { CredentialField } from './CredentialField';
 import { WEBHOOK_OUTCOMES, type WebhookLog, type WebhookLogsResult } from "@/lib/webhook-logs";
 import { DemoPrivateNotice, useAdminReadOnly } from "./AdminAccess";
 
@@ -23,8 +24,8 @@ function PrivatePrintineWebhooks({ mode }: { mode: "configuration" | "logs" }) {
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true); const [refresh, setRefresh] = useState(0);
   const [origin, setOrigin] = useState(""); const [query, setQuery] = useState(""); const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState(""); const [page, setPage] = useState(1); const [auto, setAuto] = useState(true);
-  const [secret, setSecret] = useState(""); const [saving, setSaving] = useState(false); const [detail, setDetail] = useState<WebhookLog | null>(null);
+  const [filter, setFilter] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("result") === "processing_failed" ? "processing_failed" : ""); const [page, setPage] = useState(1); const [auto, setAuto] = useState(true);
+  const [secret, setSecret] = useState(""); const [removeSecret,setRemoveSecret]=useState(false); const [saving, setSaving] = useState(false); const [detail, setDetail] = useState<WebhookLog | null>(null);
   useEffect(() => { const timer = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [query]);
   useEffect(() => {
     let active = true; const controller = new AbortController();
@@ -47,8 +48,8 @@ function PrivatePrintineWebhooks({ mode }: { mode: "configuration" | "logs" }) {
   async function save(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
-      await adminRequest("/printine/webhooks", { method: "POST", body: JSON.stringify({ signingSecret: secret.trim() }) });
-      setSecret(""); setNotice("Signing secret saved on this server."); reload();
+      await adminRequest("/printine/webhooks", removeSecret ? {method:"DELETE"} : { method: "POST", body: JSON.stringify({ signingSecret: secret.trim() }) });
+      setSecret("");setRemoveSecret(false); setNotice(removeSecret ? "Signing secret removed." : "Signing secret saved on this server."); reload();
     } catch (cause) { setError(failure(cause)); }
     finally { setSaving(false); }
   }
@@ -64,13 +65,13 @@ function PrivatePrintineWebhooks({ mode }: { mode: "configuration" | "logs" }) {
         {latest?.outcome === "test" ? <CheckCircle2 size={20} /> : <Activity size={20} />}
         <div><strong>{latest ? latest.outcome === "test" ? "Test passed · connection confirmed" : "Latest test was rejected" : "Waiting for a new test"}</strong><p>{latest ? `${time(latest.receivedAt)} · HTTP ${latest.httpStatus} · ${latest.message}` : "Send a test from Developer Center. Its result will appear here automatically. Earlier tests were not saved in this store."}</p></div>
       </div>
-      <details className="webhook-secret"><summary>{data?.webhook.configured ? "Update signing secret" : "Configure signing secret"}</summary><p className="muted">Create an order-events webhook in Developer Center with the URL above, then save its signing secret here.</p><form onSubmit={(event) => void save(event)}><div className="field"><label htmlFor="webhook-signing-secret">Webhook signing secret</label><input id="webhook-signing-secret" className="input" type="password" autoComplete="off" placeholder="whsec_…" required value={secret} onChange={(event) => setSecret(event.target.value)} /></div><div className="settings-save-actions"><button className="btn primary" disabled={saving || !secret.trim()}>{saving ? "Saving…" : "Save signing secret"}</button></div></form></details>
+      <details className="webhook-secret"><summary>{data?.webhook.configured ? "Update signing secret" : "Configure signing secret"}</summary><p className="muted">Create an order-events webhook in Developer Center with the URL above, then save its signing secret here.</p><form onSubmit={(event) => void save(event)}><CredentialField id="webhook-signing-secret" label="Webhook signing secret" value={secret} source={data?.webhook.credentialSource ?? (data?.webhook.configured?'database':'none')} disabled={saving} removed={removeSecret} onChange={setSecret} onRemove={setRemoveSecret}/><div className="settings-save-actions"><button className="btn primary" disabled={saving || (!secret.trim()&&!removeSecret) || data?.webhook.credentialSource==='worker'}>{saving ? "Saving…" : "Save signing secret"}</button></div></form></details>
       <div className="webhook-config-footer"><label className="webhook-auto"><input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} /> Live refresh · 10s</label><Link className="btn" href="/admin/settings/webhooks/logs">View delivery logs <ArrowUpRight size={15} /></Link></div>
     </div> : null}
     {isLogs ? <div className="webhook-stats"><div><span>Received · last 24 hours</span><strong>{data?.summary.received ?? "—"}</strong></div><div><span>Accepted</span><strong>{data?.summary.accepted ?? "—"}</strong></div><div><span>Rejected / failed</span><strong>{data?.summary.rejected ?? "—"}</strong></div></div> : null}
     {isLogs ? <div className="box webhook-history" aria-busy={loading}>
       <div className="webhook-history-heading"><div><h3>Delivery history</h3><small>{`${data?.total ?? 0} matching requests · retained for 30 days, up to 5,000 records`}</small></div><label className="webhook-auto"><input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} /> Live refresh · 10s</label></div>
-      <div className="webhook-tools"><label className="files-search"><Search size={16} /><input type="search" aria-label="Search webhook logs" placeholder="Search event, order or App ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></label><select className="input" aria-label="Filter webhook results" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); setLoading(true); }}><option value="">All results</option><option value="test">Tests</option><option value="accepted">Accepted</option><option value="failed">Rejected / failed</option></select></div>
+      <div className="webhook-tools"><label className="files-search"><Search size={16} /><input type="search" aria-label="Search webhook logs" placeholder="Search event, order or App ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></label><select className="input" aria-label="Filter webhook results" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); setLoading(true); }}><option value="">All results</option><option value="test">Tests</option><option value="accepted">Accepted</option><option value="failed">Rejected / failed</option><option value="processing_failed">Processing failures</option></select></div>
       {data?.logs.length ? <div className="webhook-table-wrap"><table><thead><tr><th>Received</th><th>Event</th><th>Result</th><th>Signature</th><th>Order</th><th><span className="menus-sr-only">Details</span></th></tr></thead><tbody>{data.logs.map((log) => <tr key={log.id}>
         <td><strong>{time(log.receivedAt)}</strong><small>{log.durationMs} ms</small></td><td><strong>{log.isTest ? "Test delivery" : log.eventType || "Unverified request"}</strong><small>{log.eventId || "No verified event ID"}</small></td><td><ResultBadge log={log} /><small>HTTP {log.httpStatus}</small></td><td><span className={`webhook-signature ${log.signature === "verified" ? "is-verified" : ""}`}>{log.signature === "verified" ? <ShieldCheck size={14} /> : null}{log.signature === "verified" ? "Verified" : log.signature === "rejected" ? "Invalid / expired" : "Not checked"}</span></td><td>{log.orderId ? <Link href={`/admin/orders/${log.orderId}`}>{log.externalOrderId || "View order"}</Link> : log.externalOrderId || "—"}{log.orderVersion ? <small>Version {log.orderVersion}</small> : null}</td><td><button className="btn" aria-label={`View delivery ${log.eventId || log.id}`} onClick={() => setDetail(log)}><ArrowUpRight size={15} /></button></td>
       </tr>)}</tbody></table></div> : <div className="webhook-empty"><Webhook size={26} /><strong>{loading ? "Loading delivery history…" : "No received deliveries"}</strong><p>{filter || search ? "Try another filter or search." : "Send a new test from Developer Center to confirm this endpoint."}</p></div>}
