@@ -38,7 +38,7 @@ export function StripeSettings() {
   }
 
   return <section className="webhooks-page">
-    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} /> Settings</Link>
+    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} aria-hidden="true" /> Settings</Link>
     <div className="head"><div><div className="admin-eyebrow">SETTINGS · PAYMENTS</div><h1>Stripe payments</h1><p className="muted">Send shoppers to Stripe Checkout to pay. Only Stripe sandbox (test mode) keys are accepted, so no real cards are charged.</p></div></div>
     {error ? <div className="files-alert is-error" role="alert"><Activity size={18} /><span>{error}</span></div> : null}
     {notice ? <div className="files-alert is-success" role="status"><CheckCircle2 size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={16} /></button></div> : null}

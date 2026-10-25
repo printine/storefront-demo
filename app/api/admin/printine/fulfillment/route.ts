@@ -9,7 +9,9 @@ function failure(cause: unknown) { return error(cause instanceof Error ? cause.m
 async function handleGET(request: NextRequest) { const actor = adminFromRequest(request); if (!actor)
     return error("Sign in required.", 401); if (actor.role === "staff")
     return error("Owner or admin access required.", 403); try {
-    return json(await fulfillmentAccount());
+    const value = request.nextUrl.searchParams.get("page") ?? "1";
+    if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 10000) return error("Invalid transaction page.", 400);
+    return json(await fulfillmentAccount(Number(value)));
 }
 catch (cause) {
     return failure(cause);

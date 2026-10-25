@@ -87,10 +87,18 @@ async function remoteFetch(path: string, apiKey: string, init: RequestInit = {},
       const id = payload.request_id;
       if (typeof id === "string" && /^(?:req_[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(id)) requestId = id;
       if (payload.error && typeof payload.error === "object" && typeof payload.error.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.error.code)) code = payload.error.code;
-      if (typeof payload.error === "string") message = payload.error;
-      else if (payload.error?.message) message = payload.error.message;
+      // Key verification errors must never echo the submitted credential from an upstream response.
+      if (path !== "/v1/key-info") {
+        if (typeof payload.error === "string") message = payload.error;
+        else if (payload.error?.message) message = payload.error.message;
+      }
     } catch { /* Keep generic status. */ }
-    throw new PrintineApiError(message, response.status, requestId, code);
+    if (path === "/v1/key-info") {
+      message = response.status === 401 ? "The Printine API key is invalid or has been revoked. Replace the key to reconnect."
+        : response.status === 403 ? "The Printine API key does not have access to this connection. Check its permissions."
+        : "Could not verify the Printine API key. Try again later.";
+    }
+    throw new PrintineApiError(message.replaceAll(apiKey, "[redacted]"), response.status, requestId, code);
   }
   return response;
 }
@@ -105,6 +113,9 @@ export async function validateAndSaveConnection(apiKey: string) {
   const environment = payload.environment;
   const scopes = payload.scopes;
   if (typeof appId !== "string" || typeof workspaceId !== "string" || typeof environment !== "string" || !Array.isArray(scopes) || !scopes.every((s) => typeof s === "string")) {
+    throw new PrintineApiError("Printine returned an unexpected key verification response.", 502);
+  }
+  if ([appId, workspaceId, environment, ...scopes].some((value) => value.includes(clean))) {
     throw new PrintineApiError("Printine returned an unexpected key verification response.", 502);
   }
   if (!scopes.includes("models:read") && !scopes.includes("designs:read")) throw new PrintineApiError("The key needs models:read or designs:read to browse products.", 403);
@@ -125,12 +136,13 @@ export async function validateAndSaveConnection(apiKey: string) {
 export async function verifySavedConnection() {
   const row = connectionRow();
   if (!row) throw new PrintineApiError("Connect a Printine API key first.", 409);
-  const envelope = await (await remoteFetch("/v1/key-info", decrypt(row.encrypted_key))).json() as { data?: Record<string, unknown> };
+  const apiKey = decrypt(row.encrypted_key);
+  const envelope = await (await remoteFetch("/v1/key-info", apiKey)).json() as { data?: Record<string, unknown> };
   const payload = envelope.data ?? {};
   if (payload.appId !== row.app_id || payload.workspaceId !== row.workspace_id || payload.environment !== row.environment) {
     throw new PrintineApiError("The connected App identity changed. Reconnect the key.", 409);
   }
-  if (!Array.isArray(payload.scopes) || !payload.scopes.every((scope) => typeof scope === "string")) throw new PrintineApiError("Invalid scope response from Printine.", 502);
+  if (!Array.isArray(payload.scopes) || !payload.scopes.every((scope) => typeof scope === "string" && !scope.includes(apiKey))) throw new PrintineApiError("Invalid scope response from Printine.", 502);
   getDb().prepare("UPDATE printine_connection SET scopes_json = ?, verified_at = ? WHERE id = 1")
     .run(JSON.stringify(payload.scopes), Math.floor(Date.now() / 1000));
   return connectionStatus();

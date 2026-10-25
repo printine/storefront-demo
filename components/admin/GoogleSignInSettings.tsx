@@ -36,7 +36,7 @@ export function GoogleSignInSettings() {
   }
 
   return <section className="webhooks-page">
-    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} /> Settings</Link>
+    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} aria-hidden="true" /> Settings</Link>
     <div className="head"><div><div className="admin-eyebrow">SETTINGS · CUSTOMER ACCOUNTS</div><h1>Google sign-in</h1><p className="muted">Let customers sign in or create an account with their Google account.</p></div></div>
     {error ? <div className="files-alert is-error" role="alert"><Activity size={18} /><span>{error}</span></div> : null}
     {notice ? <div className="files-alert is-success" role="status"><CheckCircle2 size={18} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={16} /></button></div> : null}

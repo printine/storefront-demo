@@ -1,4 +1,5 @@
 import { databaseTransaction } from "./database-transaction";
+import { walletTransactionPage, type WalletTransactionPage } from "../printine-wallet";
 import { OrderPreviewRequired } from "./order-previews";
 import { archiveCheckoutDesign, releaseCheckoutDesigns, type CheckoutDesignReference } from "./checkout-design-assets";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -56,8 +57,10 @@ export function fulfillmentReceipt(orderId: string, fulfillmentOrderId?: string)
         getDb().prepare(`SELECT ${fields} FROM printine_order_requests WHERE order_id=? ORDER BY created_at DESC LIMIT 1`).get(orderId) as RequestRow | undefined;
     return row ? { id: row.id, state: row.state, appId: row.app_id, environment: row.environment, printineOrderId: row.printine_order_id, status: row.remote_status, version: row.remote_version, receipt: row.receipt_json ? JSON.parse(row.receipt_json) as Row : null, error: row.last_error, sourceAssetsArchived: Boolean(row.artwork_archived_at), updatedAt: row.updated_at } : null;
 }
-export async function fulfillmentAccount() {
+export async function fulfillmentAccount(page = 1) {
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new PrintineApiError("Invalid transaction page.", 400);
     const connection = await verifySavedConnection();
+    const connectionIdentity = JSON.stringify([connection.appId, connection.workspaceId, connection.environment, connection.keySuffix, [...(connection.scopes ?? [])].sort()]);
     if (connection.environment !== "development")
         throw new PrintineApiError("This milestone supports Sandbox fulfillment only.", 403);
     if (!connection.scopes?.includes("fulfillment:balance:read"))
@@ -84,18 +87,19 @@ export async function fulfillmentAccount() {
         updated_at: row.updated_at as string
     };
     if ((row.reserved_minor != null || row.available_minor != null) && (!Number.isSafeInteger(row.reserved_minor) || !Number.isSafeInteger(row.available_minor) || Number(row.reserved_minor) < 0 || Number(row.available_minor) < 0 || Number(row.balance_minor) - Number(row.reserved_minor) !== Number(row.available_minor))) throw new PrintineApiError("Printine returned an invalid available balance.", 502);
-    let transactions: { items: unknown[]; page: number; size: number } | null = null;
+    let transactions: WalletTransactionPage | null = null;
     let transactionsError: string | null = null;
     if (connection.scopes.includes("fulfillment:transactions:read")) {
         try {
-            const result = await (await printineRequest("/v1/fulfillment/transactions?page=1")).json() as { data?: { items?: unknown[]; page?: number; size?: number } };
-            if (!Array.isArray(result.data?.items)) throw new Error("Printine returned an invalid transaction response.");
-            transactions = { items: result.data.items, page: result.data.page ?? 1, size: result.data.size ?? 30 };
-        } catch (cause) {
-            transactionsError = cause instanceof Error ? cause.message : "Transactions could not be loaded.";
+            const result = await (await printineRequest(`/v1/fulfillment/transactions?page=${page}`)).json() as { data?: unknown };
+            transactions = walletTransactionPage(result.data, page);
+        } catch {
+            transactionsError = "Transactions could not be loaded. Check fulfillment:transactions:read access and try refreshing the wallet.";
         }
     }
-    return { balance: safeBalance, transactions, transactionsError, webhook: webhookStatus() };
+    const currentConnection = connectionStatus();
+    if (!currentConnection.connected || JSON.stringify([currentConnection.appId, currentConnection.workspaceId, currentConnection.environment, currentConnection.keySuffix, [...(currentConnection.scopes ?? [])].sort()]) !== connectionIdentity) throw new PrintineApiError("The Printine connection changed while reading the wallet. Refresh to load the current account.", 409);
+    return { balance: safeBalance, identity: { appId: connection.appId, workspaceId: connection.workspaceId, environment: connection.environment }, refreshedAt: new Date().toISOString(), transactions, transactionsError, webhook: webhookStatus() };
 }
 function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: string, environment: string) {
     const db = getDb();

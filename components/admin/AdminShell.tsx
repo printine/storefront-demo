@@ -78,7 +78,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, [ready]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileOpen]);
+
   const crumb = useMemo(() => {
+    if (pathname === "/admin/wallet") return "Printine Wallet";
     const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
     return item?.label ?? "Admin";
   }, [pathname]);
@@ -119,7 +129,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 onClick={() => setMobileOpen(false)}
                 className={`nav-btn ${pathname === item.href || pathname.startsWith(`${item.href}/`) ? "active" : ""}`}
                 title={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders · ${unfulfilledCount} unfulfilled` : collapsed ? item.label : undefined}
-                aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : undefined}
+                aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : item.label}
+                aria-current={pathname === item.href || pathname.startsWith(`${item.href}/`) ? "page" : undefined}
               >
                 <item.icon />
                 <span className="nav-text">{item.label}</span>
@@ -129,7 +140,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <div className="demo-note"><span className="demo-note-dot" /><span><strong>{readOnly ? "Read-only demo" : "Demo workspace"}</strong><small>{readOnly ? "Current store · Private details hidden" : "Local accounts · Sample commerce"}</small></span></div>
+          <Link href="/admin/wallet" className={`nav-btn side-wallet ${pathname === "/admin/wallet" ? "active" : ""}`} aria-label="Printine Wallet" aria-current={pathname === "/admin/wallet" ? "page" : undefined} title="Printine Wallet" onClick={() => setMobileOpen(false)}><WalletIcon /><span className="nav-text">Printine Wallet</span></Link>
           <button className="side-signout" onClick={async () => { try { await clearSession(); router.replace("/admin/login"); } catch (error) { setAuthError(error instanceof Error ? error.message : "Unable to sign out."); } }}><SignOutIcon /><span className="nav-text">Sign out</span></button>
         </div>
       </aside>
@@ -165,6 +176,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </main>
     </div></AdminWriteContext.Provider></AdminReadOnlyContext.Provider>
   );
+}
+
+function WalletIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M20 8V5a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15V8H5a2 2 0 0 1 0-4M20 12h-5v4h5" /></svg>;
 }
 
 function FilesIcon() {
