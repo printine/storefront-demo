@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { adminRequest } from "@/lib/admin/auth-client";
+import { invalidateSidebarWalletBalance } from "@/lib/admin/sidebar-wallet";
 import { useAdminCanWrite, useAdminReadOnly } from "./AdminAccess";
 
 type Status = { connected: boolean; keySuffix?: string; appId?: string; workspaceId?: string; environment?: string; scopes?: string[]; verifiedAt?: number; apiBaseUrl: string };
@@ -38,7 +39,7 @@ export function PrintineConnection() {
     setBusy(true); setError(""); setMessage("");
     try {
       const next = await adminRequest<Status>("/printine/connection", { method: "POST", body: JSON.stringify({ action: "connect", apiKey: key }) });
-      setStatus(next); setKey(""); setReplacing(false); setMessage("API key verified and connected.");
+      invalidateSidebarWalletBalance(); setStatus(next); setKey(""); setReplacing(false); setMessage("API key verified and connected.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Connection failed."); }
     finally { setBusy(false); }
   }
@@ -48,7 +49,7 @@ export function PrintineConnection() {
     setBusy(true); setError(""); setMessage("");
     try {
       const next = await adminRequest<Status>("/printine/connection", { method: "POST", body: JSON.stringify({ action: "verify" }) });
-      setStatus(next); setMessage("The connected API key is valid.");
+      invalidateSidebarWalletBalance(); setStatus(next); setMessage("The connected API key is valid.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Verification failed."); }
     finally { setBusy(false); }
   }
@@ -58,7 +59,8 @@ export function PrintineConnection() {
     if (!window.confirm("Disconnect this Printine App? Connected products will stop showing until you reconnect.")) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      setStatus(await adminRequest<Status>("/printine/connection", { method: "DELETE" }));
+      const next = await adminRequest<Status>("/printine/connection", { method: "DELETE" });
+      invalidateSidebarWalletBalance(); setStatus(next);
       setKey(""); setReplacing(false); setMessage("Printine App disconnected.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Disconnect failed."); }
     finally { setBusy(false); }

@@ -740,3 +740,38 @@ CREATE TABLE IF NOT EXISTS easy_cart_order_previews (
   PRIMARY KEY(design_id, revision),
   FOREIGN KEY (design_id) REFERENCES easy_customization_snapshots(id) ON DELETE CASCADE
 );
+
+
+-- Merchant settings and per-admin factors. No plaintext authentication secrets.
+CREATE TABLE IF NOT EXISTS store_pricing_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS store_payment_security_policy (
+ id INTEGER PRIMARY KEY CHECK(id=1), require_2fa INTEGER NOT NULL DEFAULT 0 CHECK(require_2fa IN (0,1)),
+ version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_payment_security (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+ encrypted_secret TEXT, last_step INTEGER NOT NULL DEFAULT -1, credential_version INTEGER NOT NULL DEFAULT 1,
+ recovery_hashes_json TEXT NOT NULL DEFAULT '[]', pending_encrypted_secret TEXT,
+ pending_expires_at INTEGER, pending_session_hash TEXT, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_security_attempts (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+ window_start INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, blocked_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS admin_payment_authorizations (
+ token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES admin_sessions(token_hash) ON DELETE CASCADE,
+ intent_id TEXT NOT NULL REFERENCES printine_payment_intents(id),
+ binding_hash TEXT NOT NULL, order_id TEXT NOT NULL, fulfillment_order_id TEXT NOT NULL,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>=0), currency TEXT NOT NULL CHECK(length(currency)=3),
+ action TEXT NOT NULL CHECK(action='manual_fulfillment_payment'),
+ policy_version INTEGER NOT NULL, credential_version INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_payment_authorizations_expiry ON admin_payment_authorizations(expires_at);
+CREATE TABLE IF NOT EXISTS admin_security_events (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL
+);

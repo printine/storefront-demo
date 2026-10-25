@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
 import { connectionStatus, printineRequest, verifySavedConnection, PrintineApiError } from "./printine";
+import { beginAuthorizedPayment, type PaymentAuthorizationContext } from "./payment-security";
 import { reconcileFulfillmentPayment } from "./printine-fulfillment";
 import { readPrintineFunding } from "../printine-funding";
 import type { AdminRecord } from "./auth";
@@ -89,7 +90,7 @@ export async function reviewPrintinePayments(actor: AdminRecord, orderIds: unkno
   }
   return result;
 }
-export async function payPrintineIntent(actor: AdminRecord, intentId: unknown): Promise<PaymentResult> {
+export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, authorization: PaymentAuthorizationContext = {}): Promise<PaymentResult> {
   requirePaymentAdmin(actor);
   if (typeof intentId !== "string" || !/^pay_[a-f0-9-]{36}$/.test(intentId)) throw new PrintineApiError("Choose a valid reviewed payment.", 400);
   const db = getDb();
@@ -99,7 +100,7 @@ export async function payPrintineIntent(actor: AdminRecord, intentId: unknown): 
   await checkConnection(row, true);
   if (intent.state === "succeeded") return { intentId, state: "succeeded" };
   const payload = JSON.parse(intent.payload_json) as Row;
-  db.prepare("UPDATE printine_payment_intents SET state='pending',actor_id=?,actor_name=?,last_error=NULL,updated_at=unixepoch('now') WHERE id=? AND state<>'succeeded'").run(actor.id, actor.name, intentId);
+  if (!beginAuthorizedPayment(actor, intentId, authorization, intent.payload_json, intent.request_id)) return { intentId, state: "succeeded" };
   try {
     const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id!)}/payments`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": String(payload.request_key) }, body: intent.payload_json })).json() as { data?: Row };
     const funding = readPrintineFunding(data), receipt = data?.payment_receipt;

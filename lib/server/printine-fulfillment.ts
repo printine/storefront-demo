@@ -57,7 +57,7 @@ export function fulfillmentReceipt(orderId: string, fulfillmentOrderId?: string)
         getDb().prepare(`SELECT ${fields} FROM printine_order_requests WHERE order_id=? ORDER BY created_at DESC LIMIT 1`).get(orderId) as RequestRow | undefined;
     return row ? { id: row.id, state: row.state, appId: row.app_id, environment: row.environment, printineOrderId: row.printine_order_id, status: row.remote_status, version: row.remote_version, receipt: row.receipt_json ? JSON.parse(row.receipt_json) as Row : null, error: row.last_error, sourceAssetsArchived: Boolean(row.artwork_archived_at), updatedAt: row.updated_at } : null;
 }
-export async function fulfillmentAccount(page = 1) {
+export async function fulfillmentAccount(page = 1, options: { balanceOnly?: boolean } = {}) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new PrintineApiError("Invalid transaction page.", 400);
     const connection = await verifySavedConnection();
     const connectionIdentity = JSON.stringify([connection.appId, connection.workspaceId, connection.environment, connection.keySuffix, [...(connection.scopes ?? [])].sort()]);
@@ -89,7 +89,7 @@ export async function fulfillmentAccount(page = 1) {
     if ((row.reserved_minor != null || row.available_minor != null) && (!Number.isSafeInteger(row.reserved_minor) || !Number.isSafeInteger(row.available_minor) || Number(row.reserved_minor) < 0 || Number(row.available_minor) < 0 || Number(row.balance_minor) - Number(row.reserved_minor) !== Number(row.available_minor))) throw new PrintineApiError("Printine returned an invalid available balance.", 502);
     let transactions: WalletTransactionPage | null = null;
     let transactionsError: string | null = null;
-    if (connection.scopes.includes("fulfillment:transactions:read")) {
+    if (!options.balanceOnly && connection.scopes.includes("fulfillment:transactions:read")) {
         try {
             const result = await (await printineRequest(`/v1/fulfillment/transactions?page=${page}`)).json() as { data?: unknown };
             transactions = walletTransactionPage(result.data, page);

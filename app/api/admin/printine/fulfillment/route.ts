@@ -11,7 +11,9 @@ async function handleGET(request: NextRequest) { const actor = adminFromRequest(
     return error("Owner or admin access required.", 403); try {
     const value = request.nextUrl.searchParams.get("page") ?? "1";
     if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 10000) return error("Invalid transaction page.", 400);
-    return json(await fulfillmentAccount(Number(value)));
+    const balanceOnly = request.nextUrl.searchParams.get("balanceOnly");
+    if (balanceOnly !== null && balanceOnly !== "1") return error("Invalid balance-only option.", 400);
+    return json(await fulfillmentAccount(Number(value), { balanceOnly: balanceOnly === "1" }));
 }
 catch (cause) {
     return failure(cause);

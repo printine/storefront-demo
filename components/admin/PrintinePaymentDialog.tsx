@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { adminRequest } from "@/lib/admin/auth-client";
+import { refreshSidebarWalletBalance } from "@/lib/admin/sidebar-wallet";
 import { notifyOrderCountsChanged } from "@/lib/admin/order-counts";
 import { fulfillmentMoney, type PaymentReview, type PaymentResult } from "@/lib/printine-payments";
 import styles from "./PrintinePaymentDialog.module.css";
@@ -13,12 +15,14 @@ type Props = { orderIds: string[]; fulfillmentOrderId?: string; onClose: () => v
 export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, onClose, onPaid }: Props) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null), paying = useRef(false), mounted = useRef(true);
-  const [phase, setPhase] = useState<"reviewing" | "review" | "paying" | "results">("reviewing");
+  const [phase, setPhase] = useState<"reviewing" | "review" | "authorizing" | "paying" | "results">("reviewing");
   const [items, setItems] = useState<PaymentReview[]>([]);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [error, setError] = useState("");
+  const [protection, setProtection] = useState({ required: false, enrolled: false });
+  const [verificationCode, setVerificationCode] = useState("");
   const selection = JSON.stringify({ orderIds, ...(fulfillmentOrderId ? { fulfillmentOrderId } : {}) });
-  const requestReview = useCallback((signal?: AbortSignal) => adminRequest<{ items: PaymentReview[] }>("/orders/printine-payments", {
+  const requestReview = useCallback((signal?: AbortSignal) => adminRequest<{ items: PaymentReview[]; protection?: { required: boolean; enrolled: boolean } }>("/orders/printine-payments", {
     method: "POST", signal, body: JSON.stringify({ action: "review", ...JSON.parse(selection) }),
   }), [selection]);
 
@@ -28,7 +32,7 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
     const element = dialog.current;
     if (element && !element.open) element.showModal();
     void requestReview(controller.signal).then(result => {
-      if (!controller.signal.aborted) { setItems(result.items); setPhase("review"); }
+      if (!controller.signal.aborted) { setItems(result.items); setProtection(result.protection ?? { required: false, enrolled: false }); setPhase("review"); }
     }).catch(cause => {
       if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : "The quotes could not be loaded."); setPhase("review"); }
     });
@@ -38,13 +42,33 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
   async function retryReview() {
     if (paying.current || phase === "reviewing") return;
     setPhase("reviewing"); setError("");
-    try { const result = await requestReview(); if (mounted.current) { setItems(result.items); setPhase("review"); } }
+    try { const result = await requestReview(); if (mounted.current) { setItems(result.items); setProtection(result.protection ?? { required: false, enrolled: false }); setPhase("review"); } }
     catch (cause) { if (mounted.current) { setError(cause instanceof Error ? cause.message : "The quotes could not be loaded."); setPhase("review"); } }
   }
 
   async function pay(candidates: PaymentReview[]) {
     if (paying.current || !candidates.length) return;
-    paying.current = true; setPhase("paying"); setError("");
+    if (protection.required && (!protection.enrolled || !/^\d{6}$/.test(verificationCode))) return;
+    paying.current = true; setError("");
+    const grants = new Map<string, string>();
+    if (protection.required) {
+      setPhase("authorizing");
+      try {
+        const result = await adminRequest<{ authorizations: { intentId: string; token: string }[] }>("/orders/printine-payments", { method: "POST", body: JSON.stringify({ action: "authorize", intentIds: candidates.map(item => item.intentId), code: verificationCode }) });
+        setVerificationCode("");
+        if (!Array.isArray(result.authorizations) || result.authorizations.length !== candidates.length) throw new Error("Payment authorization could not be verified. Try a new code.");
+        for (const grant of result.authorizations) {
+          if (!candidates.some(item => item.intentId === grant.intentId) || grants.has(grant.intentId) || typeof grant.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(grant.token)) throw new Error("Payment authorization could not be verified. Try a new code.");
+          grants.set(grant.intentId, grant.token);
+        }
+        if (!mounted.current) { paying.current = false; return; }
+      } catch (cause) {
+        paying.current = false;
+        if (mounted.current) { setVerificationCode(""); setError(cause instanceof Error ? cause.message : "Payment verification failed."); setPhase(phase === "results" ? "results" : "review"); }
+        return;
+      }
+    }
+    setPhase("paying");
     setProgress(current => ({ ...current, ...Object.fromEntries(candidates.map(item => [item.intentId!, { state: "queued" as const }])) }));
     let next = 0, succeeded = 0;
     const update = (id: string, value: Progress) => { if (mounted.current) setProgress(current => ({ ...current, [id]: value })); };
@@ -53,12 +77,13 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
         const item = candidates[next++], intentId = item.intentId!;
         update(intentId, { state: "paying" });
         try {
-          const result = await adminRequest<PaymentResult>("/orders/printine-payments", { method: "POST", body: JSON.stringify({ action: "pay", intentId }) });
+          const result = await adminRequest<PaymentResult>("/orders/printine-payments", { method: "POST", body: JSON.stringify({ action: "pay", intentId, ...(grants.has(intentId) ? { authorizationToken: grants.get(intentId) } : {}) }) });
           if (result.intentId !== intentId || !["succeeded", "failed", "unknown"].includes(result.state)) throw new Error("The payment response could not be verified. Retry the same payment to reconcile it.");
           if (result.state === "succeeded") succeeded++;
           update(intentId, { state: result.state, error: result.error });
         } catch (cause) {
           const status = (cause as { status?: number })?.status;
+          if (status === 403 && cause instanceof Error && /verification|authenticator|authorization/i.test(cause.message) && mounted.current) setProtection(current => ({ ...current, required: true }));
           const state = typeof status === "number" && status >= 400 && status < 500 && ![408, 429].includes(status) ? "failed" : "unknown";
           update(intentId, { state, error: cause instanceof Error ? cause.message : "The payment could not be confirmed." });
         }
@@ -69,7 +94,7 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
       paying.current = false;
       if (mounted.current) {
         setPhase("results");
-        if (succeeded) { notifyOrderCountsChanged(); router.refresh(); onPaid?.(); }
+        if (succeeded) { refreshSidebarWalletBalance(); notifyOrderCountsChanged(); router.refresh(); onPaid?.(); }
       }
     }
   }
@@ -85,7 +110,8 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
   const settled = Object.values(progress).filter(item => !["queued", "paying"].includes(item.state)).length;
   const successful = Object.values(progress).filter(item => item.state === "succeeded").length;
   const unknown = Object.values(progress).some(item => item.state === "unknown");
-  const busy = phase === "paying";
+  const busy = phase === "paying" || phase === "authorizing";
+  const needsCode = protection.required && (!protection.enrolled || !/^\d{6}$/.test(verificationCode));
   function close() { if (!paying.current) onClose(); }
 
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="printine-payment-heading" onCancel={event => { event.preventDefault(); close(); }}>
@@ -98,6 +124,7 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
       {phase === "reviewing" ? <div role="status" aria-busy="true"><p>Loading current Printine quotes for {orderIds.length} selected {orderIds.length === 1 ? "order" : "orders"}…</p>{[0, 1, 2].map(index => <div key={index} className={styles.skeleton} aria-hidden="true" />)}</div> : null}
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       {phase !== "reviewing" && !items.length && !error ? <p>No Printine fulfillment orders are available for this selection.</p> : null}
+      {phase === "authorizing" ? <p className={styles.notice} role="status">Verifying the selected payments…</p> : null}
       {phase === "paying" || phase === "results" ? <div role="status" className={styles.progress}>
         <strong>{busy ? "Confirming payments…" : "Payment results"}</strong><span>{settled} of {payable.length} processed · {successful} paid</span>
         <progress max={Math.max(1, payable.length)} value={settled} aria-label="Payment progress" />
@@ -117,17 +144,25 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
           {result ? <p className={result.state === "succeeded" ? styles.success : result.state === "failed" || result.state === "unknown" ? styles.error : styles.result}>
             <strong>{{ queued: "Waiting", paying: "Confirming…", succeeded: "Paid to Printine · Sandbox", failed: "Payment failed", unknown: "Payment not confirmed" }[result.state]}</strong>{result.error ? <span>{result.error}</span> : null}
           </p> : null}
-          {(result?.state === "failed" || result?.state === "unknown") && !busy ? <button type="button" className="btn" onClick={() => void pay([item])}>{result.state === "unknown" ? "Retry same payment to reconcile" : "Retry this payment"}</button> : null}
+          {(result?.state === "failed" || result?.state === "unknown") && !busy ? <button type="button" className="btn" disabled={needsCode} onClick={() => void pay([item])}>{result.state === "unknown" ? "Retry same payment to reconcile" : "Retry this payment"}</button> : null}
         </article>;
       })}
       {phase === "review" && payable.length ? <div className={styles.totals}><strong>{allResume ? `Resume ${payable.length} reviewed ${payable.length === 1 ? "payment" : "payments"}` : hasResume ? `Confirm / reconcile ${payable.length} payments` : `Confirm ${payable.length} ${payable.length === 1 ? "payment" : "payments"}`}</strong>{[...totals].map(([currency, amount]) => <span key={currency}>{currency}<b>{fulfillmentMoney(amount, currency)}</b></span>)}</div> : null}
+      {protection.required && phase !== "reviewing" ? <section className={styles.verification} aria-label="Payment verification">
+        <strong>Authenticator verification required</strong>
+        {protection.enrolled ? <>
+          <p>Enter a fresh six-digit authenticator code to authorize only these reviewed orders, amounts and currencies. Each authorization expires after three minutes and can be used once. Retries need a new code.</p>
+          <label htmlFor="payment-verification-code">Authenticator code</label>
+          <input id="payment-verification-code" name="payment-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={verificationCode} disabled={busy} onChange={event => setVerificationCode(event.target.value.replace(/[^0-9]/g, ""))} placeholder="000000" />
+        </> : <p>Set up your authenticator in <Link href="/admin/settings/security">Settings → Security</Link> before making a protected payment. Then reload this review.</p>}
+      </section> : null}
       {unknown ? <p className={styles.notice}>A payment result is uncertain. Retry the same reviewed request here to reconcile it; a successful payment will not be charged again.</p> : null}
     </div>
     <footer className={styles.foot}>
       <button type="button" className="btn" disabled={busy} onClick={close}>{phase === "results" ? "Done" : "Cancel"}</button>
       {phase === "review" && error ? <button type="button" className="btn" onClick={() => void retryReview()}>Retry loading quotes</button> : null}
-      {phase === "review" && payable.length ? <button type="button" className="btn primary" onClick={() => void pay(payable)}>{confirmationLabel}</button> : null}
-      {phase === "results" && retryable.length > 1 ? <button type="button" className="btn primary" onClick={() => void pay(retryable)}>Retry {retryable.length} unresolved payments</button> : null}
+      {phase === "review" && payable.length ? <button type="button" className="btn primary" disabled={needsCode} onClick={() => void pay(payable)}>{confirmationLabel}</button> : null}
+      {phase === "results" && retryable.length > 1 ? <button type="button" className="btn primary" disabled={needsCode} onClick={() => void pay(retryable)}>Retry {retryable.length} unresolved payments</button> : null}
       {busy ? <span role="status">Please keep this review open while payments finish.</span> : null}
     </footer>
   </dialog>;

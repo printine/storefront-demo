@@ -25,7 +25,7 @@ test("sidebar count survives navigation and refreshes on order changes and visib
   mod.require = id => id === "react" ? hooks : id === "next/navigation" ? { useRouter: () => router, usePathname: () => pathname }
     : id === "next/link" ? { __esModule: true, default: "a" } : id.endsWith("auth-client") ? { getSession: async () => ({ name: "Admin", role: "owner" }), adminRequest: async () => { calls++; return { unfulfilled: 2 }; } }
       : id.endsWith("order-counts") ? { ORDER_COUNTS_UPDATED: "order-updated" }
-        : id === "./AdminAccess" ? { AdminReadOnlyContext: { Provider: "provider" }, AdminWriteContext: { Provider: "provider" }, DemoPrivateNotice: "div" } : require(id);
+        : id === "./SidebarWalletBalance" ? { SidebarWalletBalance: () => null } : id === "./AdminAccess" ? { AdminReadOnlyContext: { Provider: "provider" }, AdminWriteContext: { Provider: "provider" }, DemoPrivateNotice: "div" } : require(id);
   mod._compile(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, file);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   function render() { cursor = 0; mod.exports.AdminShell({ children: "page" }); effects.splice(0).forEach(effect => effect()); }

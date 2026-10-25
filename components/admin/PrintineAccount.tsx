@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "next/link";
 import { ArrowUpRight, CircleHelp, CloudOff, Link2, LoaderCircle, RefreshCw, Wallet } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
+import { refreshSidebarWalletBalance } from "@/lib/admin/sidebar-wallet";
 import { filterWalletTransactions, formatWalletMinor, formatWalletTimestamp, mergeWalletTransactions, paginateWalletTransactions, WALLET_TRANSACTION_TYPES, walletEnvironmentLabel, type WalletFilters, type WalletTransaction, type WalletTransactionPage } from "@/lib/printine-wallet";
 import { DemoPrivateNotice, useAdminCanWrite, useAdminReadOnly } from "./AdminAccess";
 
@@ -92,6 +93,7 @@ function PrivatePrintineAccount() {
       const next = await adminRequest<Account>("/printine/fulfillment?page=1", { signal: controller.signal });
       if (revision !== request.current) return;
       if (next.identity.appId !== status.appId || next.identity.workspaceId !== status.workspaceId || next.identity.environment !== status.environment) throw new Error("The API connection changed. Refresh the wallet to load the current account.");
+      refreshSidebarWalletBalance();
       setData(next); setItems(next.transactions?.items ?? []); setHistoryError(next.transactionsError || ""); setLimitReached(next.transactions?.limitReached ?? false); setLoading(false);
       if (next.transactions?.hasMore) {
         setNextPage(2);

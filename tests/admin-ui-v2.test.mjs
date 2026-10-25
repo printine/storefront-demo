@@ -117,6 +117,7 @@ function shellFixture(t, { role = "owner", collapsed = false, pathname = "/admin
     "@/lib/admin/auth-client": { getSession: async () => ({ name: "Store Owner", role, readOnly }),
       adminRequest: async path => { requests.push(path); return { unfulfilled: 3 }; }, clearSession: async () => {} },
     "@/lib/admin/order-counts": { ORDER_COUNTS_UPDATED: "order-counts-updated" },
+    "./SidebarWalletBalance": { SidebarWalletBalance: () => null },
     "./AdminAccess": { AdminReadOnlyContext: { Provider: "readonly-provider" }, AdminWriteContext: { Provider: "write-provider" }, DemoPrivateNotice: "private-notice" },
   });
   t.after(() => {

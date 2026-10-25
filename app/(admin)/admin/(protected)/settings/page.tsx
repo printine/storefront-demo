@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, CreditCard, FileClock, KeyRound, LogIn, Palette, Truck, Webhook } from "lucide-react";
+import { ChevronRight, CreditCard, FileClock, KeyRound, LogIn, Palette, ShieldCheck, Tags, Truck, Webhook } from "lucide-react";
 
 const groups = [
   {
@@ -14,8 +14,16 @@ const groups = [
     title: "Commerce",
     description: "Checkout payments and delivery.",
     items: [
+      { href: "/admin/settings/pricing", title: "Pricing", description: "Default SKU margins, cost reserves, exchange rate, and rounding.", icon: Tags },
       { href: "/admin/settings/stripe", title: "Stripe payments", description: "Stripe Checkout test keys and payment webhooks.", icon: CreditCard },
       { href: "/admin/settings/shipping", title: "Shipping and delivery", description: "Shipping destinations, delivery methods, and checkout rates.", icon: Truck },
+    ],
+  },
+  {
+    title: "Security",
+    description: "Merchant fulfillment payment protection.",
+    items: [
+      { href: "/admin/settings/security", title: "Payment security", description: "Authenticator verification, recovery codes, and manual payment protection.", icon: ShieldCheck },
     ],
   },
   {

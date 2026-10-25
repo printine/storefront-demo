@@ -190,3 +190,30 @@ test("a connection or key swap during wallet reads rejects the entire response b
     }
   }
 });
+
+test("sidebar balance-only reads skip transaction history and retain identity/swap validation", async () => {
+  const { state, fulfillmentAccount } = accountFixture();
+  const result = await fulfillmentAccount(1, { balanceOnly: true });
+  assert.deepEqual(state.calls, ["/v1/fulfillment/balance"]);
+  assert.equal(result.transactions, null);
+  assert.equal(result.balance.available_minor, 8000);
+  assert.equal(result.identity.environment, "development");
+  state.onRequest = () => { state.connection.keySuffix = "new-key"; };
+  await assert.rejects(fulfillmentAccount(1, { balanceOnly: true }), error => error.status === 409);
+});
+
+test("wallet HTTP balanceOnly accepts only 1 and forwards it without account selectors", async () => {
+  const source = readFileSync("app/api/admin/printine/fulfillment/route.ts", "utf8").replace(/^import .*;\n/gm, "");
+  const calls = [];
+  const api = compile(source, {
+    adminRoute: handler => handler, adminFromRequest: () => ({ role: "owner" }),
+    bodyObject: async () => ({}), validMutation: () => true,
+    error: (message, status = 400) => Response.json({ error: message }, { status }), json: value => Response.json(value),
+    fulfillmentAccount: async (...args) => { calls.push(args); return {}; }, saveWebhookSecret: () => ({}), PrintineApiError: class extends Error {},
+  });
+  const request = query => ({ nextUrl: new URL(`https://shop.test/api/admin/printine/fulfillment${query}`) });
+  assert.equal((await api.GET(request("?balanceOnly=1"))).status, 200);
+  assert.deepEqual(calls, [[1, { balanceOnly: true }]]);
+  for (const query of ["?balanceOnly=0", "?balanceOnly=true", "?balanceOnly=production"]) assert.equal((await api.GET(request(query))).status, 400);
+  assert.equal(calls.length, 1);
+});

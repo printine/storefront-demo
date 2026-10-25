@@ -1,4 +1,5 @@
 import { notifyOrderCountsChanged } from "./order-counts";
+import { invalidateSidebarWalletBalance } from "./sidebar-wallet";
 
 export type SessionUser = {
   id: string;
@@ -50,11 +51,13 @@ export async function login(email: string, password: string, remember: boolean):
     method: "POST",
     body: JSON.stringify({ email, password, remember }),
   });
+  invalidateSidebarWalletBalance();
   setAdminReadOnlySession(result.user.readOnly === true);
   return result.user;
 }
 
 export async function clearSession() {
+  invalidateSidebarWalletBalance();
   await adminRequest<{ ok: boolean }>("/auth/logout", { method: "POST" });
   setAdminReadOnlySession(false);
 }

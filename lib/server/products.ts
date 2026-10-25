@@ -4,6 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ModelDisplayAttribute, ModelPresentation, ModelSizeRow } from "../model-presentation";
 import { getDb } from "./db";
+import { defaultImportPrice, type PricingRules } from "../pricing";
+import { readPricingSettings } from "./pricing";
 import { connectionStatus } from "./printine";
 import { deleteUnusedImage, imageExists, imageUrl, retainImage } from "./catalog-image";
 import { descriptionImageIds, sanitizeProductDescriptionHtml } from "./product-description";
@@ -18,7 +20,7 @@ export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; so
 
 type ProductRow = { id: string; source_kind: ProductSourceKind; customization_mode: ProductMode; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; title: string; description: string; description_html: string | null; image_id: string | null; source_image_hidden: number; seo_title: string; seo_description: string; tags_json: string; product_attributes_json: string | null; options_json: string; model_presentation_json: string | null; slug: string; status: ProductStatus; currency: "USD"; created_at: number; updated_at: number };
 type VariantRow = { id: string; product_id: string; source_variant_id: string | null; title: string; option_values_json: string; sku: string; price_cents: number | null; compare_at_cents: number | null; status: "active" | "draft"; sort_order: number };
-type RemoteModel = { id: string; name: string; description?: string; publishedVersion: number; variants?: { id: string; name?: string; optionValues?: Record<string, string>; colorHex?: string }[] };
+type RemoteModel = { id: string; name: string; description?: string; publishedVersion: number; variants?: { id: string; name?: string; optionValues?: Record<string, string>; colorHex?: string; salePrice?: number | null; saleCurrency?: string }[] };
 type RemoteDesign = { id: string; modelId: string; title: string; revision: number; mode: "easy_customize" | "ready_to_buy" };
 
 export class ProductError extends Error { constructor(message: string, public status = 400) { super(message); } }
@@ -154,12 +156,12 @@ function insertVariant(db: DatabaseSync, productId: string, variant: { id?: stri
     .run(variant.id ?? `var_${randomUUID()}`, productId, variant.sourceVariantId ?? null, variant.title, JSON.stringify(variant.optionValues ?? {}), variant.sku, variant.priceCents ?? null, variant.compareAtCents ?? null, variant.status ?? "active", variant.sortOrder);
 }
 
-function insertModelVariants(db: DatabaseSync, productId: string, model: RemoteModel) {
+function insertModelVariants(db: DatabaseSync, productId: string, model: RemoteModel, pricingRules: PricingRules | null = null) {
   if (!model.variants?.length) {
     insertVariant(db, productId, { title: "Default", sku: generatedSku("POD", `${productId}:${model.id}:default`), sortOrder: 0 });
     return;
   }
-  model.variants.forEach((variant, index) => insertVariant(db, productId, { sourceVariantId: variant.id, title: variant.name || Object.values(variant.optionValues ?? {}).join(" / ") || variant.id, optionValues: variant.optionValues, sku: generatedSku("POD", `${productId}:${model.id}:${variant.id}`), sortOrder: index }));
+  model.variants.forEach((variant, index) => insertVariant(db, productId, { sourceVariantId: variant.id, title: variant.name || Object.values(variant.optionValues ?? {}).join(" / ") || variant.id, optionValues: variant.optionValues, sku: generatedSku("POD", `${productId}:${model.id}:${variant.id}`), priceCents: defaultImportPrice("model", variant, pricingRules).priceCents, sortOrder: index }));
 }
 
 function modelOptions(model: RemoteModel): ProductOption[] {
@@ -207,6 +209,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
     if (!title || title.length > 200 || description.length > 2000 || !input.sku || !validSku(input.sku)) throw new ProductError("Enter a title, description and valid SKU.");
   } else throw new ProductError("Choose one of the three product sources.");
   if (!title || title.length > 200) throw new ProductError("Product title is invalid.");
+  const pricingRules = input.sourceKind === "manual" ? null : readPricingSettings(db).rules;
   const slugBase = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "product";
   const slug = `${slugBase}-${id.slice(-8)}`;
   try {
@@ -215,9 +218,9 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
         .run(id, input.sourceKind, mode, sourceId, sourceVersion, sourceModelId, sourceAppId, sourceEnvironment, title, description, slug, createdAt, createdAt);
       if (model) {
         db.prepare("UPDATE store_products SET options_json = ? WHERE id = ?").run(JSON.stringify(modelOptions(model)), id);
-        insertModelVariants(db, id, model);
+        insertModelVariants(db, id, model, pricingRules);
       } else if (input.sourceKind === "design_product") {
-        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), sortOrder: 0 });
+        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), priceCents: defaultImportPrice("design_product", null, pricingRules).priceCents, sortOrder: 0 });
       } else {
         insertVariant(db, id, { title: "Default", sku: input.sku!, sortOrder: 0 });
       }

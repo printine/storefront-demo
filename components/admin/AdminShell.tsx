@@ -6,6 +6,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
 import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
 import { AdminReadOnlyContext, AdminWriteContext, DemoPrivateNotice } from "./AdminAccess";
+import { SidebarWalletBalance } from "./SidebarWalletBalance";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
 
@@ -140,7 +141,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <Link href="/admin/wallet" className={`nav-btn side-wallet ${pathname === "/admin/wallet" ? "active" : ""}`} aria-label="Printine Wallet" aria-current={pathname === "/admin/wallet" ? "page" : undefined} title="Printine Wallet" onClick={() => setMobileOpen(false)}><WalletIcon /><span className="nav-text">Printine Wallet</span></Link>
+          <Link href="/admin/wallet" className={`nav-btn side-wallet ${pathname === "/admin/wallet" ? "active" : ""}`} aria-label="Printine Wallet" aria-describedby={!readOnly && (session?.role === "owner" || session?.role === "admin") ? "printine-sidebar-wallet-balance" : undefined} aria-current={pathname === "/admin/wallet" ? "page" : undefined} title="Printine Wallet" onClick={() => setMobileOpen(false)}><WalletIcon /><span className="nav-text" style={{ minWidth: 0, flex: 1 }}>Printine Wallet<SidebarWalletBalance session={session} /></span></Link>
           <button className="side-signout" onClick={async () => { try { await clearSession(); router.replace("/admin/login"); } catch (error) { setAuthError(error instanceof Error ? error.message : "Unable to sign out."); } }}><SignOutIcon /><span className="nav-text">Sign out</span></button>
         </div>
       </aside>
