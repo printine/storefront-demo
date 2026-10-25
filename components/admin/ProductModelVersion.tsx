@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Layers } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { ModelUpdateMap, ModelUpdateStatus } from "@/lib/admin/model-updates";
 import type { StoreProduct } from "@/lib/server/products";
@@ -15,6 +16,12 @@ export function ModelUpdateBadge({ update }: { update?: ModelUpdateStatus }) {
 export function ProductModelVersion({ product, onUpgraded, disabled = false }: { product: StoreProduct; onUpgraded: (product: StoreProduct) => void; disabled?: boolean }) {
   const canWrite = useAdminCanWrite(), [update, setUpdate] = useState<ModelUpdateStatus | undefined>(), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [reviewIds, setReviewIds] = useState<string[] | null>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => { if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false; };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
   useEffect(() => {
     let active = true;
     adminRequest<{ updates: ModelUpdateMap }>(`/products/model-updates?productId=${encodeURIComponent(product.id)}`).then(async data => {
@@ -32,14 +39,24 @@ export function ProductModelVersion({ product, onUpgraded, disabled = false }: {
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not check for updates."); }
     finally { setBusy(false); }
   }
-  return <section className="model-update-notice" data-state={update?.state ?? "unknown"} aria-label="Printine template updates">
-    <div><p className="model-update-eyebrow">PRINTINE TEMPLATE</p><strong aria-live="polite">Template v{product.sourceVersion}{update?.state === "available" ? ` → v${update.latestVersion} available` : update?.state === "current" ? " · Up to date" : " · Update status"}</strong>
-      <p>{update?.state === "available" ? "A published update is available. Review it before upgrading your template." : "Your template stays fixed until you confirm an upgrade."}</p>
-      <small>{update?.checkedAt ? `Last checked ${new Date(update.checkedAt).toLocaleString()}` : "Not checked yet"}</small>
-      {update?.error || error ? <p className="err" role="alert">{error || update?.error}</p> : null}
-      {disabled && update?.state === "available" ? <p className="muted">Save your product changes before upgrading.</p> : null}
-    </div>
-    {canWrite ? <div className="model-update-notice__actions"><button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check for updates"}</button><button type="button" className="btn primary" disabled={busy || disabled || update?.state !== "available"} onClick={() => setReviewIds([product.id])}>Review upgrade</button></div> : null}
+  const available = update?.state === "available", failed = Boolean(error || update?.error);
+  return <>
+    <details ref={menu} className="product-template-menu" onKeyDown={event => {
+      if (event.key === "Escape") { event.preventDefault(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+    }}>
+      <summary className="product-template-trigger" title="Printine template version and updates"><Layers size={14} aria-hidden="true"/><span>Template v{product.sourceVersion}</span><span className="product-template-state" data-state={available ? "available" : failed ? "error" : update?.state ?? "unknown"} aria-live="polite">{available ? "Update available" : failed ? "Check failed" : update?.state === "current" ? "Up to date" : "Not checked"}</span><ChevronDown className="product-template-chevron" size={13} aria-hidden="true"/></summary>
+      <section className="product-template-panel" aria-label="Printine template updates">
+        <p className="model-update-eyebrow">PRINTINE TEMPLATE</p><strong>Template v{product.sourceVersion}{available ? ` → v${update.latestVersion} available` : update?.state === "current" ? " · Up to date" : " · Update status"}</strong>
+        <p>{available ? "A published update is available. Review it before upgrading your template." : "Your template stays fixed until you confirm an upgrade."}</p>
+        <small>{update?.checkedAt ? `Last checked ${new Date(update.checkedAt).toLocaleString()}` : "Not checked yet"}</small>
+        {failed ? <p className="err" role="alert">{error || update?.error}</p> : null}
+        {disabled && available ? <p className="muted">Save your product changes before upgrading.</p> : null}
+        {canWrite ? <div className="model-update-notice__actions"><button type="button" className="btn" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check for updates"}</button><button type="button" className="btn primary" disabled={busy || disabled || !available} onClick={() => {
+          if (menu.current) { menu.current.open = false; menu.current.querySelector("summary")?.focus(); }
+          setReviewIds([product.id]);
+        }}>Review upgrade</button></div> : null}
+      </section>
+    </details>
     {reviewIds ? <ModelUpgradeDialog productIds={reviewIds} onClose={() => setReviewIds(null)} onComplete={async () => { const data = await adminRequest<{ product: StoreProduct }>(`/products/${product.id}`); onUpgraded(data.product); }} /> : null}
-  </section>;
+  </>;
 }
