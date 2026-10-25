@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createRequire, Module } from "node:module";
 import { resolve } from "node:path";
 import * as React from "react";
@@ -9,6 +10,15 @@ import ts from "typescript";
 const flush = () => new Promise(done => setImmediate(done));
 const status = (extra = {}) => ({ protectionRequired: false, policyVersion: 0, authenticatorEnabled: false, recoveryCodesRemaining: 0, pendingSetup: false, updatedAt: null, ...extra });
 const publicSetupKey = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const publicSetupUri = `otpauth://totp/Printine%20Demo%20Store%3Afixture%40example.test?secret=${publicSetupKey}&issuer=Printine%20Demo%20Store&algorithm=SHA1&digits=6&period=30`;
+function preview(name, tree) {
+  const directory = process.env.PRINTINE_UI_PREVIEW_DIR;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  const css = readFileSync("app/admin-globals.css", "utf8") + readFileSync("components/admin/SecuritySettings.module.css", "utf8").replace(/:global\(([^)]+)\)/g, "$1");
+  const markup = renderToStaticMarkup(tree).replace("<dialog ", `<dialog ${name === "error" ? "open " : ""}`);
+  writeFileSync(resolve(directory, name + ".html"), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}.preview-note{padding:10px 24px;background:#fff6d9;color:#6b5014;font:12px/1.5 sans-serif}.preview-content{max-width:1100px;margin:0 auto;padding:28px 24px}.preview-backdrop{position:fixed;inset:0;background:#15203366;z-index:1}.dialog{z-index:2;background:#fff}</style></head><body><div class="preview-note">Local UI test · Synthetic setup key · No real account or security settings changed</div><main class="preview-content">${markup}</main>${name === "error" ? '<div class="preview-backdrop"></div>' : ''}</body></html>`);
+}
 function all(node, predicate) {
   if (!node || typeof node !== "object") return [];
   return [...(predicate(node) ? [node] : []), ...React.Children.toArray(node.props?.children).flatMap(child => all(child, predicate))];
@@ -26,7 +36,7 @@ function input(tree, label) {
 function fixture(t, { readOnly = false, canWrite = true, initial = status(), respond = () => { throw Error("Unexpected mutation"); } } = {}) {
   const previousWindow = globalThis.window, timers = new Map(); let timerId = 0;
   globalThis.window = { setTimeout(callback) { timers.set(++timerId, callback); return timerId; }, clearTimeout(id) { timers.delete(id); } };
-  const cells = [], effects = [], requests = []; let cursor = 0;
+  const cells = [], effects = [], requests = [], focusedErrors = []; let cursor = 0;
   const hooks = { ...React,
     useState(initialValue) { const index = cursor++; if (!(index in cells)) cells[index] = typeof initialValue === "function" ? initialValue() : initialValue;
       return [cells[index], value => { cells[index] = typeof value === "function" ? value(cells[index]) : value; }]; },
@@ -45,8 +55,8 @@ function fixture(t, { readOnly = false, canWrite = true, initial = status(), res
         } } : require(id);
   mod._compile(ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, path);
   t.after(() => { for (const cell of cells) cell?.cleanup?.(); globalThis.window = previousWindow; });
-  return { requests, timers,
-    render() { cursor = 0; const outer = mod.exports.SecuritySettings(); const tree = typeof outer.type === "function" ? outer.type(outer.props) : outer; effects.splice(0).forEach(effect => effect()); return tree; },
+  return { requests, timers, focusedErrors,
+    render() { cursor = 0; const outer = mod.exports.SecuritySettings(); const tree = typeof outer.type === "function" ? outer.type(outer.props) : outer; all(tree, node => node.props?.id === "security-verification-error").forEach(node => { node.props.ref.current = { focus() { focusedErrors.push(node.props.id); } }; }); effects.splice(0).forEach(effect => effect()); return tree; },
   };
 }
 const submit = async form => { await form.props.onSubmit({ preventDefault() {} }); await flush(); };
@@ -65,7 +75,7 @@ test("public demo and staff never mount private security UI or request its API",
 test("enrollment displays a one-time setup key, confirms server-side, then clears it and lets recovery codes be dismissed", async t => {
   const codes = ["RECOVERY-ONE", "RECOVERY-TWO"];
   const f = fixture(t, { respond: body => body.action === "start_enrollment"
-    ? { secret: publicSetupKey, otpAuthUri: `otpauth://totp/test?secret=${publicSetupKey}`, expiresAt: Math.floor(Date.now() / 1000) + 600 }
+    ? { secret: publicSetupKey, otpAuthUri: publicSetupUri, expiresAt: Math.floor(Date.now() / 1000) + 600 }
     : body.action === "confirm_enrollment" ? { status: status({ authenticatorEnabled: true, recoveryCodesRemaining: 2 }), recoveryCodes: codes } : assert.fail("Unexpected mutation") });
   f.render(); await flush(); let tree = f.render();
   assert.equal(button(tree, "Save protection").props.disabled, true);
@@ -73,12 +83,18 @@ test("enrollment displays a one-time setup key, confirms server-side, then clear
   assert.equal(input(tree, "Authenticator code"), undefined, "first enrollment uses the account password");
   change(input(tree, "Account password"), "fixture-password"); tree = f.render(); await submit(actionForm(tree)); tree = f.render();
   assert.match(text(tree), new RegExp(publicSetupKey));
+  const qr = all(tree, node => node.props?.["aria-label"] === "Authenticator setup QR code")[0];
+  assert.equal(qr.props.value, publicSetupUri, "encode the exact URI supplied by the authenticated server");
+  const svg = renderToStaticMarkup(qr);
+  assert.match(svg, /^<svg /); assert.doesNotMatch(svg, /<image|<script|<foreignObject|otpauth:|GEZDGNBV/);
+  preview("qr", tree);
   assert.equal(all(tree, node => typeof node.props?.href === "string" && node.props.href.startsWith("otpauth:")).length, 0, "do not send secret-bearing URI to a browser handler");
   assert.equal(all(tree, node => node.type === "input" && node.props.value === "fixture-password").length, 0);
   const setupInput = all(tree, node => node.props?.["aria-label"] === "Setup authenticator code")[0];
   change(setupInput, "123456"); tree = f.render();
   const setupForm = all(tree, node => node.type === "form")[0]; await submit(setupForm); tree = f.render();
   assert.doesNotMatch(text(tree), new RegExp(publicSetupKey));
+  assert.equal(all(tree, node => node.props?.["aria-label"] === "Authenticator setup QR code").length, 0, "remove the encoded credential on confirmation");
   assert.deepEqual(f.requests.filter(row => row.method === "POST").map(row => row.body.action), ["start_enrollment", "confirm_enrollment"]);
   assert.deepEqual(f.requests.at(-1).body, { action: "confirm_enrollment", code: "123456" });
   assert.match(text(tree), /RECOVERY-ONE/); assert.match(text(tree), /Wait for a fresh authenticator code/);
@@ -111,7 +127,7 @@ test("recovery consumes a code only to start replacement while mandatory protect
   const initial = status({ authenticatorEnabled: true, protectionRequired: true, recoveryCodesRemaining: 2 });
   const f = fixture(t, { initial, respond: body => {
     assert.deepEqual(body, { action: "start_recovery", password: "fixture-password", recoveryCode: "RECOVERY-ONE" });
-    return { secret: publicSetupKey, otpAuthUri: "unused", expiresAt: Math.floor(Date.now() / 1000) + 600 };
+    return { secret: publicSetupKey, otpAuthUri: publicSetupUri, expiresAt: Math.floor(Date.now() / 1000) + 600 };
   } });
   f.render(); await flush(); let tree = f.render();
   button(tree, "Use a recovery code").props.onClick(); tree = f.render();
@@ -125,6 +141,7 @@ test("recovery consumes a code only to start replacement while mandatory protect
   [...f.timers.values()][0](); tree = f.render();
   assert.doesNotMatch(text(tree), new RegExp(publicSetupKey));
   assert.match(text(tree), /setup key expired/);
+  assert.equal(all(tree, node => node.props?.["aria-label"] === "Authenticator setup QR code").length, 0);
 });
 
 test("failed step-up clears submitted proof and cancellation never mutates security settings", async t => {
@@ -134,7 +151,24 @@ test("failed step-up clears submitted proof and cancellation never mutates secur
   change(input(tree, "Account password"), "fixture-password"); change(input(tree, "Authenticator code"), "654321"); tree = f.render();
   await submit(actionForm(tree)); tree = f.render();
   assert.match(text(tree), /Verification failed or this code was already used/);
+  assert.equal(f.focusedErrors.at(-1), "security-verification-error");
+  assert.equal(actionForm(tree).props["aria-describedby"], "security-verification-error");
+  preview("error", tree);
   assert.equal(input(tree, "Account password").props.value, ""); assert.equal(input(tree, "Authenticator code").props.value, "");
   button(tree, "Cancel").props.onClick(); tree = f.render();
   assert.equal(actionForm(tree), undefined); assert.equal(f.requests.length, 2);
+});
+
+
+test("first-time setup failures request the password without asking for an authenticator that is not enrolled", async t => {
+  const f = fixture(t, { respond: () => { throw Error("Verification failed or this code was already used. Check your password and use a new authenticator code."); } });
+  f.render(); await flush(); let tree = f.render();
+  button(tree, "Set up authenticator").props.onClick(); tree = f.render();
+  change(input(tree, "Account password"), "incorrect-fixture-password"); tree = f.render();
+  await submit(actionForm(tree)); tree = f.render();
+  const alert = all(tree, node => node.props?.role === "alert")[0];
+  assert.match(text(alert), /Verification failed/); assert.match(text(alert), /Check your account password and try again/);
+  assert.doesNotMatch(text(alert), /new authenticator code/); assert.equal(input(tree, "Authenticator code"), undefined);
+  assert.equal(f.focusedErrors.at(-1), "security-verification-error");
+  assert.equal(all(tree, node => node.props?.["aria-label"] === "Authenticator setup QR code").length, 0);
 });

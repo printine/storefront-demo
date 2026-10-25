@@ -120,3 +120,29 @@ test('test authorization expires and cannot activate protection from another adm
  const other=f.request('/api/admin/settings/turnstile',{},'PUT','fixture-second-owner-session-token');await assert.rejects(()=>f.module.saveTurnstileSettings(other,{...input,validation:proof.validation},owner),error=>error.status===409);
  f.advance(601);await assert.rejects(()=>f.module.saveTurnstileSettings(f.admin({}),{...input,validation:proof.validation},owner),error=>error.status===409);assert.equal(f.module.turnstileSettings().enabled,false);
 });
+
+test('test-and-save uses one credential approval and a fresh Siteverify proof, then survives an independent status read',async t=>{
+ const f=fixture(t),initial=f.module.turnstileSettings();assert.equal(initial.effective,false);assert.equal(initial.savedAt,null);
+ const body={...f.settings({protections:{customerLogin:true,customerRegistration:true,forgotPassword:true,adminLogin:false}}),action:'test_and_save',turnstileToken:'one-step-'+randomUUID()};
+ assert.equal((await f.api.POST(f.admin(body))).status,403);assert.equal(f.state.calls.length,0);
+ const headers=await f.grant(),response=await f.api.POST(f.admin(body,'POST',headers));assert.equal(response.status,200);
+ const result=await response.json();assert.equal(result.effective,true);assert.ok(result.savedAt);assert.equal(result.version,1);assert.equal(JSON.stringify(result).includes(secretKey),false);assert.equal(f.state.calls.length,1);
+ const read=await f.api.GET(f.admin(undefined,'GET'));assert.equal(read.status,200);const persisted=await read.json();assert.equal(persisted.effective,true);assert.equal(persisted.savedAt,result.savedAt);assert.equal(persisted.version,1);
+ assert.equal(f.module.publicTurnstileConfig('customer_login').required,true);assert.equal(f.module.publicTurnstileConfig('admin_login').required,false);
+ assert.equal((await f.api.POST(f.admin(body,'POST',headers))).status,403,'the step-up grant cannot be replayed');
+});
+
+test('failed one-step validation preserves the last stored configuration and never reports effective protection',async t=>{
+ const f=fixture(t);await f.module.saveTurnstileSettings(f.admin({}),f.settings({enabled:false,protections:{customerLogin:true,customerRegistration:true,forgotPassword:true,adminLogin:false}}),owner);
+ const before=f.db.prepare('SELECT * FROM turnstile_settings').get();assert.equal(f.module.turnstileSettings().effective,false);assert.ok(f.module.turnstileSettings().savedAt);
+ f.state.handler=async()=>Response.json({success:false});
+ const body={...f.settings({secretKey:secretKey+'replacement',protections:{customerLogin:true,customerRegistration:true,forgotPassword:true,adminLogin:false}}),action:'test_and_save',turnstileToken:randomUUID()};
+ const response=await f.api.POST(f.admin(body,'POST',await f.grant()));assert.equal(response.status,403);assert.deepEqual(f.db.prepare('SELECT * FROM turnstile_settings').get(),before);
+ assert.equal(f.module.turnstileSettings().effective,false);assert.equal(f.module.publicTurnstileConfig('customer_login').required,false);
+});
+
+test('effective status follows hostname and secret validity instead of only the enabled checkbox',async t=>{
+ const f=fixture(t);await f.enable({protections:{customerLogin:true,customerRegistration:false,forgotPassword:false,adminLogin:false}});
+ assert.equal(f.module.turnstileSettings().effective,true);
+ process.env.STORE_PUBLIC_ORIGIN='https://different-shop.test';const status=f.module.turnstileSettings();assert.equal(status.enabled,true);assert.equal(status.effective,false);assert.equal(status.validatedAt,null);assert.throws(()=>f.module.publicTurnstileConfig('customer_login'),e=>e.status===503);
+});

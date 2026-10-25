@@ -6,9 +6,13 @@ Settings → Security → **Cloudflare Turnstile** controls the existing authent
 
 Create a **Managed** widget in the Cloudflare dashboard and allow the hostname displayed in settings. Widget type is a dashboard setting: this demo does not change it through account APIs or claim to detect it from Siteverify. Client rendering uses `interaction-only` appearance and starts verification only when the visitor submits a protected form.
 
-Enter the public Site Key and a new Secret Key, select the actions, then use **Test configuration**. The browser creates a `settings_test` challenge using the candidate Site Key. After password/optional enrolled TOTP reauthentication, the server verifies that token with the candidate secret, expected hostname and action. Successful tests issue a ten-minute, single-use grant bound to the exact credential fingerprint, server environment/hostname, settings version, administrator and session. Testing does not alter active configuration.
+Enter the public Site Key and a new Secret Key, select the protected actions and **Enable Turnstile**, then choose **Test and save**. A fresh `settings_test` challenge and the existing password/optional enrolled TOTP step-up validate the candidate. The server consumes a single-use test grant bound to the exact credential fingerprint, administrator/session, environment/hostname and settings version before writing encrypted credentials. Activation and validation share one credential approval. The client performs an independent status read and reports activation only after that read sees the saved version.
 
-Enable and save after the test. Initial activation, replacing an active credential, or expanding protected actions requires a fresh matching test. Secret/configuration changes and disabling protection also require the existing single-use credential reauthentication flow. A failed candidate/test leaves the active configuration unchanged. Optimistic versions reject concurrent/stale saves. No automatic enablement occurs.
+**Test configuration** remains an optional test-only action. It does **not** save keys or enable protection. A successful standalone test issues a ten-minute, single-use validation grant for a later save; that separate save still requires a fresh credential approval and, when enrolled, a fresh authenticator code. Key edits invalidate the client test result, and its expiry removes the result automatically. Test and save validates automatically when activation needs a new proof.
+
+Initial activation, replacing an active credential, or expanding protected actions always needs a fresh matching test. Secret/configuration changes and disabling protection use the existing reauthentication guard. Failed validation leaves the active configuration intact; optimistic versions reject stale saves. No automatic enablement occurs merely from filling fields, testing, or saving disabled credentials.
+
+The settings summary distinguishes **Not configured**, **Configured · protection off**, **Protection active**, and **Validation required**. Its state describes persisted configuration; **Unsaved changes** marks the draft separately. The `effective` status matches the server's hostname/credential validation, and `savedAt` plus version identify the latest stored change without exposing secrets. Each action shows whether the saved policy protects it. Enabled invalid configurations continue to fail closed. Development/Production scope and submit-time Managed verification are explained beside the controls.
 
 - Site Key and policy flags are ordinary configuration.
 - Secret Key is encrypted using the existing AES-256-GCM credential envelope, fresh IV and credential-specific authenticated context (environment, Site Key and hostname). Stored secrets never return through admin APIs. Blank saved fields retain the credential; explicit removal is available while disabling protection.
@@ -64,6 +68,14 @@ References: [server-side validation](https://developers.cloudflare.com/turnstile
 - Cloudflare/OpenNext production build: passed in an isolated checkout without local environment files or database files. Wrangler `deploy --dry-run` passed; no upload or deployment was performed.
 - Browser: Settings → Security navigation, blank secret fields, disabled unconfigured testing, administrator recovery prerequisite, centered credential reauthentication/cancellation, and desktop/390px mobile layout checked. Disabled forms did not load Cloudflare challenge frames.
 - Real Siteverify acceptance was not exercised: no actual widget credentials were supplied. No configuration, recovery operation, existing password or provider credential was changed. Protection remains disabled until explicitly configured, successfully tested and saved.
+
+## Settings reliability follow-up — 2026-10-25
+
+- Added a single **Test and save** operation with one existing credential reauthentication, followed by an independent saved-status read. Failed tests retain the active configuration; optional test-only grants still expire and remain single-use.
+- Added persisted/effective status, saved version/time, unsaved draft indicators and per-action status. No credentials, protection flags or production records were changed by this follow-up.
+- Complete regression: **714/714 passed**, including 17 server Turnstile tests and five settings UI tests. TypeScript, scoped ESLint and `git diff --check` passed.
+- Cloudflare/OpenNext build and Wrangler `deploy --dry-run` passed in an isolated checkout. No upload or deployment was performed.
+- Local desktop and 390px mobile layouts were checked. Production was inspected read-only: version 0, no configured key pair, disabled protection. This establishes the current stored state; it does not establish why an earlier configuration attempt did not persist. Real widget credentials were unavailable, so live Siteverify/activation acceptance remains unverified.
 
 ## Changed files
 

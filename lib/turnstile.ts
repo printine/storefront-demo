@@ -6,4 +6,4 @@ export type TurnstileAction=typeof TURNSTILE_ACTIONS[number];
 export type TurnstileEnvironment='development'|'production';
 export const defaultTurnstilePolicy=():TurnstilePolicy=>({customerLogin:true,customerRegistration:true,forgotPassword:true,adminLogin:false});
 export type PublicTurnstileConfig={required:boolean;action:TurnstileAction;siteKey?:string;environment:TurnstileEnvironment;mode:'managed'};
-export type TurnstileSettings={environment:TurnstileEnvironment;hostname:string;enabled:boolean;siteKey:string;protections:TurnstilePolicy;version:number;secretSource:'worker'|'database'|'none';secretHint:string|null;configured:boolean;validatedAt:number|null;recoveryReady:boolean;mode:'managed'};
+export type TurnstileSettings={environment:TurnstileEnvironment;hostname:string;enabled:boolean;siteKey:string;protections:TurnstilePolicy;version:number;effective:boolean;savedAt:number|null;secretSource:'worker'|'database'|'none';secretHint:string|null;configured:boolean;validatedAt:number|null;recoveryReady:boolean;mode:'managed'};

@@ -25,7 +25,7 @@ export function turnstileHostname(){
  try{const environment=turnstileEnvironment(),url=new URL(process.env.STORE_PUBLIC_ORIGIN||(environment==='development'?'http://localhost:3020':''));if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||url.protocol!=='https:'&&!(environment==='development'&&url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw Error();return url.hostname.toLowerCase();}catch{throw new TurnstileError(unavailable,503);}
 }
 type Config={siteKey:string;hostname:string;protections:TurnstilePolicy};
-type Row={environment:TurnstileEnvironment;enabled:number;config_json:string;secret_encrypted:string|null;version:number;validated_fingerprint:string|null;validated_at:number|null};
+type Row={environment:TurnstileEnvironment;enabled:number;config_json:string;secret_encrypted:string|null;version:number;validated_fingerprint:string|null;validated_at:number|null;updated_at:number};
 function row(){return getDb().prepare('SELECT * FROM turnstile_settings WHERE environment=?').get(turnstileEnvironment()) as Row|undefined;}
 function config(value?:Row):Config {if(!value)return {siteKey:'',hostname:turnstileHostname(),protections:defaultTurnstilePolicy()};try{const parsed=JSON.parse(value.config_json) as Config;if(typeof parsed.siteKey!=='string'||typeof parsed.hostname!=='string'||TURNSTILE_PROTECTIONS.some(key=>typeof parsed.protections?.[key]!=='boolean'))throw Error();return parsed;}catch{throw new TurnstileError(unavailable,503);}}
 export const turnstileCredentialContext=(environment:string,siteKey:string,hostname:string)=>`turnstile/${environment}/${siteKey}/${hostname}`;
@@ -36,7 +36,8 @@ const recoveryHash=(key:string)=>digest('turnstile-recovery-v1:'+turnstileEnviro
 export function turnstileRecoveryReady(){const key=recoveryKey();return Boolean(key&&!getDb().prepare('SELECT 1 FROM turnstile_recovery_consumptions WHERE environment=? AND key_hash=?').get(turnstileEnvironment(),recoveryHash(key)));}
 export function turnstileSettings():TurnstileSettings {
  const value=row(),cfg=config(value),secret=savedSecret(value,cfg),managed=Boolean(deploymentSecret('TURNSTILE_SECRET_KEY')),hostname=turnstileHostname();
- return {environment:turnstileEnvironment(),hostname,enabled:value?.enabled===1,siteKey:cfg.siteKey,protections:cfg.protections,version:value?.version??0,secretSource:managed?'worker':secret?'database':'none',secretHint:managed?null:maskedCredential(secret),configured:Boolean(cfg.siteKey&&secret),validatedAt:value?.validated_fingerprint===fingerprint(turnstileEnvironment(),cfg.siteKey,secret??'',hostname)?value.validated_at:null,recoveryReady:turnstileRecoveryReady(),mode:'managed'};
+ const configured=Boolean(cfg.siteKey&&secret),validated=Boolean(configured&&cfg.hostname===hostname&&value?.validated_fingerprint===fingerprint(turnstileEnvironment(),cfg.siteKey,secret!,hostname));
+ return {environment:turnstileEnvironment(),hostname,enabled:value?.enabled===1,siteKey:cfg.siteKey,protections:cfg.protections,version:value?.version??0,effective:Boolean(value?.enabled&&validated&&Object.values(cfg.protections).some(Boolean)),savedAt:value?.updated_at??null,secretSource:managed?'worker':secret?'database':'none',secretHint:managed?null:maskedCredential(secret),configured,validatedAt:validated?value?.validated_at??null:null,recoveryReady:turnstileRecoveryReady(),mode:'managed'};
 }
 function protectedAction(action:TurnstileAction,policy:TurnstilePolicy){return action==='customer_google'?policy.customerLogin||policy.customerRegistration:action==='customer_login'?policy.customerLogin:action==='customer_registration'?policy.customerRegistration:action==='forgot_password'?policy.forgotPassword:action==='admin_login'?policy.adminLogin:false;}
 export function publicTurnstileConfig(action:TurnstileAction):PublicTurnstileConfig {
@@ -102,6 +103,15 @@ export async function saveTurnstileSettings(request:NextRequest,input:Record<str
   getDb().prepare(`INSERT INTO turnstile_settings VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(environment) DO UPDATE SET enabled=excluded.enabled,config_json=excluded.config_json,secret_encrypted=excluded.secret_encrypted,version=excluded.version,validated_fingerprint=excluded.validated_fingerprint,validated_at=excluded.validated_at,updated_at=excluded.updated_at,updated_by=excluded.updated_by`).run(next.environment,input.enabled?1:0,JSON.stringify({siteKey:next.siteKey,hostname:next.hostname,protections}),encrypted,Number(input.version)+1,verifiedAt?next.fingerprint:null,verifiedAt,now(),actor.id);
   getDb().prepare('INSERT INTO admin_security_events VALUES(?,?,?,?)').run(randomUUID(),actor.id,'turnstile_settings_changed:'+next.environment,Math.floor(now()/1000));
  });return turnstileSettings();
+}
+/** A single step-up validates a candidate and saves it; the existing proof still binds the exact keys/session/version. */
+export async function testAndSaveTurnstileSettings(request:NextRequest,input:Record<string,unknown>,actor:AdminRecord){
+ if(Object.keys(input).some(key=>!['action','version','enabled','siteKey','secretKey','protections','turnstileToken'].includes(key))||input.action!=='test_and_save'||input.enabled!==true)throw new TurnstileError('Choose an enabled configuration to test and save.',400);
+ const policy=input.protections;if(!policy||typeof policy!=='object'||Array.isArray(policy)||Object.keys(policy).some(key=>!TURNSTILE_PROTECTIONS.includes(key as keyof TurnstilePolicy))||TURNSTILE_PROTECTIONS.some(key=>typeof (policy as Record<string,unknown>)[key]!=='boolean'))throw new TurnstileError('Choose valid protection settings.',400);
+ if(!Object.values(policy).some(Boolean))throw new TurnstileError('Choose at least one protected action.',400);
+ if((policy as TurnstilePolicy).adminLogin&&!turnstileRecoveryReady())throw new TurnstileError('Configure a fresh deployment-managed TURNSTILE_ADMIN_RECOVERY_KEY before protecting administrator sign-in.',409);
+ const verified=await testTurnstileConfiguration(request,{action:'test',version:input.version,siteKey:input.siteKey,...(input.secretKey!==undefined?{secretKey:input.secretKey}:{}),turnstileToken:input.turnstileToken},actor);
+ return saveTurnstileSettings(request,{version:input.version,enabled:true,siteKey:input.siteKey,...(input.secretKey!==undefined?{secretKey:input.secretKey}:{}),protections:input.protections,validation:verified.validation},actor);
 }
 /** Explicit operator recovery only: it issues no browser session and changes no payment security. */
 export function recoverTurnstileAdmin(request:NextRequest,input:Record<string,unknown>){

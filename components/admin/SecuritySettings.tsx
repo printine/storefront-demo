@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Check, Copy, Download, ShieldCheck, Smartphone } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Copy, Download, ShieldCheck, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { AuthenticatorEnrollment, PaymentSecurityStatus, SecuritySettingsResult } from "@/lib/payment-security";
 import { DemoPrivateNotice, useAdminCanWrite, useAdminReadOnly } from "./AdminAccess";
 import styles from "./SecuritySettings.module.css";
+import { QRCodeSVG } from "qrcode.react";
 
 type Action = "start_enrollment" | "set_protection" | "regenerate_codes" | "start_recovery" | "remove_authenticator";
 const actionTitles: Record<Action, string> = {
@@ -35,10 +36,11 @@ function AuthorizedSecuritySettings() {
   const [action, setAction] = useState<Action | null>(null);
   const [password, setPassword] = useState(""), [code, setCode] = useState(""), [recoveryCode, setRecoveryCode] = useState("");
   const [setupCode, setSetupCode] = useState("");
-  const [enrollment, setEnrollment] = useState<Pick<AuthenticatorEnrollment, "secret" | "expiresAt"> | null>(null);
+  const [enrollment, setEnrollment] = useState<AuthenticatorEnrollment | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [error, setError] = useState(""), [dialogError, setDialogError] = useState(""), [message, setMessage] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const verificationError = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +54,9 @@ function AuthorizedSecuritySettings() {
     if (action && !dialog.current?.open) dialog.current?.showModal();
     else if (!action && dialog.current?.open) dialog.current.close();
   }, [action]);
+  useEffect(() => {
+    if (dialogError) verificationError.current?.focus();
+  }, [dialogError]);
   useEffect(() => {
     if (!enrollment) return;
     const timer = window.setTimeout(() => { setEnrollment(null); setSetupCode(""); setStatus(previous => previous ? { ...previous, pendingSetup: false } : previous); setMessage("The setup key expired. Start a new setup to continue."); }, Math.max(0, enrollment.expiresAt * 1000 - Date.now()));
@@ -89,9 +94,9 @@ function AuthorizedSecuritySettings() {
     try {
       if (currentAction === "start_enrollment" || currentAction === "start_recovery") {
         const result = await adminRequest<AuthenticatorEnrollment>("/settings/security", { method: "POST", body: JSON.stringify(body) });
-        setEnrollment({ secret: result.secret, expiresAt: result.expiresAt }); setSetupCode(""); setRecoveryCodes([]);
+        setEnrollment({ secret: result.secret, otpAuthUri: result.otpAuthUri, expiresAt: result.expiresAt }); setSetupCode(""); setRecoveryCodes([]);
         setStatus(previous => previous ? { ...previous, pendingSetup: true, recoveryCodesRemaining: currentAction === "start_recovery" ? Math.max(0, previous.recoveryCodesRemaining - 1) : previous.recoveryCodesRemaining } : previous);
-        setMessage("Add the setup key to your authenticator, then enter its code to finish. Existing payment protection stays in effect.");
+        setMessage("Scan the QR code with your authenticator, then enter its code to finish. Existing payment protection stays in effect.");
       } else {
         const result = await adminRequest<SecuritySettingsResult>("/settings/security", { method: "POST", body: JSON.stringify(body) });
         acceptStatus(result);
@@ -101,7 +106,10 @@ function AuthorizedSecuritySettings() {
             : "Authenticator removed.");
       }
       setAction(null);
-    } catch (cause) { setDialogError(failureMessage(cause)); }
+    } catch (cause) {
+      const message = failureMessage(cause);
+      setDialogError(currentAction === "start_enrollment" && !status.authenticatorEnabled && message.startsWith("Verification failed") ? "Check your account password and try again." : message);
+    }
     finally { setBusy(false); }
   }
   async function confirmSetup(event: FormEvent<HTMLFormElement>) {
@@ -127,7 +135,7 @@ function AuthorizedSecuritySettings() {
   }
   const needsCode = Boolean(action && action !== "start_recovery" && (action !== "start_enrollment" || status?.authenticatorEnabled));
   return <section className={styles.page}><SecurityHeader />
-    {error && <div className="err" role="alert">{error}</div>}
+    {error && <div className={styles.error} role="alert"><AlertCircle size={18} aria-hidden="true" /><div><strong>Unable to update payment security</strong><p>{error}</p></div></div>}
     {message && <div className={styles.notice} role="status">{message}</div>}
     {loading ? <div className="box muted" role="status">Loading payment security…</div> : !status ? <div className="box"><p className="muted">Payment security could not be loaded.</p><button className="btn" onClick={reload} disabled={busy}>Retry</button></div> : <>
       <div className={`box ${styles.card}`}>
@@ -150,10 +158,18 @@ function AuthorizedSecuritySettings() {
       </div>
       {status.pendingSetup && <div className={`box ${styles.card}`}>
         <div className={styles.sectionHead}><h2>Finish authenticator setup</h2><span className={styles.badge}>Pending verification</span></div>
-        {enrollment ? <><p className="muted">In your authenticator app, add a time-based key with 6 digits and a 30-second period (SHA-1).</p>
-          <label className={styles.hint} htmlFor="authenticator-key">Setup key · shown once</label><div className={styles.secretRow}><code id="authenticator-key" className={styles.secret}>{enrollment.secret}</code><button className="btn" onClick={() => copy(enrollment.secret, "Setup key copied.")}><Copy size={14} aria-hidden="true" /> Copy</button></div>
-          <p className={styles.hint}>Expires {timestamp(enrollment.expiresAt)}. Keep this key private. It will be hidden after verification or when you leave this page.</p>
-        </> : <p className="muted">If you already added the setup key, enter its code below. To get a new key, restart setup with your password{status.authenticatorEnabled ? " and current authenticator code" : ""}.</p>}
+        {enrollment ? <div className={styles.setupGuide}>
+          <div className={styles.qrFrame}><QRCodeSVG value={enrollment.otpAuthUri} size={224} level="M" marginSize={4} bgColor="#ffffff" fgColor="#17202a" role="img" aria-label="Authenticator setup QR code" /></div>
+          <div className={styles.setupInstructions}>
+            <h3>Scan with your authenticator</h3>
+            <p className="muted">Open your authenticator app, choose to add an account, and scan this QR code. Enter the 6-digit code below to finish.</p>
+            <details className={styles.manualSetup}><summary>Can’t scan? Enter a setup key instead</summary>
+              <p className={styles.hint}>Choose a time-based key: 6 digits, a 30-second period and SHA-1.</p>
+              <label className={styles.hint} htmlFor="authenticator-key">Setup key · shown once</label><div className={styles.secretRow}><code id="authenticator-key" className={styles.secret}>{enrollment.secret}</code><button className="btn" type="button" onClick={() => copy(enrollment.secret, "Setup key copied.")}><Copy size={14} aria-hidden="true" /> Copy</button></div>
+            </details>
+            <p className={styles.hint}>Expires {timestamp(enrollment.expiresAt)}. Keep the QR code and setup key private. Both disappear after verification or when you leave this page.</p>
+          </div>
+        </div> : <p className="muted">If you already added the setup key, enter its code below. To get a new key, restart setup with your password{status.authenticatorEnabled ? " and current authenticator code" : ""}.</p>}
         <form onSubmit={confirmSetup}><label className="field"><span>Authenticator code</span><input className="input" aria-label="Setup authenticator code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={setupCode} onChange={event => setSetupCode(event.target.value)} required disabled={busy} /></label>
           <div className={styles.formActions}><button className="btn" type="button" disabled={busy} onClick={() => { setEnrollment(null); setSetupCode(""); begin("start_enrollment"); }}>Restart setup</button><button className="btn primary" disabled={busy || !/^[0-9]{6}$/.test(setupCode)}>Verify authenticator</button></div>
         </form>
@@ -168,10 +184,10 @@ function AuthorizedSecuritySettings() {
       <p className={styles.hint}>Customer Stripe Checkout is independent of this setting. Automatic or unattended fulfillment payments are not enabled by these controls.</p>
     </>}
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="security-action-title" onCancel={event => { event.preventDefault(); closeDialog(); }} onClose={closeDialog}>
-      {action && <form onSubmit={verifyAction}>
+      {action && <form onSubmit={verifyAction} aria-describedby={dialogError ? "security-verification-error" : undefined}>
         <h2 id="security-action-title">{actionTitles[action]}</h2>
         <p className="muted">{action === "start_recovery" ? "Enter your password and one unused recovery code. This starts authenticator replacement and keeps payment protection active." : action === "regenerate_codes" ? "Your existing recovery codes will stop working. Verify your identity to generate a new set." : action === "set_protection" ? `Verify your identity to ${draftProtection ? "enable" : "disable"} mandatory payment verification.` : action === "remove_authenticator" ? "Removing your authenticator also invalidates its recovery codes." : "Verify your identity before receiving a new authenticator setup key."}</p>
-        {dialogError && <div className="err" role="alert">{dialogError}</div>}
+        {dialogError && <div ref={verificationError} id="security-verification-error" className={styles.error} role="alert" tabIndex={-1}><AlertCircle size={18} aria-hidden="true" /><div><strong>Verification failed</strong><p>{dialogError}</p></div></div>}
         <label className="field"><span>Account password</span><input className="input" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required maxLength={128} disabled={busy} /></label>
         {needsCode && <label className="field"><span>Authenticator code</span><input className="input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value)} required disabled={busy} /></label>}
         {action === "start_recovery" && <label className="field"><span>Recovery code</span><input className="input" type="password" autoComplete="off" maxLength={80} value={recoveryCode} onChange={event => setRecoveryCode(event.target.value)} required disabled={busy} /></label>}
