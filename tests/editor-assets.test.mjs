@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {NextRequest} from 'next/server.js';
 import ts from 'typescript';
 const version='a'.repeat(64),requestId='req_'+'b'.repeat(32);
-function fixture(t){
+function fixture(t,{realAuth=false}={}){
  const oldOrigin=process.env.STORE_PUBLIC_ORIGIN;process.env.STORE_PUBLIC_ORIGIN='https://shop.test';
  t.after(()=>{if(oldOrigin===undefined)delete process.env.STORE_PUBLIC_ORIGIN;else process.env.STORE_PUBLIC_ORIGIN=oldOrigin;});
  const db=new DatabaseSync(':memory:');db.exec(readFileSync('db/schema.sql','utf8'));t.after(()=>db.close());
@@ -29,7 +29,7 @@ function fixture(t){
    if(!id.startsWith('.')&&!id.startsWith('@/'))return require(id);
    const path=id.startsWith('@/')?resolve(id.slice(2)+'.ts'):resolve(dirname(file),id.endsWith('.ts')?id:id+'.ts');
    if(path===resolve('lib/server/db.ts'))return {getDb:()=>db};
-   if(path===resolve('lib/server/auth.ts'))return {customerFromRequest:()=>state.customer};
+   if(path===resolve('lib/server/auth.ts')&&!realAuth)return {customerFromRequest:()=>state.customer};
    if(path===resolve('lib/server/printine.ts'))return {PrintineApiError,apiBaseUrl:()=>state.connection.apiBaseUrl,connectionStatus:()=>state.connection,
     printineRequest:async(path,init)=>{state.calls.push({path,init});return state.reply(path,init);}};
    return load(path);
@@ -85,7 +85,8 @@ test('binary files stream before completion with exact bytes/MIME, without inter
 
 test('missing sessions, forged guest cookies, other Apps/environments and unpublished products cannot read assets',async t=>{
  const f=fixture(t);
- for(const name of ['Authorization','x-printine-app-id','x-printine-workspace-id','x-printine-service-token','x-printine-scopes'])assert.equal((await f.api.proxyEditorAssets(f.request('/api/v1/editor/fonts',{[name]:'forged'}),['fonts'])).status,403);
+ assert.equal((await f.api.proxyEditorAssets(f.request('/api/v1/editor/fonts',{authorization:'forged'}),['fonts'])).status,401);
+ for(const name of ['x-printine-app-id','x-printine-workspace-id','x-printine-service-token','x-printine-scopes'])assert.equal((await f.api.proxyEditorAssets(f.request('/api/v1/editor/fonts',{[name]:'forged'}),['fonts'])).status,403);
  assert.equal((await f.api.proxyEditorAssets(new NextRequest('https://shop.test/api/v1/editor/fonts'),['fonts'])).status,401);
  assert.equal((await f.api.proxyEditorAssets(f.request('/api/v1/editor/fonts',{cookie:'printine_customization_guest='+'z'.repeat(43)}),['fonts'])).status,401);
  for(const key of ['appId','environment']){const old=f.state.connection[key];f.state.connection[key]='other';assert.equal((await f.get('/api/v1/editor/fonts')).status,401);f.state.connection[key]=old;}
@@ -188,4 +189,102 @@ test('a cancelled waiting read never reaches Gateway or consumes a permit',async
  const controller=new AbortController(),request=new NextRequest('https://shop.test'+path,{signal:controller.signal,headers:{cookie:`printine_customization_guest=${f.token}`}});
  const queued=f.api.proxyEditorAssets(request,path.slice('/api/v1/editor/'.length).split('?')[0].split('/'));await new Promise(resolve=>setImmediate(resolve));controller.abort();
  assert.equal((await queued).status,408);assert.equal(f.state.calls.length,12);await Promise.all(responses.map(r=>r.body.cancel()));
+});
+
+
+// Use the real account/token verifier and an isolated SQLite database here.
+function nativeFixture(t) {
+ const f=fixture(t,{realAuth:true});
+ for(const id of ['alice','bob'])f.db.prepare(`INSERT INTO customers
+  (id,first_name,last_name,email,created_at,updated_at) VALUES(?,?,?,?,1,1)`)
+  .run(id,id,'Buyer',`${id}@example.invalid`);
+ const tokens=f.load(resolve('lib/server/app-tokens.ts'));
+ const auth=f.load(resolve('lib/server/auth.ts'));
+ const pair=tokens.createAppSession('alice');
+ const read=(path,authorization=`Bearer ${pair.accessToken}`,headers={})=>{
+  const url=new URL(path,'https://shop.test');
+  const request=new NextRequest(url,{headers:{authorization,...headers}});
+  return f.api.proxyEditorAssets(request,url.pathname.slice('/api/v1/editor/'.length).split('/'));
+ };
+ const ownDraft=()=>f.db.exec("UPDATE customization_drafts SET owner_kind='customer',owner_id='alice'");
+ return {...f,tokens,auth,pair,read,ownDraft};
+}
+
+test('real native Bearer reads lists and files only with its owned draft; credentials never reach Gateway',async t=>{
+ const f=nativeFixture(t);f.ownDraft();
+ for(const kind of ['fonts','shapes','clipart-categories','cliparts']) {
+  const response=await f.read(`/api/v1/editor/${kind}`);
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{success:true,data:[]});
+ }
+ const bytes=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+ f.state.reply=()=>new Response(bytes,{headers:{'content-type':'image/svg+xml'}});
+ const response=await f.read(`/api/v1/editor/shapes/item/file/asset.svg?v=${version}`);
+ assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+ assert.equal(response.headers.get('authorization'),null);assert.equal(response.headers.get('set-cookie'),null);
+ for(const call of f.state.calls) {
+  assert.equal(call.init.headers,undefined);assert.equal(call.init.redirect,'manual');
+  assert.ok(!JSON.stringify(call).includes(f.pair.accessToken));
+ }
+});
+
+test('native authentication never falls back to valid browser or guest cookies',async t=>{
+ const f=nativeFixture(t),browser=f.auth.createCustomerSession('alice');f.ownDraft();
+ const headers={cookie:`printine_customer_session=${browser.token}; printine_customization_guest=${f.token}`};
+ const cases=['Basic invalid','Bearer invalid',`Bearer pat_${'z'.repeat(43)}`,`Bearer ${f.pair.refreshToken}`,`Bearer ${browser.token}`];
+ for(const value of cases)assert.equal((await f.read('/api/v1/editor/fonts',value,headers)).status,401);
+ f.db.prepare('UPDATE customer_app_tokens SET access_expires_at=0').run();
+ assert.equal((await f.read('/api/v1/editor/fonts',undefined,headers)).status,401);
+ const rotated=f.tokens.refreshAppSession(f.pair.refreshToken).tokens;
+ assert.equal((await f.read('/api/v1/editor/fonts')).status,401);
+ assert.equal((await f.read('/api/v1/editor/fonts',`Bearer ${rotated.accessToken}`)).status,200);
+ f.tokens.revokeAppAccessToken(rotated.accessToken);
+ assert.equal((await f.read('/api/v1/editor/fonts',`Bearer ${rotated.accessToken}`,headers)).status,401);
+ const disabled=f.tokens.createAppSession('alice');f.db.exec("UPDATE customers SET status='disabled' WHERE id='alice'");
+ assert.equal((await f.read('/api/v1/editor/fonts',`Bearer ${disabled.accessToken}`,headers)).status,401);
+ assert.equal(f.state.calls.length,1);
+});
+
+test('real browser and guest cookies retain access without native Authorization',async t=>{
+ const f=nativeFixture(t);
+ assert.equal((await f.get('/api/v1/editor/fonts')).status,200);
+ f.ownDraft();const browser=f.auth.createCustomerSession('alice');
+ const request=new NextRequest('https://shop.test/api/v1/editor/fonts',{headers:{
+  cookie:`printine_customer_session=${browser.token}`,origin:'https://shop.test','sec-fetch-site':'same-origin'}});
+ assert.equal((await f.api.proxyEditorAssets(request,['fonts'])).status,200);
+});
+
+test('valid native Bearer still cannot bypass owner, App/environment, publication or scope checks',async t=>{
+ const f=nativeFixture(t);
+ // A token alone cannot use the fixture guest's draft.
+ assert.equal((await f.read('/api/v1/editor/fonts')).status,401);
+ f.ownDraft();const bob=f.tokens.createAppSession('bob');
+ assert.equal((await f.read('/api/v1/editor/fonts',`Bearer ${bob.accessToken}`)).status,401);
+ for(const key of ['appId','environment']) {
+  const old=f.state.connection[key];f.state.connection[key]='other';
+  assert.equal((await f.read('/api/v1/editor/fonts')).status,401);f.state.connection[key]=old;
+ }
+ f.db.exec("UPDATE store_products SET status='draft'");
+ assert.equal((await f.read('/api/v1/editor/fonts')).status,401);
+ f.db.exec("UPDATE store_products SET status='published'");f.state.connection.scopes=[];
+ assert.equal((await f.read('/api/v1/editor/fonts')).status,403);assert.equal(f.state.calls.length,0);
+});
+
+test('browser Bearer requests and Printine identity headers remain rejected with a valid native token',async t=>{
+ const f=nativeFixture(t);f.ownDraft();
+ for(const headers of [
+  {origin:'https://shop.test'}, {origin:'https://evil.test'}, {'sec-fetch-site':'same-origin'},
+  {'sec-fetch-site':'none'}, {'sec-fetch-site':'cross-site'},
+  ...['x-printine-app-id','x-printine-workspace-id','x-printine-service-token','x-printine-scopes']
+   .map(name=>({[name]:'forged'})),
+ ])assert.equal((await f.read('/api/v1/editor/fonts',undefined,headers)).status,403);
+ assert.equal(f.state.calls.length,0);
+});
+
+test('native reads recheck draft ownership after the upstream response arrives',async t=>{
+ const f=nativeFixture(t);f.ownDraft();
+ f.state.reply=()=>{
+  f.db.exec('DELETE FROM customization_drafts');return Response.json({success:true,data:[]});
+ };
+ assert.equal((await f.read('/api/v1/editor/fonts')).status,401);
+ assert.equal(f.state.calls.length,1);
 });

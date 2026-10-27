@@ -28,7 +28,7 @@
 | `/api/v1/editor/{shapes,cliparts}/{id}/{file,thumbnail}/{filename}` | 图形/插画二进制 |
 | `/api/v1/editor/clipart-categories/{id}/thumbnail/{filename}` | 分类缩略图 |
 
-只支持 GET，HEAD 和其他方法不读取上游。列表允许 search、page、limit，cliparts 另允许 category_id；文件只允许唯一的 `v=<64 lowercase hex>`。拒绝未知/重复参数、超范围分页、路径穿越、编码分隔符、任意 URL、非目录资源及调用者身份伪造。浏览器 Authorization 和 `x-printine-*` 身份/服务头被拒绝；Cookie 只供本地会话校验，未转发。
+只支持 GET，HEAD 和其他方法不读取上游。列表允许 search、page、limit，cliparts 另允许 category_id；文件只允许唯一的 `v=<64 lowercase hex>`。拒绝未知/重复参数、超范围分页、路径穿越、编码分隔符、任意 URL、非目录资源及调用者身份伪造。浏览器来源的 Authorization 和 `x-printine-*` 身份/服务头被拒绝。原生 App 可使用经店铺本地校验的 Bearer access token；Cookie 与 Bearer 只供本地会话校验，均不转发到 Gateway。
 
 成功响应仍为 `success/data`，保留 `pagination.total_pages`、tag 对象、nullable thumbnail 和分类嵌套 cliparts。字体和分类不强制追加分页。仅在声明的 URL 字段中将经过白名单验证的固定 Gateway origin 映射为配置的店铺 origin，保留路径、真实后缀及 v，不拼 R2 key。
 
@@ -76,3 +76,16 @@ node scripts/preview-editor-assets.mjs
 ## 依赖基线说明
 
 `package.json` 固定 `@printine/pod-editor` 为 `0.1.13`，`pnpm-lock.yaml` 从旧 sibling link 更新为正式注册表包，并记录完整性摘要。已在隔离目录用 `pnpm install --frozen-lockfile` 全新安装和 `pnpm build:cloudflare` 构建，不依赖普通目录已有 node_modules 或临时 npm pack 包。既有独立脏文件 `package-lock.json` 未纳入本次依赖更新；本次可复现构建使用 pnpm 锁文件。
+
+
+## 原生 App Bearer 兼容（2026-10-27）
+
+`/api/v1/editor/*` 的素材目录与文件代理支持现有 App 登录接口签发的 `Authorization: Bearer pat_...`，复用 `customerFromRequest` 校验 access token 的有效期、轮换/撤销状态及账户状态。无效或过期的 Bearer 返回 401，App 可走既有单次刷新后重试流程；带有 Authorization 时不会回退到有效的登录或游客 Cookie。
+
+该入口的 Bearer 请求用于原生网络客户端，不携带 `Origin` 或 `Sec-Fetch-Site`；带这些浏览器来源头的 Bearer 请求返回 403，浏览器继续使用原有顾客 Cookie 或 `printine_customization_guest`。`x-printine-*` 身份头继续拒绝。这些头检查不代替 Token 校验。
+
+通过身份校验后，账户仍须拥有当前已发布 Full Custom 商品的有效草稿；App/environment、冻结模型/版本、SKU、连接权限、限流、固定上游与文件大小规则不变。客户端 Bearer、Cookie 不传给 Gateway，也不回传到响应中。不新增依赖、数据库迁移或配置，不部署、不变更线上 App Key。
+
+回归使用内存 SQLite、真实 App Token/账户校验和模拟 Gateway，覆盖原生目录/文件读取、过期刷新、轮换/撤销/禁用、无效 Bearer 不回退 Cookie、跨账户与无草稿拒绝、Web/游客 Cookie 兼容及凭据不外传。
+
+本轮检查：`node --test tests/editor-assets.test.mjs tests/editor-assets-client.test.mjs tests/editor-colors.test.mjs tests/app-auth.test.mjs` **44/44 通过**；`tsc --noEmit --incremental false` 和受影响文件 ESLint 通过。未部署或进行线上素材正向验收。

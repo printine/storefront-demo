@@ -104,3 +104,8 @@ Schema version 45 adds `customer_app_sessions` and `customer_app_tokens` using a
 - TypeScript and affected-file ESLint pass.
 - Next.js production build includes all three routes; OpenNext Cloudflare Worker build also passes. Temporary build databases are used.
 - Full test run: 443/446 pass. The same three failures reproduce from the unchanged Git HEAD: two existing empty-BLOB/streaming storage tests on this machine, plus an integration test requiring the absent sibling `printine-fulfillment-center` project. The installed Node is 22.23.4; the project's documented runtime target is Node 24.15+.
+
+
+## Editor asset proxy
+
+The editor list/file proxy at `/api/v1/editor/*` also accepts a verified native Bearer access token. It still requires an owned published Full Custom editing draft, the current App/environment and `assets:read`. Invalid/expired Bearer credentials return 401 without falling back to cookies. Browser callers keep using cookies; Bearer requests carrying `Origin` or `Sec-Fetch-Site` and client `x-printine-*` identity headers are rejected. Neither account cookies nor native Bearer credentials are forwarded to Gateway. See [the editor asset proxy contract](pod-editor-assets-proxy.md#原生-app-bearer-兼容2026-10-27).

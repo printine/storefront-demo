@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
+import { customerFromRequest } from "./auth";
 import { customizationOwners, type CustomizationOwner } from "./customization-drafts";
 import { apiBaseUrl, connectionStatus, printineRequest, PrintineApiError } from "./printine";
 import { getDb } from "./db";
@@ -183,8 +184,15 @@ function assetFailure(cause: unknown): Response {
 export async function proxyEditorAssets(request: NextRequest, parts: string[]) {
   let release: (() => void) | undefined, streaming = false, upstream: Response | undefined;
   try {
-    if ([...request.headers.keys()].some(key => key === "authorization" || key.startsWith("x-printine-")))
-      throw new EditorAssetError("Browser credentials and Printine identity headers are not accepted by this shop proxy.", 403);
+    if ([...request.headers.keys()].some(key => key.startsWith("x-printine-")))
+      throw new EditorAssetError("Printine identity headers are not accepted by this shop proxy.", 403);
+    if (request.headers.has("authorization")) {
+      // Native identity is verified locally; browser callers keep using cookies.
+      if (request.headers.has("origin") || request.headers.has("sec-fetch-site"))
+        throw new EditorAssetError("Browser Bearer credentials are not accepted by this shop proxy.", 403);
+      if (!customerFromRequest(request))
+        throw new EditorAssetError("The App session is invalid or expired. Sign in again.", 401, "EDITOR_SESSION_REQUIRED");
+    }
     if (request.method !== "GET") throw new EditorAssetError("Only GET is supported.", 405);
     const shopOrigin = editorAssetsShopOrigin();
     const configured = new URL(shopOrigin), host = request.headers.get("host");
