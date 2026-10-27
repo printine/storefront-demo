@@ -24,6 +24,8 @@ The SQLite file defaults to `data/printine.sqlite` relative to the project root 
 
 ## Accounts and permissions
 
+An optional public read-only visitor mode is separate from these staff accounts. It is disabled by default and shows current store data with server-side privacy projections. See [Public read-only admin demo](admin-readonly-demo.md) for its opt-in configuration and access boundaries.
+
 | Role | Customer list/detail | Edit customers | Manage admin users | Own profile and password |
 | --- | --- | --- | --- | --- |
 | Owner | Yes | Yes | Yes | Yes |

@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { PRODUCTS } from "@/lib/catalog";
 import { adminFromRequest } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const body = await bodyObject(request);
@@ -26,3 +27,5 @@ export async function POST(request: NextRequest) {
   const offset = (Number(page) - 1) * Number(pageSize);
   return json({ items: matches.slice(offset, offset + Number(pageSize)).map((product) => ({ id: product.id, title: product.title, category: product.category, fromPrice: Number.isFinite(product.fromPrice) ? product.fromPrice : null, imageUrl: product.imageUrl, status: product.status, selected: selected.has(product.id) })), total: matches.length, page, pageSize });
 }
+
+export const POST = adminRoute(handlePOST);

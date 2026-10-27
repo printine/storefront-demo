@@ -11,6 +11,7 @@ import { listAddresses } from "@/lib/customer-addresses";
 import { normalizeCountryCode } from "@/lib/countries";
 import { getShippingQuotes, listShippingDestinations, type CheckoutShippingOption } from "@/lib/shipping-client";
 import type { Address } from "@/lib/types";
+import { prepareCartOrderPreviews } from "@/lib/prepare-order-previews";
 import { ProductPlaceholder } from "@/components/ProductArtwork";
 import { STRIPE_PENDING_KEY } from "@/lib/checkout-payment";
 
@@ -108,6 +109,7 @@ export default function CheckoutPage() {
     ...(item.personalizationMode === "full_custom" || item.personalizationMode === "easy_customize" ? { personalizationMode: item.personalizationMode,
       designSessionId: item.designSessionId, designReference: item.designReference } : {}) }));
   const shippingCartKey = JSON.stringify(shippingCart);
+  useEffect(() => { if (authReady && !cartSyncError) void prepareCartOrderPreviews(JSON.parse(shippingCartKey)).catch(() => {}); }, [authReady, cartSyncError, shippingCartKey]);
   const requestKey = JSON.stringify([shippingCartKey, addr.country, addr.state, addr.postal, quoteRefresh]);
   const destinationAvailable = countries.some((country) => country.code === addr.country);
   const currentOptions = quotedRequestKey === requestKey ? shippingOptions : [];
@@ -158,8 +160,14 @@ export default function CheckoutPage() {
       setIdem(key);
       const accessToken = guestToken || `gst_${crypto.randomUUID()}`;
       setGuestToken(accessToken);
-      const response = await fetch("/api/store/orders", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ cart: shippingCart, quoteId: selectedOption.quoteId, email, address: { ...addr, phone: phone || addr.phone }, idempotencyKey: key, accessToken }) });
-      const result = await response.json() as { order?: { orderNo: string }; accessToken?: string; checkoutUrl?: string; error?: string; restart?: boolean };
+      const sendOrder = () => fetch("/api/store/orders", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "x-printine-request": "1" }, body: JSON.stringify({ cart: shippingCart, quoteId: selectedOption.quoteId, email, address: { ...addr, phone: phone || addr.phone }, idempotencyKey: key, accessToken }) });
+      let response = await sendOrder();
+      let result = await response.json() as { order?: { orderNo: string }; accessToken?: string; checkoutUrl?: string; error?: string; restart?: boolean; code?: string };
+      if (!response.ok && result.code === "CHECKOUT_PREVIEW_REQUIRED") {
+        await prepareCartOrderPreviews(shippingCart);
+        if (latestRequestKey.current !== requestKey) throw new Error("Your cart or address changed. Review the updated delivery options.");
+        response = await sendOrder(); result = await response.json();
+      }
       if (result.restart) { setIdem(""); setGuestToken(""); }
       if (!response.ok || !result.order || !result.accessToken) throw new Error(result.error || "Order could not be saved.");
       if (result.checkoutUrl) {

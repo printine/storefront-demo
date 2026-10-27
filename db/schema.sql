@@ -714,3 +714,183 @@ CREATE TABLE IF NOT EXISTS printine_webhook_logs (
 );
 CREATE INDEX IF NOT EXISTS printine_webhook_logs_received ON printine_webhook_logs(received_at DESC);
 CREATE INDEX IF NOT EXISTS printine_webhook_logs_app_test ON printine_webhook_logs(app_id,environment,is_test,received_at DESC);
+
+-- Admin-only version metadata. Storefront, drafts and frozen orders never read it.
+CREATE TABLE IF NOT EXISTS admin_model_update_checks (
+  model_id TEXT NOT NULL, app_id TEXT NOT NULL, environment TEXT NOT NULL,
+  latest_version INTEGER, checked_at INTEGER, attempted_at INTEGER NOT NULL,
+  error TEXT,
+  PRIMARY KEY (model_id, app_id, environment)
+);
+
+-- Immutable display thumbnails only; original previews and artwork remain unchanged.
+CREATE TABLE IF NOT EXISTS customization_order_previews (
+  design_id TEXT NOT NULL, revision INTEGER NOT NULL, source_sha256 TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/webp')),
+  bytes BLOB NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(design_id, revision),
+  FOREIGN KEY (design_id, revision) REFERENCES customization_previews(draft_id, revision) ON DELETE CASCADE
+);
+
+-- Immutable display thumbnails only; original previews and artwork remain unchanged.
+CREATE TABLE IF NOT EXISTS easy_cart_order_previews (
+  design_id TEXT NOT NULL, revision INTEGER NOT NULL, source_sha256 TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK(mime_type IN ('image/png','image/webp')),
+  bytes BLOB NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(design_id, revision),
+  FOREIGN KEY (design_id) REFERENCES easy_customization_snapshots(id) ON DELETE CASCADE
+);
+
+
+-- Merchant settings and per-admin factors. No plaintext authentication secrets.
+CREATE TABLE IF NOT EXISTS store_pricing_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), config_json TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS store_payment_security_policy (
+ id INTEGER PRIMARY KEY CHECK(id=1), require_2fa INTEGER NOT NULL DEFAULT 0 CHECK(require_2fa IN (0,1)),
+ version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_payment_security (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+ encrypted_secret TEXT, last_step INTEGER NOT NULL DEFAULT -1, credential_version INTEGER NOT NULL DEFAULT 1,
+ recovery_hashes_json TEXT NOT NULL DEFAULT '[]', pending_encrypted_secret TEXT,
+ pending_expires_at INTEGER, pending_session_hash TEXT, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_security_attempts (
+ user_id TEXT PRIMARY KEY REFERENCES admin_users(id) ON DELETE CASCADE,
+ window_start INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, blocked_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS admin_payment_authorizations (
+ token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES admin_sessions(token_hash) ON DELETE CASCADE,
+ intent_id TEXT NOT NULL REFERENCES printine_payment_intents(id),
+ binding_hash TEXT NOT NULL, order_id TEXT NOT NULL, fulfillment_order_id TEXT NOT NULL,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>=0), currency TEXT NOT NULL CHECK(length(currency)=3),
+ action TEXT NOT NULL CHECK(action='manual_fulfillment_payment'),
+ policy_version INTEGER NOT NULL, credential_version INTEGER NOT NULL,
+ expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_payment_authorizations_expiry ON admin_payment_authorizations(expires_at);
+CREATE TABLE IF NOT EXISTS admin_security_events (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+
+-- Phase 3: factual reconciliation and private, durable notification outbox.
+CREATE TABLE IF NOT EXISTS order_payment_financials (
+ order_id TEXT PRIMARY KEY REFERENCES demo_orders(id), payment_intent_id TEXT NOT NULL UNIQUE,
+ currency TEXT NOT NULL, captured_minor INTEGER NOT NULL CHECK(captured_minor>=0),
+ refunded_minor INTEGER, fee_minor INTEGER, fee_currency TEXT,
+ refunds_pending INTEGER NOT NULL DEFAULT 0, disputed INTEGER NOT NULL DEFAULT 0,
+ refunds_json TEXT NOT NULL DEFAULT '[]', source_reference TEXT NOT NULL,
+ reconciled_at INTEGER, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS financial_sync_jobs (
+ order_id TEXT PRIMARY KEY REFERENCES demo_orders(id), state TEXT NOT NULL DEFAULT 'pending',
+ generation INTEGER NOT NULL DEFAULT 1, attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_at INTEGER NOT NULL, lease_until INTEGER, lease_token TEXT, last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS financial_jobs_due ON financial_sync_jobs(state,next_attempt_at);
+-- Only actual externally evidenced direct costs belong here; no automatic estimates.
+CREATE TABLE IF NOT EXISTS order_direct_costs (
+ id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES demo_orders(id),
+ category TEXT NOT NULL CHECK(category IN ('store_goods','shipping','handling','other')),
+ currency TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+ source_reference TEXT NOT NULL UNIQUE, recorded_at INTEGER NOT NULL,
+ fulfillment_order_id TEXT REFERENCES demo_fulfillment_orders(id), is_final INTEGER NOT NULL DEFAULT 0
+);
+-- Accounting conversion evidence is separate from retail pricing exchange-rate estimates.
+CREATE TABLE IF NOT EXISTS financial_conversions (
+ source_reference TEXT NOT NULL, from_currency TEXT NOT NULL, to_currency TEXT NOT NULL,
+ from_minor INTEGER NOT NULL CHECK(from_minor>=0), to_minor INTEGER NOT NULL CHECK(to_minor>=0),
+ conversion_reference TEXT NOT NULL, recorded_at INTEGER NOT NULL,
+ PRIMARY KEY(source_reference,from_currency,to_currency)
+);
+CREATE TABLE IF NOT EXISTS printine_wallet_snapshots (
+ app_id TEXT NOT NULL, workspace_id TEXT NOT NULL, environment TEXT NOT NULL,
+ account_id TEXT NOT NULL, currency TEXT NOT NULL, available_minor INTEGER,
+ refreshed_at INTEGER NOT NULL, PRIMARY KEY(app_id,workspace_id,environment)
+);
+CREATE TABLE IF NOT EXISTS store_email_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+ config_json TEXT NOT NULL, secrets_encrypted TEXT, version INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS email_deliveries (
+ id TEXT PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, template TEXT NOT NULL,
+ order_id TEXT REFERENCES demo_orders(id), recipient TEXT NOT NULL, subject TEXT NOT NULL,
+ message_json TEXT NOT NULL, provider TEXT NOT NULL, config_version INTEGER NOT NULL,
+ is_test INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending',
+ attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL,
+ lease_until INTEGER, lease_token TEXT, first_attempt_at INTEGER,
+ provider_message_id TEXT, last_error TEXT, created_at INTEGER NOT NULL, sent_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS email_deliveries_due ON email_deliveries(state,next_attempt_at);
+CREATE INDEX IF NOT EXISTS email_deliveries_created ON email_deliveries(created_at DESC);
+CREATE TABLE IF NOT EXISTS notification_alert_states (
+ key TEXT PRIMARY KEY, active INTEGER NOT NULL, generation INTEGER NOT NULL DEFAULT 1, checked_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS printine_payment_intents_latest ON printine_payment_intents(request_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS webhook_event_resolution ON printine_webhook_logs(event_id,received_at DESC);
+
+-- Defaults live in code; only merchant customizations and their current versions are stored.
+CREATE TABLE IF NOT EXISTS email_template_customizations (
+ event_type TEXT PRIMARY KEY, content_json TEXT, version INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS email_branding (
+ id INTEGER PRIMARY KEY CHECK(id=1), content_json TEXT NOT NULL, version INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+
+-- Session-bound, short-lived, single-use step-up grants; no raw token or password is stored.
+CREATE TABLE IF NOT EXISTS admin_credential_authorizations (
+ token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES admin_sessions(token_hash) ON DELETE CASCADE,
+ scope TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS credential_authorizations_expiry ON admin_credential_authorizations(expires_at);
+-- Portable credential envelope storage for D1-based integrations; unused by the current business SQLite adapter.
+CREATE TABLE IF NOT EXISTS secure_credentials (
+ id TEXT PRIMARY KEY, envelope TEXT NOT NULL, version INTEGER NOT NULL,
+ metadata_json TEXT NOT NULL DEFAULT '{}', updated_at INTEGER NOT NULL
+);
+
+-- Recovery tokens are random bearer credentials: persist hashes only, never raw links.
+CREATE TABLE IF NOT EXISTS customer_password_resets (
+ id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+ customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+ email_hash TEXT NOT NULL, password_fingerprint TEXT NOT NULL,
+ created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS customer_password_resets_customer ON customer_password_resets(customer_id);
+CREATE INDEX IF NOT EXISTS customer_password_resets_expiry ON customer_password_resets(expires_at);
+CREATE TABLE IF NOT EXISTS customer_recovery_limits (
+ key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS customer_recovery_limits_expiry ON customer_recovery_limits(expires_at);
+
+CREATE TABLE IF NOT EXISTS turnstile_settings (
+ environment TEXT PRIMARY KEY CHECK(environment IN ('development','production')),
+ enabled INTEGER NOT NULL, config_json TEXT NOT NULL, secret_encrypted TEXT,
+ version INTEGER NOT NULL, validated_fingerprint TEXT, validated_at INTEGER,
+ updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turnstile_validations (
+ token_hash TEXT PRIMARY KEY, environment TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE, session_hash TEXT NOT NULL,
+ settings_version INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS turnstile_validations_expiry ON turnstile_validations(expires_at);
+CREATE TABLE IF NOT EXISTS turnstile_used_tokens (
+ token_hash TEXT PRIMARY KEY, environment TEXT NOT NULL, action TEXT NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turnstile_used_tokens_expiry ON turnstile_used_tokens(expires_at);
+CREATE TABLE IF NOT EXISTS turnstile_rate_limits (
+ key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turnstile_limits_expiry ON turnstile_rate_limits(expires_at);
+CREATE TABLE IF NOT EXISTS turnstile_recovery_consumptions (
+ environment TEXT NOT NULL, key_hash TEXT NOT NULL, used_at INTEGER NOT NULL,
+ PRIMARY KEY(environment,key_hash)
+);

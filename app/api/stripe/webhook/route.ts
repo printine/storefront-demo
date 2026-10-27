@@ -1,7 +1,7 @@
 import { after, type NextRequest } from "next/server";
-import { runCheckoutFulfillmentJobs } from "@/lib/server/checkout-fulfillment-jobs";
+import { runStoreBackgroundJobs } from "@/lib/server/store-background-jobs";
 import { error, json } from "@/lib/server/http";
-import { settleCheckoutSession, StripeError, verifyStripeWebhook } from "@/lib/server/stripe";
+import { queueStripeFinancialEvent, settleCheckoutSession, StripeError, verifyStripeWebhook } from "@/lib/server/stripe";
 
 export const runtime = "nodejs";
 
@@ -12,10 +12,13 @@ export async function POST(request: NextRequest) {
   let event: Awaited<ReturnType<typeof verifyStripeWebhook>>;
   try { event = await verifyStripeWebhook(payload, request.headers.get("stripe-signature")); }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Invalid webhook.", cause instanceof StripeError ? cause.status : 400); }
-  if (!SESSION_EVENTS.has(event.type)) return json({ received: true });
+  if (!SESSION_EVENTS.has(event.type)) {
+    try { queueStripeFinancialEvent(event); after(() => runStoreBackgroundJobs()); } catch { /* Reconciliation is optional to webhook acknowledgement. */ }
+    return json({ received: true });
+  }
   try {
     const result = await settleCheckoutSession(event.data.object, event.type === "checkout.session.async_payment_failed");
-    if (result?.newlyPaid) after(() => runCheckoutFulfillmentJobs(result.orderId));
+    if (result?.newlyPaid) after(() => runStoreBackgroundJobs(result.orderId));
     return json({ received: true });
   } catch (cause) {
     console.error(JSON.stringify({ event: "stripe_webhook_failed", stripe_event: event.id, message: cause instanceof Error ? cause.message : String(cause) }));

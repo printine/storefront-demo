@@ -1,0 +1,13 @@
+.summary { min-width: 0; display: grid; gap: 3px; margin-top: 5px; font-weight: 400; }
+.amountLine { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; }
+.amount { color: #263342; font-size: 14px; font-weight: 650; line-height: 1.3; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.unavailable { color: #8b94a1; font-size: 10px; font-weight: 500; }
+.environment { display: inline-block; padding: 1px 4px; border: 1px solid; border-radius: 3px; font-size: 9px; line-height: 1.4; font-weight: 600; }
+.sandbox { color: #7b62a8; background: #f6f2fc; border-color: #e3d9f3; }
+.production { color: #397454; background: #eff7f2; border-color: #d5e9dd; }
+.meta { color: #8c95a2; font-size: 9px; line-height: 1.4; }
+.stale { color: #9a753a; }
+.timestamp { display: none; }
+.summary:hover .timestamp { display: inline; }
+
+.neutral { color: #77808d; background: #f4f5f7; border-color: #e2e5e9; }

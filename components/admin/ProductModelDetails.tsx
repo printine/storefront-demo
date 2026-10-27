@@ -27,7 +27,7 @@ type AttributesProps = {
   saveError: string;
 };
 
-function presetFromPrintine(details: ModelDetails | null, variants: StoreProduct["variants"]): Draft {
+export function presetFromPrintine(details: ModelDetails | null, variants: StoreProduct["variants"]): Draft {
   const sourceVariants = new Map(details?.variants.map((item) => [item.id, item]) ?? []);
   return {
     sizeChart: variants.map((variant) => {

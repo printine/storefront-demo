@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { updateDemoOrderAddress, updateDemoOrderAdminNote } from "@/lib/server/demo-orders";
@@ -5,7 +6,7 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handlePATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const body = await bodyObject(request);
@@ -22,3 +23,5 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     return error(cause instanceof Error ? cause.message : "Invalid shipping address.");
   }
 }
+
+export const PATCH = adminRoute(handlePATCH);

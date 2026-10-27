@@ -283,7 +283,7 @@ export function SavedCustomDesignGallery({ images, altTexts = [], title, product
     pendingViewId={pending?.viewId ?? null} failedViews={failedViews} savingViews={savingViews} unsavedViews={unsavedViews}
     canPrepare={Boolean(saved.needsRender || saved.designData)}
     onSelect={selectView} onRetrySave={retrySave} /> : undefined;
-  const preparing = pending ? <div className="saved-design-view-preparing" aria-hidden="true"><LoaderCircle size={15} />Preparing {pending.name}…</div> : undefined;
+  const preparing = pending ? <div className="saved-design-view-preparing" aria-hidden="true"><LoaderCircle size={15} />Preparing preview…</div> : undefined;
 
   return <div>
     {previewImages.length ? <StoreProductGallery images={previewImages} altTexts={previewNames} media={previewMedia.length ? previewMedia : undefined}

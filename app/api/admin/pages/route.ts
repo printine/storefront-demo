@@ -1,9 +1,10 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 import { bulkPages, listPages, PageError, savePage } from "@/lib/server/pages";
 export const runtime = "nodejs";
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   return json(listPages(request.nextUrl.searchParams));
 }
@@ -17,5 +18,9 @@ async function mutate(request: NextRequest, bulk: boolean) {
   try { return bulk ? json({ updated: bulkPages(body) }) : json({ page: savePage(body, null) }, 201); }
   catch (cause) { if (cause instanceof PageError) return error(cause.message, cause.status); throw cause; }
 }
-export const POST = (request: NextRequest) => mutate(request, false);
-export const PATCH = (request: NextRequest) => mutate(request, true);
+const handlePOST = (request: NextRequest) => mutate(request, false);
+const handlePATCH = (request: NextRequest) => mutate(request, true);
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);
+export const PATCH = adminRoute(handlePATCH);

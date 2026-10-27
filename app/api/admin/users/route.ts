@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicAdmin, type AdminRecord } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { hashPassword, validatePassword } from "@/lib/server/password";
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
   if (actor.role !== "owner") return error("Owner access required.", 403);
@@ -15,7 +16,7 @@ export function GET(request: NextRequest) {
   return json({ users: rows.map(publicAdmin) });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -37,3 +38,6 @@ export async function POST(request: NextRequest) {
   const user = db.prepare("SELECT id, name, email, role, status, created_at, last_login_at FROM admin_users WHERE id = ?").get(id) as AdminRecord;
   return json({ user: publicAdmin(user) }, 201);
 }
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);

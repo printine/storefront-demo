@@ -30,3 +30,11 @@ test("small composed previews preserve their pixels; large bitmap resources clos
   await assert.rejects(easyOrderPreview(new Blob(["jpeg"],{type:"image/jpeg"})),/prepare the order preview/);
   assert.equal(closed,true);
 });
+
+
+test("checkout's smaller byte target reduces dimensions and accepts PNG encoder fallback",async t=>{
+ const previous=globalThis.document;t.after(()=>{globalThis.document=previous;});const sizes=[];
+ const canvas={width:0,height:0,getContext:()=>({drawImage:()=>{}}),toBlob(callback){sizes.push(this.width);callback(new Blob([new Uint8Array(this.width>320?180001:179000)],{type:"image/png"}));}};
+ globalThis.document={baseURI:"https://shop.test/",images:[{src:"https://shop.test/preview.png",complete:true,naturalWidth:4000,naturalHeight:2000}],createElement:()=>canvas};
+ const preview=await easyOrderPreviewFromLoadedImage("/preview.png",180000);assert.equal(preview.type,"image/png");assert.ok(preview.size<=180000);assert.deepEqual(sizes,[1200,900,640,480,320]);
+});

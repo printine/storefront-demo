@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { databaseTransaction } from "../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicAdmin, type AdminRecord } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { hashPassword, validatePassword } from "@/lib/server/password";
 
 export const runtime = "nodejs";
 
-export async function PATCH(request: NextRequest, context: RouteContext<"/api/admin/users/[id]">) {
+async function handlePATCH(request: NextRequest, context: RouteContext<"/api/admin/users/[id]">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -40,3 +41,5 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/ad
   const updated = db.prepare("SELECT id, name, email, role, status, created_at, last_login_at FROM admin_users WHERE id = ?").get(id) as AdminRecord;
   return json({ user: publicAdmin(updated) });
 }
+
+export const PATCH = adminRoute(handlePATCH);

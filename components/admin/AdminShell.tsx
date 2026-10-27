@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { adminRequest, clearSession, getSession, type SessionUser } from "@/lib/admin/auth-client";
 import { ORDER_COUNTS_UPDATED } from "@/lib/admin/order-counts";
+import { AdminReadOnlyContext, AdminWriteContext, AdminOwnerContext, DemoPrivateNotice } from "./AdminAccess";
+import { SidebarWalletBalance } from "./SidebarWalletBalance";
 
 const COLLAPSE_KEY = "printine-admin-sidebar-collapsed";
 
@@ -18,12 +20,12 @@ const NAV = [
   { href: "/admin/pages", label: "Pages", group: "Content", icon: FilesIcon },
   { href: "/admin/menus", label: "Menus", group: "Content", icon: ListIcon },
   { href: "/admin/files", label: "Files", group: "Content", icon: FilesIcon },
-  { href: "/admin/users", label: "Users", group: "System", icon: UsersIcon },
   { href: "/admin/settings", label: "Settings", group: "System", icon: GearIcon },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const navigationPath = /^\/admin\/users(\/|$)/.test(pathname) ? "/admin/settings" : pathname;
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -31,6 +33,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [authError, setAuthError] = useState("");
   const [unfulfilledCount, setUnfulfilledCount] = useState<number | null>(null);
+  const readOnly = session?.readOnly === true;
+  const privateSection = /^\/admin\/(files|users)(\/|$)/.test(pathname) || pathname === "/admin/settings/users" || pathname === "/admin/products/import";
+  const readOnlyEditor = /^\/admin\/(products\/[^/]+|categories\/[^/]+|collections\/[^/]+|pages\/[^/]+|menus\/[^/]+|orders\/[^/]+|settings\/.+|profile)$/.test(pathname);
 
   useEffect(() => {
     let active = true;
@@ -74,10 +79,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, [ready]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileOpen]);
+
   const crumb = useMemo(() => {
-    const item = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
+    if (navigationPath === "/admin/wallet") return "Printine Wallet";
+    const item = NAV.find((n) => navigationPath === n.href || navigationPath.startsWith(`${n.href}/`));
     return item?.label ?? "Admin";
-  }, [pathname]);
+  }, [navigationPath]);
 
   function toggleCollapsed() {
     const next = !collapsed;
@@ -94,7 +109,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
+    <AdminOwnerContext.Provider value={session?.role === "owner" && !readOnly}><AdminReadOnlyContext.Provider value={readOnly}><AdminWriteContext.Provider value={session?.role === "owner" || session?.role === "admin"}><div className={`app-shell ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""} ${readOnly ? "is-read-only-demo" : ""}`}>
       {mobileOpen ? <button className="backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className="side" id="admin-sidebar">
         <div className="side-brand">
@@ -105,7 +120,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <button className="side-mobile-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}>×</button>
         </div>
         <nav aria-label="Admin navigation">
-          {NAV.filter((item) => item.href !== "/admin/users" || session?.role === "owner").map((item, index, items) => (
+          {NAV.map((item, index, items) => (
             <div key={item.href}>
               {item.group && items[index - 1]?.group !== item.group ? (
                 <b className="nav-label">{item.group}</b>
@@ -113,9 +128,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <Link
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`nav-btn ${pathname === item.href || pathname.startsWith(`${item.href}/`) ? "active" : ""}`}
+                className={`nav-btn ${navigationPath === item.href || navigationPath.startsWith(`${item.href}/`) ? "active" : ""}`}
                 title={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders · ${unfulfilledCount} unfulfilled` : collapsed ? item.label : undefined}
-                aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : undefined}
+                aria-label={item.href === "/admin/orders" && unfulfilledCount !== null ? `Orders, ${unfulfilledCount} unfulfilled orders` : item.label}
+                aria-current={navigationPath === item.href || navigationPath.startsWith(`${item.href}/`) ? "page" : undefined}
               >
                 <item.icon />
                 <span className="nav-text">{item.label}</span>
@@ -125,7 +141,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="side-bottom">
-          <div className="demo-note"><span className="demo-note-dot" /><span><strong>Demo workspace</strong><small>Local accounts · Sample commerce</small></span></div>
+          <Link href="/admin/wallet" className={`nav-btn side-wallet ${pathname === "/admin/wallet" ? "active" : ""}`} aria-label="Printine Wallet" aria-describedby={!readOnly && (session?.role === "owner" || session?.role === "admin") ? "printine-sidebar-wallet-balance" : undefined} aria-current={pathname === "/admin/wallet" ? "page" : undefined} title="Printine Wallet" onClick={() => setMobileOpen(false)}><WalletIcon /><span className="nav-text" style={{ minWidth: 0, flex: 1 }}>Printine Wallet<SidebarWalletBalance session={session} /></span></Link>
           <button className="side-signout" onClick={async () => { try { await clearSession(); router.replace("/admin/login"); } catch (error) { setAuthError(error instanceof Error ? error.message : "Unable to sign out."); } }}><SignOutIcon /><span className="nav-text">Sign out</span></button>
         </div>
       </aside>
@@ -147,17 +163,24 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <span className="top-parent">Store admin</span><span className="top-separator">/</span><strong>{crumb}</strong>
           </div>
           <div className="top-actions">
-            <span className="environment-pill"><span /> Demo mode</span>
+            <span className="environment-pill"><span /> {readOnly ? "Read-only demo" : "Demo mode"}</span>
             <Link href="/" className="top-store-link">View storefront <span aria-hidden="true">↗</span></Link>
             <Link href="/admin/profile" className="avatar" aria-label="Profile">
               {session?.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "AC"}
             </Link>
           </div>
         </header>
-        <div className="content">{children}</div>
+        <div className="content">
+          {readOnly ? <div className="admin-demo-banner" role="note"><strong>Explore the admin, read-only.</strong><span>You’re viewing the current store. Personal details and credentials are hidden. Changes, uploads, payments and synchronization are disabled.</span></div> : null}
+          {readOnly && privateSection ? <DemoPrivateNotice title={pathname.startsWith("/admin/products/import") ? "Product imports are disabled" : "Private merchant data"} /> : readOnly && readOnlyEditor ? <fieldset className="admin-demo-fieldset" disabled>{children}</fieldset> : children}
+        </div>
       </main>
-    </div>
+    </div></AdminWriteContext.Provider></AdminReadOnlyContext.Provider></AdminOwnerContext.Provider>
   );
+}
+
+function WalletIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M20 8V5a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15V8H5a2 2 0 0 1 0-4M20 12h-5v4h5" /></svg>;
 }
 
 function FilesIcon() {
@@ -207,16 +230,6 @@ function UserIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <circle cx="12" cy="8" r="3.5" />
       <path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19" />
-    </svg>
-  );
-}
-function UsersIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="9" cy="8" r="3" />
-      <path d="M3 19c1.2-2.6 3.3-4 6-4s4.8 1.4 6 4" />
-      <circle cx="17" cy="9" r="2.4" />
-      <path d="M21 19c-.8-2-2.3-3.2-4.2-3.6" />
     </svg>
   );
 }

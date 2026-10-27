@@ -1,21 +1,24 @@
+import { appAuthBody } from "@/lib/server/app-auth-http";
+import { enforceTurnstile, turnstileFailure } from "@/lib/server/turnstile";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { createCustomerSession, publicCustomer, setSessionCookie, type CustomerRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
-import { bodyObject, cleanEmail, cleanText, error, validMutation } from "@/lib/server/http";
+import { cleanEmail, cleanText, error, validMutation } from "@/lib/server/http";
 import { hashPassword, validatePassword } from "@/lib/server/password";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
-  const body = await bodyObject(request);
+  const body = await appAuthBody(request);
   const firstName = cleanText(body?.firstName);
   const lastName = cleanText(body?.lastName);
   const email = cleanEmail(body?.email);
   const password = body?.password;
   if (!firstName || !lastName || !email || !validatePassword(password)) return error("Provide a name, valid email, and password of 12–128 characters.");
+  try { await enforceTurnstile(request, body!, "customer_registration"); } catch (cause) { return turnstileFailure(cause); }
   const db = getDb();
   if (db.prepare("SELECT 1 FROM customers WHERE email = ?").get(email)) return error("That email is already registered.", 409);
   const id = randomUUID();

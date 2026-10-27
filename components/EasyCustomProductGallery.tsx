@@ -16,6 +16,18 @@ const InteractEditor = dynamic(() => import("@printine/pod-editor/semi-renderer"
 // Preloading and text fitting use this inert view; composition stays explicitly disabled.
 const TEXT_PREPARATION_VIEW: BasePlate["renders"][number] = { id: -1, image: "", render_areas: [] };
 const EMPTY_DATA = {};
+
+type PrintMaterial = { defaultPrintColor?: string | null };
+function usesDefaultPrintMaterial(view: BasePlate["renders"][number] | undefined, basePlate: BasePlate | undefined) {
+  if (!view) return false;
+  const renderColor = (view as typeof view & PrintMaterial).defaultPrintColor;
+  const inherited = renderColor !== undefined ? renderColor : (basePlate as (BasePlate & PrintMaterial) | undefined)?.defaultPrintColor;
+  return view.render_areas.some(area => {
+    const own = (area as typeof area & PrintMaterial).defaultPrintColor;
+    const color = own !== undefined ? own : inherited;
+    return area.design === 1 && typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
+  });
+}
 export function EasyCustomProductGallery({ images, media, title }: { images: string[]; media: ProductMediaItem[]; title: string }) {
   const state = useEasyCustomProduct();
   const connectRenderer = state?.connectRenderer;
@@ -105,9 +117,9 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
   const movingArea = state?.moving && context?.basePlate.areas.find(area => area.name === state.moving?.placementId);
   const semiActive = hasDesignChanges;
   const backgroundSource = target?.render_areas.find(area => area.name === "bg" || area.design === 0)?.image;
-  // Never remount the raw remote bg for each loading overlay. Its Blob is shared
-  // with the compositor; until ready the existing gallery image remains behind the spinner.
-  const loadingImage = backgroundSource ? assetUrls[backgroundSource] : undefined;
+  // A material-aware preview must not reveal the supplier's dark source while loading.
+  // Legacy views can reuse the compositor's Blob without re-fetching the remote background.
+  const loadingImage = !usesDefaultPrintMaterial(target, context?.basePlate) && backgroundSource ? assetUrls[backgroundSource] : undefined;
   return <div className="easy-custom-preview" aria-busy={loading}>
     <StoreProductGallery images={images} media={galleryMedia} title={title} onSelectedMediaChange={changed} minimalPreview={semiActive}
       stageOverlay={loading ? <EasyPreviewLoading image={loadingImage} label={preparing ? "Preparing preview" : undefined} /> : undefined} />

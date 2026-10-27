@@ -70,7 +70,7 @@ export function MenuEditor({ id, created = false }: { id?: string; created?: boo
   const [dialogError, setDialogError] = useState("");
   const [resourceSearch, setResourceSearch] = useState("");
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const canEdit = Boolean(actor && actor.role !== "staff") && !busy;
+  const canEdit = Boolean((actor?.role === "owner" || actor?.role === "admin")) && !busy;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ? { title: saved.title, handle: saved.handle, items: saved.items, placement: saved.placement } : blank);
   const flat = flattenMenu(draft.items);
   useEffect(() => {
@@ -142,7 +142,7 @@ export function MenuEditor({ id, created = false }: { id?: string; created?: boo
   if (id && !saved) return <section><Link className="btn" href="/admin/menus">Back to menus</Link><p className="menus-alert" role="alert">{error}</p></section>;
   return <section className="menus-page menu-edit-page">
     <Link href="/admin/menus" className="menu-back" onClick={(event) => { if (dirty && !window.confirm("Discard your unsaved menu changes?")) event.preventDefault(); }}><ArrowLeft size={15} /> Menus</Link>
-    <div className="head"><div><div className="admin-eyebrow">CONTENT · NAVIGATION</div><h1>{saved?.title || "Create menu"}</h1></div><div className="menu-head-actions">{dirty ? <span className="menu-unsaved">Unsaved changes</span> : null}{actor?.role !== "staff" ? <button className="btn primary" disabled={!canEdit || !dirty || !draft.title || !draft.handle} onClick={save}>{busy ? "Saving…" : "Save menu"}</button> : null}</div></div>
+    <div className="head"><div><div className="admin-eyebrow">CONTENT · NAVIGATION</div><h1>{saved?.title || "Create menu"}</h1></div><div className="menu-head-actions">{dirty ? <span className="menu-unsaved">Unsaved changes</span> : null}{(actor?.role === "owner" || actor?.role === "admin") ? <button className="btn primary" disabled={!canEdit || !dirty || !draft.title || !draft.handle} onClick={save}>{busy ? "Saving…" : "Save menu"}</button> : null}</div></div>
     {error ? <div className="menus-alert" role="alert">{error}</div> : null}{message ? <div className="menus-success" role="status"><CheckCircle2 size={19} />{message}</div> : null}
     <div className="editor menu-editor-layout"><div className="stack">
       <section className="box"><h2>Menu details</h2><div className="field"><label htmlFor="menu-title">Title</label><input className="input" id="menu-title" maxLength={100} disabled={!canEdit} value={draft.title} placeholder="e.g. Main menu" onChange={(event) => update({ title: event.target.value, ...(!saved && !handleTouched ? { handle: slugify(event.target.value) } : {}) })} /></div>
@@ -161,7 +161,7 @@ export function MenuEditor({ id, created = false }: { id?: string; created?: boo
       <p className="menus-help">Choose where this menu appears in your shop.</p>{assigned && draft.placement ? <div className="menu-placement-notice">Saving will replace <strong>{assigned.title}</strong> in {MENU_LOCATIONS[draft.placement].toLowerCase()}.</div> : null}
       <Link className="btn menu-preview-link" href={draft.placement === "account" ? "/account" : "/"} target="_blank">View storefront ↗</Link></section>
       <section className="box menu-tips"><h2>A clear path</h2><p>Keep names short and familiar. Group related links under a parent item.</p><div className="menu-tree-example"><strong>Shop</strong><span>↳ Apparel</span><small>↳ T-shirts</small></div><p>Unpublished or removed destinations won’t appear in your storefront.</p></section>
-      {saved && !saved.protected && actor?.role !== "staff" ? <button className="btn menus-danger" disabled={busy || dirty || Boolean(saved.placement)} onClick={() => { setDeleting(true); setDialogError(""); setConfirmTitle(""); }}>Delete menu</button> : null}
+      {saved && !saved.protected && (actor?.role === "owner" || actor?.role === "admin") ? <button className="btn menus-danger" disabled={busy || dirty || Boolean(saved.placement)} onClick={() => { setDeleting(true); setDialogError(""); setConfirmTitle(""); }}>Delete menu</button> : null}
       {saved && !saved.protected && saved.placement ? <p className="menus-help">To delete this menu, choose Not displayed and save first.</p> : null}
     </aside></div>
     {editing ? <MenuDialog title={editing.adding ? "Add menu item" : "Edit menu item"} close={() => setEditing(null)}><form onSubmit={applyItem}>

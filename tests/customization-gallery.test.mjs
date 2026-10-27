@@ -95,7 +95,7 @@ test("legacy saved cover gains real per-view images in manifest order, skipping 
   assert.equal(saved.views[1].previewUrl, null);
   assert.ok(saved.designData);
   const result = await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png");
-  assert.ok(result.previewUrl.endsWith("&viewId=back&rendererVersion=placement-colors-v2"));
+  assert.ok(result.previewUrl.endsWith("&viewId=back&rendererVersion=default-print-material-v4"));
   saved = previews.currentPreviewForProduct(owner, selection);
   assert.equal(saved.views.length, 2); assert.ok(saved.views.every(view => view.previewUrl)); assert.equal(saved.designData, undefined);
   assert.equal(db.prepare("SELECT count(*) AS n FROM customization_previews").get().n, 1);
@@ -190,35 +190,35 @@ test("renderer upgrades ignore legacy and older-version angles without replacing
     VALUES('draft',3,'back','customer','customer-a','image/png',?,1)`).run(incorrect);
   db.prepare(`INSERT INTO customization_preview_view_versions
     (draft_id,revision,view_id,renderer_version,owner_kind,owner_id,mime_type,bytes,created_at)
-    VALUES('draft',3,'back','old-renderer','customer','customer-a','image/png',?,1)`).run(incorrect);
+    VALUES('draft',3,'back','placement-colors-v2','customer','customer-a','image/png',?,1)`).run(incorrect);
   const draft = db.prepare("SELECT * FROM customization_drafts").get();
   const primary = db.prepare("SELECT * FROM customization_previews").get();
   const legacy = db.prepare("SELECT * FROM customization_preview_views").get();
-  const oldVersion = db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='old-renderer'").get();
+  const oldVersion = db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='placement-colors-v2'").get();
   // Running the additive schema on an existing database must preserve all old inputs/images.
   native.exec(readFileSync("db/schema.sql", "utf8"));
   const selection = await context.customizationContext("product", "variant");
   const summary = previews.currentPreviewForProduct(owner, selection, "draft", false);
-  assert.equal(summary.rendererVersion, "placement-colors-v2");
+  assert.equal(summary.rendererVersion, "default-print-material-v4");
   assert.equal(summary.views[0].previewUrl, summary.previewUrl);
   assert.equal(summary.views[1].previewUrl, null);
   assert.equal(summary.needsRender, true);
   assert.equal(summary.designData, undefined);
   const regenerated = await previews.saveCustomizationPreviewView(owner, "draft", 3, "back", original, "image/png");
-  assert.equal(regenerated.rendererVersion, "placement-colors-v2");
-  assert.match(regenerated.previewUrl, /rendererVersion=placement-colors-v2$/);
+  assert.equal(regenerated.rendererVersion, "default-print-material-v4");
+  assert.match(regenerated.previewUrl, /rendererVersion=default-print-material-v4$/);
   assert.equal(previews.currentPreviewForProduct(owner, selection).needsRender, false);
   assert.deepEqual(previews.previewForDraftView(owner, "draft", 3, "back").bytes, original);
-  assert.equal(previews.previewForDraftView(owner, "draft", 3, "back", "old-renderer"), null);
+  assert.equal(previews.previewForDraftView(owner, "draft", 3, "back", "placement-colors-v2"), null);
   assert.deepEqual(db.prepare("SELECT * FROM customization_drafts").get(), draft);
   assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
   assert.deepEqual(db.prepare("SELECT * FROM customization_preview_views").get(), legacy);
-  assert.deepEqual(db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='old-renderer'").get(), oldVersion);
+  assert.deepEqual(db.prepare("SELECT * FROM customization_preview_view_versions WHERE renderer_version='placement-colors-v2'").get(), oldVersion);
 });
 
 test("an outdated renderer cannot write a single angle or batch into the current version", async t => {
   const { previews, db, state } = fixture(t);
-  for (const version of ["", "old-renderer", "placement-colors-v3"]) {
+  for (const version of ["", "old-renderer", "placement-colors-v2", "placement-colors-v3", "placement-blend-v3"]) {
     await assert.rejects(previews.saveCustomizationPreviewView(owner, "draft", 3, "back", png(), "image/png", version), error => error.status === 409);
     await assert.rejects(previews.saveCustomizationPreviewViews(owner, "draft", 3, [{ viewId: "back", bytes: png(), mimeType: "image/png" }], version), error => error.status === 409);
   }
@@ -238,16 +238,16 @@ test("the preview HTTP route requires the current renderer for derived GET/POST 
   });
   previews.saveCustomizationPreview(owner, "draft", 3, png(), "image/png");
   const primary = db.prepare("SELECT * FROM customization_previews").get();
-  for (const suffix of ["&viewId=back", "&viewId=back&rendererVersion=old-renderer"]) {
+  for (const suffix of ["&viewId=back", "&viewId=back&rendererVersion=old-renderer", "&viewId=back&rendererVersion=placement-colors-v2", "&viewId=back&rendererVersion=placement-blend-v3"]) {
     assert.equal((await route.GET(request(suffix), context)).status, 404);
     assert.equal((await route.POST(request(suffix, "POST"), context)).status, 409);
   }
   assert.equal((await route.POST(request("", "POST", "multipart/form-data; boundary=old-tab"), context)).status, 409);
   assert.equal(state.requests.length, 0);
-  const suffix = "&viewId=back&rendererVersion=placement-colors-v2";
+  const suffix = "&viewId=back&rendererVersion=default-print-material-v4";
   const saved = await route.POST(request(suffix, "POST"), context);
   assert.equal(saved.status, 201);
-  assert.equal((await saved.json()).rendererVersion, "placement-colors-v2");
+  assert.equal((await saved.json()).rendererVersion, "default-print-material-v4");
   const image = await route.GET(request(suffix), context);
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("cache-control"), "private, no-store");
@@ -256,11 +256,11 @@ test("the preview HTTP route requires the current renderer for derived GET/POST 
   assert.equal((await route.POST(request("", "POST"), context)).status, 201);
   assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
   const form = new FormData(); form.set("front", new Blob([png()], { type: "image/png" }), "front.png");
-  const batch = await route.POST(new NextRequest(base + "&rendererVersion=placement-colors-v2", {
+  const batch = await route.POST(new NextRequest(base + "&rendererVersion=default-print-material-v4", {
     method: "POST", headers: { "x-printine-request": "1", origin: "https://shop.test" }, body: form,
   }), context);
   assert.equal(batch.status, 201);
-  assert.equal((await batch.json()).rendererVersion, "placement-colors-v2");
+  assert.equal((await batch.json()).rendererVersion, "default-print-material-v4");
   assert.deepEqual(db.prepare("SELECT * FROM customization_previews").get(), primary);
   state.owners = [{ kind: "customer", id: "someone-else" }];
   assert.equal((await route.GET(request(suffix), context)).status, 404);
@@ -401,4 +401,39 @@ test("complex editable draft saves full vectors while stale revisions and foreig
   assert.deepEqual(JSON.parse(db.prepare("SELECT design_reference_json FROM customization_drafts WHERE id='draft'").get().design_reference_json).design_data, data);
   await assert.rejects(drafts.saveDraft(owner, "draft", 3, "variant", data, {}, 1), error => error.status === 409);
   await assert.rejects(drafts.saveDraft({ kind: "customer", id: "other" }, "draft", 4, "variant", data, {}, 1), error => error.status === 404);
+});
+
+
+test("default print material is independent of the store SKU and user design background", t => {
+  const f = fixture(t);
+  f.state.manifest.flags = { defaultPrintColor: "#ffffff" };
+  f.state.manifest.placements[0].maskAssetId = "mask";
+  f.state.manifest.assetFiles.mask = { fileName: "mask.png" };
+  f.state.manifest.views[0].layers.push({ id: "print", role: "printable", placementId: "placement", assetId: "mask",
+    frame: {x:0,y:0,width:100,height:100}, blendMode: "multiply", opacity: .5, warp: {opacity: .25} });
+  f.state.product.variants[0].colorHex = "#000000";
+  const original = structuredClone(f.state.manifest);
+  const context = {product:f.state.product,variant:f.state.product.variants[0],manifest:f.state.manifest};
+  const plate = f.context.customizationBasePlate(context);
+  assert.equal(plate.defaultPrintColor, "#FFFFFF");
+  assert.equal(plate.areas[0].defaultPrintColor, "#FFFFFF");
+  const printable = plate.renders[0].render_areas.find(area => area.design === 1);
+  assert.equal(printable.defaultPrintColor, "#FFFFFF");
+  assert.equal(printable.texture_transform.blendMode, "multiply");
+  assert.equal(printable.texture_transform.opacity, .5, "material groups use the same layer opacity as Mockup and Render, once");
+  assert.equal(plate.renders[0].render_areas.find(area => area.design === 0).defaultPrintColor, undefined);
+  assert.equal(printable.color, undefined, "material metadata must not overwrite the user's background color");
+  assert.deepEqual(f.state.manifest, original);
+  f.state.manifest.views[0].defaultPrintColor = null;
+  assert.equal(f.context.customizationBasePlate(context).renders[0].defaultPrintColor, null);
+  assert.equal(f.context.customizationBasePlate(context).renders[0].render_areas.find(area => area.design === 1).texture_transform.opacity, .25, "explicitly disabled material preserves legacy opacity mapping");
+  assert.equal(f.context.customizationBasePlate(context).renders[0].render_areas.find(area => area.design === 1).defaultPrintColor, null);
+});
+
+test("legacy and invalid material metadata leave SDK BasePlate unchanged", t => {
+  const f = fixture(t);
+  const context = {product:f.state.product,variant:f.state.product.variants[0],manifest:f.state.manifest};
+  assert.equal(f.context.customizationBasePlate(context).defaultPrintColor, undefined);
+  f.state.manifest.flags = {defaultPrintColor:"white"};
+  assert.equal(f.context.customizationBasePlate(context).defaultPrintColor, undefined);
 });

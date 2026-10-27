@@ -4822,6 +4822,11 @@ button.filter-option:hover {
   overflow-wrap: anywhere;
 }
 
+/* Imported plain-text descriptions keep the line breaks shown in the admin editor. */
+p.printine-product-description {
+  white-space: pre-line;
+}
+
 .printine-product-description p {
   margin: 0 0 11px;
 }
@@ -8575,3 +8580,10 @@ nav.desk {
     animation: none;
   }
 }
+
+.cart-remove-backdrop{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(28,29,24,.38);backdrop-filter:blur(3px)}
+.cart-remove-dialog{width:min(440px,100%);max-height:calc(100dvh - 40px);overflow:auto;padding:30px;border:1px solid #e0d9cd;border-radius:18px;background:#fbf9f4;color:#272820;box-shadow:0 24px 80px #25261f30}
+.cart-remove-dialog h2{font-family:Georgia,serif;font-size:32px;line-height:1.15;letter-spacing:-.035em;margin:14px 0 18px}
+.cart-remove-dialog p{font-size:14px;line-height:1.7;color:#67665e}.cart-remove-dialog .cart-remove-product{font-weight:650;color:#272820;overflow-wrap:anywhere}
+.cart-remove-actions{display:flex;gap:12px;margin-top:26px}.cart-remove-actions .btn{flex:1;justify-content:center}
+@media(max-width:480px){.cart-remove-dialog{padding:24px}.cart-remove-dialog h2{font-size:29px}}

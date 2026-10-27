@@ -288,3 +288,91 @@ test("real checkout route returns 201 with Printine offline before after callbac
   assert.equal(f.db.prepare("SELECT idempotency_key FROM printine_order_requests").get().idempotency_key,key);
   for(const table of privateTables)assert.equal(count(f,table),0);assert.ok(!f.calls.some(call=>/\/payments$/.test(call.path)));
 });
+
+
+function largePreview(size = 800_000) { const bytes = Buffer.alloc(size); png.copy(bytes); return bytes; }
+function replacePreview(f, line, bytes) {
+  if (line.personalizationMode === "full_custom") f.db.prepare("UPDATE customization_previews SET bytes=? WHERE draft_id=?").run(bytes,line.designSessionId);
+  else f.db.prepare("UPDATE easy_customization_snapshots SET bytes=? WHERE id=?").run(bytes,line.designSessionId);
+}
+
+test("large Full Custom and Easy previews gain owner-bound order thumbnails without changing the saved originals",async t=>{
+  const f=fixture(t),lines=[f.full(),await f.save()],previews=f.load(resolve("lib/server/order-previews.ts"));
+  const original=largePreview();for(const line of lines)replacePreview(f,line,original);
+  const input=f.checkout(lines),prepared=await f.prepare(lines,[f.owner]);
+  assert.throws(()=>f.orders.createDemoOrder(input,null,[f.owner],prepared),error=>error.code==="CHECKOUT_PREVIEW_REQUIRED");
+  assert.equal(count(f,"demo_orders"),0);assert.equal(count(f,"printine_order_requests"),0);
+  for(const line of lines){
+    const args=[line.personalizationMode,line.designSessionId,Number(line.designReference)];
+    assert.throws(()=>previews.orderPreviewStatus(...args,[{kind:"guest",id:"other"}]),error=>error.status===404);
+    const status=previews.orderPreviewStatus(...args,[f.owner]);assert.equal(status.ready,false);
+    assert.equal(status.sourceSha256,createHash("sha256").update(original).digest("hex"));
+    assert.throws(()=>previews.saveOrderPreview(...args,[f.owner],"0".repeat(64),png,"image/png"),/changed/);
+    assert.throws(()=>previews.saveOrderPreview(...args,[{kind:"guest",id:"other"}],status.sourceSha256,png,"image/png"),error=>error.status===404);
+    assert.throws(()=>previews.saveOrderPreview(...args,[f.owner],status.sourceSha256,largePreview(180_001),"image/png"),error=>error.status===422);
+    assert.throws(()=>previews.saveOrderPreview(...args,[f.owner],status.sourceSha256,png,"image/webp"),error=>error.status===422);
+    previews.saveOrderPreview(...args,[f.owner],status.sourceSha256,png,"image/png");
+    assert.equal(previews.orderPreviewStatus(...args,[f.owner]).ready,true);
+    // A second encoder cannot replace the already accepted immutable thumbnail.
+    previews.saveOrderPreview(...args,[f.owner],status.sourceSha256,Buffer.concat([png,Buffer.from("different")]),"image/png");
+  }
+  f.control.offline=true;
+  const saved=f.orders.createDemoOrder(input,null,[f.owner],prepared);
+  const frozen=f.db.prepare("SELECT bytes FROM demo_order_item_previews WHERE order_id=? ORDER BY item_index").all(saved.order.id);
+  assert.equal(frozen.length,2);for(const row of frozen)assert.deepEqual(Buffer.from(row.bytes),png);
+  assert.deepEqual(Buffer.from(f.db.prepare("SELECT bytes FROM customization_previews WHERE draft_id=?").get(lines[0].designSessionId).bytes),original);
+  assert.deepEqual(Buffer.from(f.db.prepare("SELECT bytes FROM easy_customization_snapshots WHERE id=?").get(lines[1].designSessionId).bytes),original);
+  assert.deepEqual(f.calls,[]);noDesignFiles(saved.order);
+  // An accepted idempotent replay needs neither original images nor thumbnail preparation.
+  f.db.exec("DELETE FROM customization_previews;DELETE FROM easy_customization_snapshots");
+  assert.equal(f.orders.createDemoOrder(input,null,[f.owner]).order.id,saved.order.id);
+  assert.equal(count(f,"demo_orders"),1);
+});
+
+test("ten individually valid old previews recover from the aggregate request limit with bounded thumbnails",async t=>{
+  const f=fixture(t),lines=Array.from({length:10},(_,index)=>{
+    const line=f.full(),variant=`full-variant-${index}`;
+    f.db.prepare("INSERT INTO store_product_variants(id,product_id,source_variant_id,title,sku,price_cents) VALUES(?,'full',?,'36',?,7100)").run(variant,`shoe-${index}`,`SKU-${index}`);
+    f.db.prepare("UPDATE customization_drafts SET variant_id=? WHERE id=?").run(variant,line.designSessionId);
+    f.db.prepare("UPDATE customization_previews SET variant_id=? WHERE draft_id=?").run(variant,line.designSessionId);
+    return {...line,variantId:variant};
+  }),previews=f.load(resolve("lib/server/order-previews.ts"));
+  for(const line of lines)replacePreview(f,line,largePreview(500_000));
+  const input=f.checkout(lines),prepared=await f.prepare(lines,[f.owner]);
+  assert.throws(()=>f.orders.createDemoOrder(input,null,[f.owner],prepared),error=>error.code==="CHECKOUT_PREVIEW_REQUIRED");
+  assert.equal(count(f,"demo_orders"),0);
+  for(const line of lines){const args=["full_custom",line.designSessionId,2,[f.owner]],status=previews.orderPreviewStatus(...args);previews.saveOrderPreview(...args,status.sourceSha256,largePreview(179_000),"image/png");}
+  const saved=f.orders.createDemoOrder(input,null,[f.owner],prepared);
+  const payload=f.db.prepare("SELECT payload_json FROM printine_order_requests WHERE order_id=?").get(saved.order.id).payload_json;
+  assert.ok(Buffer.byteLength(payload)<3_000_000);assert.equal(JSON.parse(payload).items.length,10);assert.deepEqual(f.calls,[]);
+});
+
+test("checkout thumbnail route protects ownership, CSRF, MIME, source digest and actual streamed size",async t=>{
+  const f=fixture(t),line=f.full(),previews=f.load(resolve("lib/server/order-previews.ts"));replacePreview(f,line,largePreview());
+  const {NextRequest}=createRequire(import.meta.url)("next/server"),route=f.load(resolve("app/api/store/checkout/previews/[mode]/[id]/route.ts"));
+  const url=`https://shop.invalid/api/store/checkout/previews/full_custom/${line.designSessionId}?revision=2`,context={params:Promise.resolve({mode:"full_custom",id:line.designSessionId})};
+  const status=await route.GET(new NextRequest(url),context);assert.equal(status.status,200);assert.equal(status.headers.get("cache-control"),"private, no-store");assert.equal(status.headers.get("vary"),"Cookie");
+  const {sourceSha256}=await status.json();
+  const headers={origin:"https://shop.invalid","x-printine-request":"1","content-type":"image/png","x-printine-preview-source":sourceSha256};
+  async function post(body=png,extra={}){return route.POST(new NextRequest(url,{method:"POST",headers:{...headers,...extra},body}),context);}
+  assert.equal((await post(png,{origin:"https://other.invalid"})).status,403);
+  assert.equal((await post(png,{"x-printine-request":""})).status,403);
+  assert.equal((await post(png,{"content-length":"180001"})).status,413);
+  const stream=new ReadableStream({start(controller){controller.enqueue(largePreview(100_000));controller.enqueue(largePreview(100_000));controller.close();}});
+  const oversized=await route.POST(new NextRequest(url,{method:"POST",headers,body:stream,duplex:"half"}),context);assert.equal(oversized.status,413);
+  assert.equal((await post(png,{"x-printine-preview-source":"0".repeat(64)})).status,409);
+  assert.equal((await post(png,{"content-type":"image/webp"})).status,422);
+  assert.equal((await route.GET(new NextRequest(url.replace("revision=2","revision=3")),context)).status,404);
+  assert.equal(count(f,"customization_order_previews"),0);
+  assert.equal((await post()).status,200);
+  assert.equal(previews.orderPreviewStatus("full_custom",line.designSessionId,2,[f.owner]).ready,true);
+  assert.deepEqual(f.calls,[]);
+});
+
+test("checkout route returns a structured recoverable error before accepting an oversized preview",async t=>{
+  const f=fixture(t),line=f.full();replacePreview(f,line,largePreview());const input=f.checkout([line]);
+  const {NextRequest}=createRequire(import.meta.url)("next/server"),{POST}=f.load(resolve("app/api/store/orders/route.ts"));
+  const response=await POST(new NextRequest("https://shop.invalid/api/store/orders",{method:"POST",headers:{"content-type":"application/json",origin:"https://shop.invalid","x-printine-request":"1"},body:JSON.stringify(input)}));
+  assert.equal(response.status,409);assert.equal((await response.json()).code,"CHECKOUT_PREVIEW_REQUIRED");
+  assert.equal(count(f,"demo_orders"),0);assert.equal(f.callbacks.length,0);assert.deepEqual(f.calls,[]);
+});

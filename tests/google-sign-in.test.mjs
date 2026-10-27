@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {credentialGrantHeaders} from './helpers/credential-grants.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire,Module} from 'node:module';
@@ -37,7 +38,7 @@ function fixture(t) {
  const providers=load(resolve('app/api/store/account/providers/route.ts'));
  const password=load(resolve('app/api/store/account/password/route.ts'));
  const admin=(role,body)=>new NextRequest('https://shop.test/api/admin/settings/google',{method:body?'PUT':'GET',
-  headers:{...(role?{cookie:'printine_admin_session='+role}:{}),'content-type':'application/json','x-printine-request':'1',origin:'https://shop.test'},...(body?{body:JSON.stringify(body)}:{})});
+  headers:{...(body?credentialGrantHeaders(db,role,'google'):{}),...(role?{cookie:'printine_admin_session='+role}:{}),'content-type':'application/json','x-printine-request':'1',origin:'https://shop.test'},...(body?{body:JSON.stringify(body)}:{})});
  return {db,settings,start,callback,providers,password,admin};
 }
 
@@ -47,7 +48,7 @@ async function configure(f) {
 }
 
 async function begin(f,returnTo='/checkout') {
- const response=f.start.GET(new NextRequest(`https://shop.test/api/store/account/google/start?returnTo=${encodeURIComponent(returnTo)}`));
+ const response=await f.start.GET(new NextRequest(`https://shop.test/api/store/account/google/start?returnTo=${encodeURIComponent(returnTo)}`));
  assert.equal(response.status,302);
  const url=new URL(response.headers.get('location'));
  const cookie=response.cookies.get('printine_google_oauth').value;

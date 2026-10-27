@@ -1,5 +1,7 @@
+import { safeQueueAdminNotification } from "./email-outbox";
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db";
+import { deploymentSecret } from "./credential-bindings";
 import { connectionStatus } from "./printine";
 import type { WebhookLog, WebhookLogsResult } from "@/lib/webhook-logs";
 
@@ -26,6 +28,7 @@ export function recordWebhookLog(context: WebhookLogContext, startedAt: number) 
     context.httpStatus, context.outcome, context.signature, context.code, context.message,
     context.appId, context.environment, context.eventId, context.eventType, Number(context.isTest),
     context.orderId, context.externalOrderId, context.printineOrderId, context.orderVersion);
+  if (context.signature === "verified" && !context.isTest && context.httpStatus >= 500) safeQueueAdminNotification("webhook_failure", context.eventId ?? context.orderId ?? context.code, "A verified fulfillment event needs attention.", "/admin/settings/webhooks/logs?result=processing_failed");
   pruneWebhookLogs();
 }
 function pruneWebhookLogs() {
@@ -60,6 +63,7 @@ export function listWebhookLogs(params: URLSearchParams): WebhookLogsResult {
   const filter = params.get("result");
   if (filter === "accepted") where.push("http_status BETWEEN 200 AND 299");
   if (filter === "failed") where.push("http_status >= 400");
+  if (filter === "processing_failed") { where.push("signature='verified' AND is_test=0 AND http_status>=500 AND received_at>=? AND NOT EXISTS (SELECT 1 FROM printine_webhook_logs ok WHERE ok.event_id=printine_webhook_logs.event_id AND ok.http_status BETWEEN 200 AND 299 AND ok.rowid>printine_webhook_logs.rowid)"); args.push(Math.floor(Date.now()/1000)-604800); }
   if (filter === "test") where.push("is_test=1");
   const query = (params.get("q") || "").trim().slice(0, 100);
   if (query) {
@@ -77,9 +81,10 @@ export function listWebhookLogs(params: URLSearchParams): WebhookLogsResult {
     COALESCE(SUM(http_status >= 400),0) AS rejected FROM printine_webhook_logs WHERE received_at >= ?`).get(timestamp() - 86400) as { received: number; accepted: number; rejected: number };
   const connection = connectionStatus();
   const config = db.prepare("SELECT app_id,environment,updated_at FROM printine_webhook_settings WHERE id=1").get() as { app_id: string; environment: string; updated_at: number } | undefined;
-  const configured = Boolean(connection.connected && config && config.app_id === connection.appId && config.environment === connection.environment);
-  const latest = configured ? db.prepare("SELECT * FROM printine_webhook_logs WHERE is_test=1 AND app_id=? AND environment=? AND received_at >= ? ORDER BY received_at DESC,rowid DESC LIMIT 1").get(config!.app_id, config!.environment, config!.updated_at) as LogRow | undefined : undefined;
+  const managed=Boolean(deploymentSecret("PRINTINE_WEBHOOK_SECRET"));
+  const configured = managed?connection.connected:Boolean(connection.connected && config && config.app_id === connection.appId && config.environment === connection.environment);
+  const latest = configured && config ? db.prepare("SELECT * FROM printine_webhook_logs WHERE is_test=1 AND app_id=? AND environment=? AND received_at >= ? ORDER BY received_at DESC,rowid DESC LIMIT 1").get(config!.app_id, config!.environment, config!.updated_at) as LogRow | undefined : undefined;
   return { logs: rows.map(serialize), total, page, pageSize,
     summary: { ...stats, latestTest: latest ? serialize(latest) : null },
-    webhook: { configured, path: "/api/printine/webhook", appId: connection.appId ?? null, environment: connection.environment ?? null } };
+    webhook: { credentialSource: managed?"worker" as const:config?"database" as const:"none" as const, configured, path: "/api/printine/webhook", appId: connection.appId ?? null, environment: connection.environment ?? null } };
 }

@@ -24,6 +24,7 @@ const require=createRequire(import.meta.url),build=createRequire(require.resolve
 const temp=mkdtempSync(join(tmpdir(),'printine-model-version-qa-'));
 const source=`import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
 import {ProductModelVersion} from './components/admin/ProductModelVersion.tsx';
+import {AdminWriteContext} from './components/admin/AdminAccess.tsx';
 import {PrintineDesigner} from '@printine/pod-editor';import '@printine/pod-editor/styles.css';
 async function product(){return (await (await fetch('/api/admin/products/product')).json()).product;}
 function App(){const [value,setValue]=useState(null),[gallery,setGallery]=useState([]),[proof,setProof]=useState(null);
@@ -37,8 +38,9 @@ React.createElement('p',null,React.createElement('a',{href:'/sdk'},'Open origina
 if(location.pathname==='/sdk'){
 const context=await (await fetch('/api/store/customization-context?productId=product&variantId=variant&draftId=${draftId}')).json();
 createRoot(document.querySelector('#root')).render(React.createElement(PrintineDesigner,{productId:'variant',basePlateId:context.modelId,basePlate:context.basePlate,productInfo:context.productInfo,assetBaseUrl:location.origin,apiBaseUrl:location.origin,locale:'en-US',initialDesignData:{front:{objects:[{type:'text',text:'Original v2 design',left:30,top:50,fontSize:32,fill:'#234D3C'}]}},adapters:{library:{fonts:{list:async()=>[]},colors:{list:async()=>[]},shapes:{list:async()=>({items:[],page:1,pageSize:30,total:0})},clipart:{listCategories:async()=>[]}}},onError:error=>{document.querySelector('#status').textContent=error.message;},onSave:()=>{},onClose:()=>{location.href='/';}}));
-}else createRoot(document.querySelector('#root')).render(React.createElement(App));`;
+}else createRoot(document.querySelector('#root')).render(React.createElement(AdminWriteContext.Provider,{value:true},React.createElement(App)));`;
 await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'esm',platform:'browser',jsx:'automatic',target:'es2022',outfile:join(temp,'app.js'),alias:{react:dirname(require.resolve('react/package.json')),'react-dom':dirname(require.resolve('react-dom/package.json'))},define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},logLevel:'silent'});
+const updatesRoute=f.load(resolve('app/api/admin/products/model-updates/route.ts'));
 const route=f.load(resolve('app/api/admin/products/[id]/model-version/route.ts')),contextRoute=f.load(resolve('app/api/store/customization-context/route.ts'));
 const styles=readFileSync('app/admin-globals.css','utf8').replace('@import "tailwindcss";','');let origin;
 const server=createServer(async(req,res)=>{try{
@@ -47,7 +49,8 @@ const server=createServer(async(req,res)=>{try{
  if((req.headers.cookie||'').includes('printine_model_qa='+token))headers.set('cookie',`printine_admin_session=${token}; printine_customization_guest=${guest}`);
  const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);
  const request=new NextRequest(url,{method:req.method,headers,...(body.length?{body:body.toString()}: {})});
- if(url.pathname==='/api/admin/products/product/model-version')response=req.method==='POST'?await route.POST(request,{params:Promise.resolve({id:'product'})}):await route.GET(request,{params:Promise.resolve({id:'product'})});
+ if(url.pathname==='/api/admin/products/model-updates')response=req.method==='POST'?await updatesRoute.POST(request):await updatesRoute.GET(request);
+ else if(url.pathname==='/api/admin/products/product/model-version')response=req.method==='POST'?await route.POST(request,{params:Promise.resolve({id:'product'})}):await route.GET(request,{params:Promise.resolve({id:'product'})});
  else if(url.pathname==='/api/admin/products/product')response=Response.json({product:f.products.getProduct('product')});
  else if(url.pathname==='/api/admin/products/product/media')response=Response.json({media:await f.media.productSourceMedia(f.products.getProduct('product'),true)});
  else if(url.pathname==='/api/admin/me')response=Response.json({user:{role:'owner'}});

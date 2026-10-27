@@ -20,7 +20,7 @@ export function FilesManager() {
   const [deleting, setDeleting] = useState(false); const [busy, setBusy] = useState(false); const [uploading, setUploading] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [dragging, setDragging] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null); const allInput = useRef<HTMLInputElement>(null); const dragDepth = useRef(0);
-  const canEdit = Boolean(actor && actor.role !== "staff");
+  const canEdit = Boolean((actor?.role === "owner" || actor?.role === "admin"));
   useEffect(() => { adminRequest<{ user: SessionUser }>("/me").then((data) => setActor(data.user)).catch((cause) => setError(message(cause))); }, []);
   useEffect(() => { const timer = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [query]);
   useEffect(() => {

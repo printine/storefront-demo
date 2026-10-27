@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest, publicAdmin, type AdminRecord } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
@@ -5,12 +6,12 @@ import { bodyObject, cleanEmail, cleanText, error, json, validMutation } from "@
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   const user = adminFromRequest(request);
   return user ? json({ user: publicAdmin(user) }) : error("Sign in required.", 401);
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePATCH(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -25,3 +26,6 @@ export async function PATCH(request: NextRequest) {
   const user = db.prepare("SELECT id, name, email, role, status, created_at, last_login_at FROM admin_users WHERE id = ?").get(actor.id) as AdminRecord;
   return json({ user: publicAdmin(user) });
 }
+
+export const GET = adminRoute(handleGET);
+export const PATCH = adminRoute(handlePATCH);

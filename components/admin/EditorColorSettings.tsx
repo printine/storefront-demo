@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, LoaderCircle, Palette, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, LoaderCircle, Palette, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { adminRequest, type SessionUser } from "@/lib/admin/auth-client";
 import { MAX_EDITOR_COLORS, normalizeEditorColor, parseEditorColorConfig, type EditorColor, type EditorColorConfig } from "@/lib/editor-colors";
@@ -68,8 +68,9 @@ export function EditorColorSettings() {
   }
 
   return <section className="editor-colors-page">
+    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} aria-hidden="true" /> Settings</Link>
     <div className="head"><div><div className="admin-eyebrow">SETTINGS · EDITOR</div><h1>Editor colors</h1><p className="muted">A shared color palette for your product editor.</p></div>
-      <div className="editor-colors-actions"><Link href="/admin/settings" className="btn">← Settings</Link>{canEdit ? <button className="btn primary" disabled={!dirty || busy} onClick={save} aria-busy={busy}>{busy ? <LoaderCircle size={16} className="editor-colors-spinner" /> : null}{busy ? "Saving…" : "Save colors"}</button> : null}</div></div>
+      <div className="editor-colors-actions">{canEdit ? <button className="btn primary" disabled={!dirty || busy} onClick={save} aria-busy={busy}>{busy ? <LoaderCircle size={16} className="editor-colors-spinner" /> : null}{busy ? "Saving…" : "Save colors"}</button> : null}</div></div>
     {error ? <p className="taxonomy-alert" role="alert">{error}</p> : null}
     {message ? <p className="taxonomy-success" role="status">{message}</p> : null}
     {loading ? <div className="box editor-colors-empty">Loading palette…</div> : null}

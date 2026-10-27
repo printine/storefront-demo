@@ -11,7 +11,7 @@ export type WebhookLog = {
 export type WebhookLogsResult = {
   logs: WebhookLog[]; total: number; page: number; pageSize: number;
   summary: { received: number; accepted: number; rejected: number; latestTest: WebhookLog | null };
-  webhook: { configured: boolean; path: string; appId: string | null; environment: string | null };
+  webhook: { credentialSource?: "worker" | "database" | "none"; configured: boolean; path: string; appId: string | null; environment: string | null };
 };
 export const WEBHOOK_OUTCOMES: Record<WebhookOutcome, string> = {
   test: "Test passed", applied: "Order updated", queued: "Queued", duplicate: "Duplicate",

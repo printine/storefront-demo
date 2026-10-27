@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
@@ -7,7 +8,7 @@ import { listPrintineChangeEvents } from "@/lib/server/printine-change-events";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 const groupId = (v: unknown): v is string => typeof v === "string" && /^fo_[a-f0-9-]{36}$/.test(v);
-export async function GET(request: NextRequest, context: Context) {
+async function handleGET(request: NextRequest, context: Context) {
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
   const group = request.nextUrl.searchParams.get("fulfillmentOrderId");
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest, context: Context) {
   try { return json(await queryOrderChanges((await context.params).id, group)); }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Query failed.", cause instanceof PrintineApiError ? cause.status : 502); }
 }
-export async function POST(request: NextRequest, context: Context) {
+async function handlePOST(request: NextRequest, context: Context) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -28,3 +29,6 @@ export async function POST(request: NextRequest, context: Context) {
   }
   catch (cause) { return error(cause instanceof Error ? cause.message : "Result unknown. Reconcile before retrying.", cause instanceof PrintineApiError ? cause.status : 502); }
 }
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);

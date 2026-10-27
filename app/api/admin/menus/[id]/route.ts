@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { bodyObject, error, json, validMutation } from "@/lib/server/http";
@@ -5,7 +6,7 @@ import { deleteMenu, listMenus, MenuError, saveMenu } from "@/lib/server/menus";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 
-export async function GET(request: NextRequest, context: Context) {
+async function handleGET(request: NextRequest, context: Context) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   const { id } = await context.params;
   const found = listMenus().find((item) => item.id === id);
@@ -25,5 +26,9 @@ async function mutate(request: NextRequest, context: Context, remove: boolean) {
     return json({ menu: saveMenu(body, id) });
   } catch (cause) { if (cause instanceof MenuError) return error(cause.message, cause.status); throw cause; }
 }
-export const PATCH = (request: NextRequest, context: Context) => mutate(request, context, false);
-export const DELETE = (request: NextRequest, context: Context) => mutate(request, context, true);
+const handlePATCH = (request: NextRequest, context: Context) => mutate(request, context, false);
+const handleDELETE = (request: NextRequest, context: Context) => mutate(request, context, true);
+
+export const GET = adminRoute(handleGET);
+export const PATCH = adminRoute(handlePATCH);
+export const DELETE = adminRoute(handleDELETE);

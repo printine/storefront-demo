@@ -4,6 +4,14 @@
 
 Covers load lazily through the authenticated `GET /api/admin/products/:id/cover` route. Drafts are supported. The resolver follows the editor's saved upload/source ordering and hidden preferences, skips videos and stale source IDs, and reads the current Model gallery while preserving the product's pinned template. Designer artwork remains bound to its approved revision and App/environment. Merchant upload covers avoid upstream catalog requests where the saved ordering permits. If the catalog is unavailable, a visible merchant upload can still be used. Missing covers use an image placeholder rather than a title initial. Cover responses are private/no-store and require an active admin session, including staff read access.
 
+## Bulk publication status
+
+Owners and admins can select products in either layout and use **Publish selected** or **Unpublish selected**. Switching layouts retains the selection; changing search or filters clears it. A batch contains at most 100 products, and Select all applies to the current matching results (the first 100 when there are more). Staff and read-only demo visitors have no bulk controls; the API also rejects their writes.
+
+`POST /api/admin/products/bulk` accepts `{ productIds: string[], status: "published" | "draft" }`. It returns per-product outcomes (`updated`, `unchanged`, `failed`) and totals. Successful products update immediately; failures remain selected with their reason for correction and retry. Already matching statuses are skipped. Repeating a request does not rewrite unchanged products.
+
+Unpublishing uses a local transaction and does not contact Printine. Publishing reuses the individual editor's active-SKU pricing, source revision, model, App and environment checks, with at most four concurrent validations. Service failures stop further queued Printine validations; local manual products can still publish. A batch stops starting more work after 25 seconds and reports remaining products for retry. Concurrent source or price edits are rejected, while unrelated merchant content is preserved. Neither operation rewrites variant IDs, designs or frozen orders.
+
 ## Verification and preview release
 
 - `node --test tests/*.test.mjs`: 284 passed for the combined product-library and performance release, including authenticated draft covers, upload/source priority, hidden media, missing products and upstream/App failures.

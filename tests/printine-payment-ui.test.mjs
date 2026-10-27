@@ -34,6 +34,7 @@ function fixture(file, api, extra = {}) {
       if (id === "next/link") return { __esModule: true, default: "a" };
       if (id.endsWith(".module.css")) return { __esModule: true, default: new Proxy({}, { get: (_, key) => key }) };
       if (id === "@/lib/admin/auth-client") return { adminRequest: api };
+      if (id === "@/components/admin/AdminAccess") return { useAdminReadOnly: () => extra.readOnly === true };
       if (id === "@/lib/admin/order-counts") return { notifyOrderCountsChanged: () => { state.counts++; } };
       if (id === "@/components/admin/PrintinePaymentDialog") return { __esModule: true, default: "PaymentDialog" };
       if (id === "@/components/admin/PrintineOrderChanges" || id === "./OrderListPeek") return { __esModule: true, default: "OtherPanel" };
@@ -199,6 +200,15 @@ test("CSV still exports all matching pages with independent customer and Printin
   assert.match(csv, /ORDER24/);
 });
 
+test("demo order browsing keeps filters available and disables exports and bulk selection", t => {
+  const f = fixture("app/(admin)/admin/(protected)/orders/OrdersClient.tsx", () => {}, { readOnly: true }); t.after(f.cleanup);
+  const tree = f.render({ orders: [order("DEMO-ORDER")], now: 1, canPay: false });
+  const buttons = findAll(tree, node => node.type === "button");
+  assert.equal(buttons.find(node => text(node).trim() === "Export CSV").props.disabled, true);
+  assert.ok(findAll(tree, node => node.type === "input" && node.props.type === "checkbox").every(node => node.props.disabled === true));
+  assert.ok(buttons.some(node => !node.props.disabled && /All orders/.test(text(node))));
+});
+
 test("100 selected orders can open a review while 101 are blocked with the batch limit", t => {
   const props = { orders: Array.from({ length: 101 }, (_, index) => order("ORDER" + index)), now: 1, canPay: true };
   const f = fixture("app/(admin)/admin/(protected)/orders/OrdersClient.tsx", () => {}); t.after(f.cleanup);
@@ -242,4 +252,77 @@ test("detail payment actions require owner/admin and the original connected App,
   auto.render({ ...props, canPay: true }); await flush(); const tree = auto.render({ ...props, canPay: true });
   assert.equal(findAll(tree, node => node.type === "button" && text(node) === "Review Printine payment").length, 0);
   assert.match(text(tree), /another manual payment is unavailable/);
+});
+
+test("protected payments require six digits, authorize the exact selection before paying, and require fresh proof for retries", async t => {
+  const requests = [], authorization = deferred(); let grants = 0, secondPayments = 0;
+  const firstToken = "A".repeat(43), secondToken = "B".repeat(43), retryToken = "C".repeat(43);
+  const f = fixture("components/admin/PrintinePaymentDialog.tsx", async (_path, options) => {
+    const body = JSON.parse(options.body); requests.push(body);
+    if (body.action === "review") return { items: reviews.slice(0, 2), protection: { required: true, enrolled: true } };
+    if (body.action === "authorize") {
+      grants++;
+      return grants === 1 ? authorization.promise : { authorizations: [{ intentId: "pay-two", token: retryToken }] };
+    }
+    if (body.intentId === "pay-one") return { intentId: "pay-one", state: "succeeded" };
+    secondPayments++;
+    return { intentId: "pay-two", state: secondPayments === 1 ? "unknown" : "succeeded", ...(secondPayments === 1 ? { error: "Connection interrupted" } : {}) };
+  }); t.after(f.cleanup);
+  const props = { orderIds: ["one", "two"], onClose() {} };
+  const codeInput = tree => findAll(tree, node => node.type === "input" && node.props.id === "payment-verification-code")[0];
+  const confirmation = tree => findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0];
+  f.render(props); await flush(); let tree = f.render(props);
+  assert.match(text(tree), /Authenticator verification required/); assert.equal(confirmation(tree).props.disabled, true);
+  codeInput(tree).props.onChange({ target: { value: "12345" } }); tree = f.render(props);
+  assert.equal(confirmation(tree).props.disabled, true); confirmation(tree).props.onClick();
+  assert.deepEqual(requests.map(request => request.action), ["review"]);
+  codeInput(tree).props.onChange({ target: { value: "123456" } }); tree = f.render(props);
+  assert.equal(confirmation(tree).props.disabled, false); confirmation(tree).props.onClick(); confirmation(tree).props.onClick();
+  assert.deepEqual(requests.at(-1), { action: "authorize", intentIds: ["pay-one", "pay-two"], code: "123456" });
+  assert.equal(requests.filter(request => request.action === "authorize").length, 1);
+  assert.equal(requests.filter(request => request.action === "pay").length, 0, "no payment is sent while authorization is pending");
+  tree = f.render(props); assert.match(text(tree), /Verifying the selected payments/); assert.equal(codeInput(tree).props.disabled, true);
+  authorization.resolve({ authorizations: [{ intentId: "pay-one", token: firstToken }, { intentId: "pay-two", token: secondToken }] });
+  await flush(); tree = f.render(props);
+  assert.deepEqual(requests.filter(request => request.action === "pay"), [{ action: "pay", intentId: "pay-one", authorizationToken: firstToken }, { action: "pay", intentId: "pay-two", authorizationToken: secondToken }]);
+  assert.equal(codeInput(tree).props.value, "", "the consumed authenticator code is cleared");
+  const retry = findAll(tree, node => node.type === "button" && text(node) === "Retry same payment to reconcile")[0];
+  assert.equal(retry.props.disabled, true); retry.props.onClick();
+  assert.equal(requests.filter(request => request.action === "pay").length, 2, "retry cannot reuse an old authorization or empty code");
+  codeInput(tree).props.onChange({ target: { value: "654321" } }); tree = f.render(props);
+  findAll(tree, node => node.type === "button" && text(node) === "Retry same payment to reconcile")[0].props.onClick();
+  await flush(); tree = f.render(props);
+  assert.deepEqual(requests.filter(request => request.action === "authorize"), [{ action: "authorize", intentIds: ["pay-one", "pay-two"], code: "123456" }, { action: "authorize", intentIds: ["pay-two"], code: "654321" }]);
+  assert.deepEqual(requests.at(-1), { action: "pay", intentId: "pay-two", authorizationToken: retryToken });
+  assert.equal(codeInput(tree).props.value, ""); assert.match(text(tree), /2 of 2 processed · 2 paid/);
+  assert.equal(requests.filter(request => request.action === "review").length, 1, "retry retains the original reviewed intent");
+});
+
+test("protected payments link missing enrollment to Security and never pay after authorization failure", async t => {
+  for (const enrolled of [false, true]) await t.test(enrolled ? "authorization failure clears the code without sending payment" : "missing enrollment disables confirmation and links Security", async t => {
+    const requests = [];
+    const f = fixture("components/admin/PrintinePaymentDialog.tsx", async (_path, options) => {
+      const body = JSON.parse(options.body); requests.push(body);
+      if (body.action === "review") return { items: [reviews[0]], protection: { required: true, enrolled } };
+      if (body.action === "authorize") throw Error("Authenticator verification failed");
+      throw Error("A protected payment must not be sent");
+    }); t.after(f.cleanup);
+    const props = { orderIds: ["one"], onClose() {} };
+    f.render(props); await flush(); let tree = f.render(props);
+    const confirm = () => findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0];
+    if (!enrolled) {
+      assert.equal(findAll(tree, node => node.props?.href === "/admin/settings/payment-2fa").length, 1);
+      assert.equal(findAll(tree, node => node.type === "input" && node.props.id === "payment-verification-code").length, 0);
+      assert.equal(confirm().props.disabled, true); confirm().props.onClick(); await flush();
+      assert.deepEqual(requests.map(request => request.action), ["review"]);
+    } else {
+      findAll(tree, node => node.type === "input" && node.props.id === "payment-verification-code")[0].props.onChange({ target: { value: "123456" } });
+      tree = f.render(props); confirm().props.onClick(); await flush(); tree = f.render(props);
+      assert.match(text(tree), /Authenticator verification failed/);
+      assert.equal(findAll(tree, node => node.type === "input" && node.props.id === "payment-verification-code")[0].props.value, "");
+      assert.equal(confirm().props.disabled, true);
+      assert.deepEqual(requests.map(request => request.action), ["review", "authorize"]);
+    }
+    assert.equal(requests.filter(request => request.action === "pay").length, 0);
+  });
 });

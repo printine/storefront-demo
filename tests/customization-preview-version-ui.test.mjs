@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import * as React from "react";
 import ts from "typescript";
 
-const version = "placement-colors-v2";
+const version = "default-print-material-v4";
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
   let resolve, reject;
@@ -140,13 +140,15 @@ test("initial saved-design entry exposes every angle slot but requests only the 
 
 test("successive next actions advance the requested angle while the previous main image remains displayed", async t => {
   const read = deferred();
+  const localizedSummary = { ...summary(), views: summary().views.map(view => ({ ...view, name: `效果图 ${view.renderId}` })) };
   const f = fixture(t, async (url, options) => options.method === "POST" ? savedImage(uploadView({ url }))
-    : url.includes("response=summary") ? Response.json(summary()) : read.promise);
+    : url.includes("response=summary") ? Response.json(localizedSummary) : read.promise);
   f.gallery.render(props); await flush(); let tree = f.gallery.render(props);
   assert.equal(gallery(tree).navigation.current, 1); assert.equal(gallery(tree).navigation.total, 3);
   const step = gallery(tree).navigation.onStep;
   step(1); tree = f.gallery.render(props);
   assert.equal(picker(tree).pendingViewId, "back");
+  assert.equal(text(gallery(tree).stageOverlay), "Preparing preview…", "source-language view names must not leak into the loading indicator");
   assert.equal(gallery(tree).selectedMediaId, "front");
   // Reuse the original handler: the latest desired view must win even before a new closure is observed.
   step(1); tree = f.gallery.render(props);

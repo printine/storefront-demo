@@ -1,3 +1,4 @@
+import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { getProductsByIds } from "./products";
 import { storefrontProduct } from "../storefront-products";
@@ -19,6 +20,7 @@ import { checkoutRequestFingerprint } from "./order-idempotency";
 import type { CustomizationOwner } from "./customization-drafts";
 import { previewBytesForDraftRevision } from "./customization-previews";
 import { customerCart } from "./customer-cart";
+import { checkoutOrderPreview } from "./order-previews";
 import { stageFulfillment } from "./printine-fulfillment";
 import { parseCart, parseDestination, validateShippingQuote, type ShippingCartLine } from "./shipping";
 
@@ -289,7 +291,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
           !validEasyCartSnapshot(saved.id, line.productId, line.variantId, draftOwners, db) ||
           (row.source_variant_id !== null && row.source_variant_id !== saved.sourceVariantId) || !preview)
           throw new Error("Your Easy Customize design changed or is unavailable. Reopen the product and add it again.");
-        orderPreviews.push({ index, mimeType: preview.mime_type, bytes: preview.bytes });
+        orderPreviews.push({ index, ...checkoutOrderPreview("easy_customize", saved.id, 1, { mimeType: preview.mime_type, bytes: preview.bytes }) });
         frozenDesigns.push({ index, easy: saved, identity: {
           productId: line.productId, variantId: line.variantId, draftId: saved.id, revision: 1,
           modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
@@ -316,7 +318,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
           !preview) {
         throw new Error("Your Full Custom design changed or is unavailable. Reopen the editor and save it again.");
       }
-      orderPreviews.push({ index, mimeType: preview.mimeType, bytes: preview.bytes });
+      orderPreviews.push({ index, ...checkoutOrderPreview("full_custom", line.designSessionId!, revision, preview) });
       frozenDesigns.push({ index, identity: {
         productId: line.productId, variantId: line.variantId, draftId: line.designSessionId!, revision,
         modelId: saved.model_id, modelVersion: saved.model_version, appId: saved.app_id, environment: saved.environment,
@@ -348,5 +350,6 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     }
     if (customerId && !options.awaitPayment) db.prepare("DELETE FROM customer_cart_items WHERE customer_id=?").run(customerId);
   });
+  safeQueueOrderNotification("order_created", id, id);
   return { order: getDemoOrderForAdmin(id)!, accessToken };
 }

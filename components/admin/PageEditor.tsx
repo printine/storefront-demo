@@ -28,7 +28,7 @@ export function PageEditor({ id, created = false }: { id?: string; created?: boo
     return () => { active = false; };
   }, [id]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ? draftOf(saved) : blank);
-  const canEdit = Boolean(actor && actor.role !== "staff") && !busy;
+  const canEdit = Boolean((actor?.role === "owner" || actor?.role === "admin")) && !busy;
   useEffect(() => { if (!dirty) return; const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; }; window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [dirty]);
   function update(changes: Partial<Draft>) { setDraft((current) => ({ ...current, ...changes })); setError(""); setMessage(""); }
   async function save() {
@@ -52,7 +52,7 @@ export function PageEditor({ id, created = false }: { id?: string; created?: boo
   const status = pageVisibility(draft);
   return <section className="menus-page page-editor">
     <Link href="/admin/pages" className="menu-back" onClick={(event) => { if (dirty && !window.confirm("Discard your unsaved page changes?")) event.preventDefault(); }}><ArrowLeft size={15} /> Pages</Link>
-    <div className="head"><div><div className="admin-eyebrow">CONTENT · ONLINE STORE</div><h1>{saved?.title || "Add page"}</h1></div><div className="menu-head-actions">{dirty ? <span className="menu-unsaved">Unsaved changes</span> : null}{saved ? <Link className="btn" href={`${pagePath(saved.slug)}?preview=1`} target="_blank" title={dirty ? "Preview the last saved version" : "Preview page"}><Eye size={16} /> Preview</Link> : null}{actor?.role !== "staff" ? <button className="btn primary" disabled={!canEdit || !dirty || !draft.title.trim() || !draft.slug || contentText.length > 50000} onClick={save}>{busy ? "Saving…" : "Save page"}</button> : null}</div></div>
+    <div className="head"><div><div className="admin-eyebrow">CONTENT · ONLINE STORE</div><h1>{saved?.title || "Add page"}</h1></div><div className="menu-head-actions">{dirty ? <span className="menu-unsaved">Unsaved changes</span> : null}{saved ? <Link className="btn" href={`${pagePath(saved.slug)}?preview=1`} target="_blank" title={dirty ? "Preview the last saved version" : "Preview page"}><Eye size={16} /> Preview</Link> : null}{(actor?.role === "owner" || actor?.role === "admin") ? <button className="btn primary" disabled={!canEdit || !dirty || !draft.title.trim() || !draft.slug || contentText.length > 50000} onClick={save}>{busy ? "Saving…" : "Save page"}</button> : null}</div></div>
     {error ? <div className="menus-alert" role="alert">{error}</div> : null}{message ? <div className="menus-success" role="status"><CheckCircle2 size={19} />{message}</div> : null}
     <div className="editor page-editor-layout"><div className="stack">
       <section className="box page-content-box"><div className="field"><label htmlFor="page-title">Title</label><input className="input" id="page-title" placeholder="e.g. About us" maxLength={150} value={draft.title} disabled={!canEdit} onChange={(event) => update({ title: event.target.value, ...(!saved && !slugTouched ? { slug: pageSlug(event.target.value) } : {}) })} /></div>
@@ -71,7 +71,7 @@ export function PageEditor({ id, created = false }: { id?: string; created?: boo
       <section className="box page-menu-help"><span className="page-help-icon"><ArrowUpRight size={20} /></span><h2>Help customers find it</h2><p>When your page is ready, add it to a menu in your storefront.</p><Link className="btn" href="/admin/menus" onClick={(event) => { if (dirty && !window.confirm("Discard your unsaved page changes?")) event.preventDefault(); }}>Manage menus <ArrowUpRight size={15} /></Link></section>
       {saved ? <section className="page-saved-info"><p>Created {new Date(saved.createdAt * 1000).toLocaleDateString()}</p><p>Last saved {new Date(saved.updatedAt * 1000).toLocaleString()}</p>{dirty ? <p>Preview shows your last saved version.</p> : null}</section> : null}
     </aside></div>
-    {saved && actor?.role !== "staff" ? <div className="page-editor-footer"><button className="btn menus-danger" disabled={busy || dirty} onClick={() => { setDeleteError(""); setDeleting(true); }}>Delete page</button><button className="btn primary" disabled={!canEdit || !dirty || !draft.title.trim() || !draft.slug || contentText.length > 50000} onClick={save}>{busy ? "Saving…" : "Save page"}</button></div> : null}
+    {saved && (actor?.role === "owner" || actor?.role === "admin") ? <div className="page-editor-footer"><button className="btn menus-danger" disabled={busy || dirty} onClick={() => { setDeleteError(""); setDeleting(true); }}>Delete page</button><button className="btn primary" disabled={!canEdit || !dirty || !draft.title.trim() || !draft.slug || contentText.length > 50000} onClick={save}>{busy ? "Saving…" : "Save page"}</button></div> : null}
     {deleting ? <PageDeleteDialog count={1} busy={busy} error={deleteError} close={() => setDeleting(false)} remove={remove} /> : null}
   </section>;
 }

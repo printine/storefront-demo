@@ -4,6 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ModelDisplayAttribute, ModelPresentation, ModelSizeRow } from "../model-presentation";
 import { getDb } from "./db";
+import { defaultImportPrice, type PricingRules } from "../pricing";
+import { readPricingSettings } from "./pricing";
 import { connectionStatus } from "./printine";
 import { deleteUnusedImage, imageExists, imageUrl, retainImage } from "./catalog-image";
 import { descriptionImageIds, sanitizeProductDescriptionHtml } from "./product-description";
@@ -18,8 +20,8 @@ export type StoreProduct = { mediaPreferences?: MediaPreferences; id: string; so
 
 type ProductRow = { id: string; source_kind: ProductSourceKind; customization_mode: ProductMode; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; title: string; description: string; description_html: string | null; image_id: string | null; source_image_hidden: number; seo_title: string; seo_description: string; tags_json: string; product_attributes_json: string | null; options_json: string; model_presentation_json: string | null; slug: string; status: ProductStatus; currency: "USD"; created_at: number; updated_at: number };
 type VariantRow = { id: string; product_id: string; source_variant_id: string | null; title: string; option_values_json: string; sku: string; price_cents: number | null; compare_at_cents: number | null; status: "active" | "draft"; sort_order: number };
-type RemoteModel = { id: string; name: string; description?: string; publishedVersion: number; variants?: { id: string; name?: string; optionValues?: Record<string, string>; colorHex?: string }[] };
-type RemoteDesign = { id: string; modelId: string; title: string; revision: number; mode: "easy_customize" | "ready_to_buy" };
+type RemoteModel = { id: string; name: string; description?: string; publishedVersion: number; variants?: { id: string; name?: string; optionValues?: Record<string, string>; colorHex?: string; salePrice?: number | null; saleCurrency?: string }[] };
+type RemoteDesign = { id: string; modelId: string; title: string; revision: number; mode: "easy_customize" | "ready_to_buy"; salePrice?: number | null; saleCurrency?: string };
 
 export class ProductError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const now = () => Math.floor(Date.now() / 1000);
@@ -154,12 +156,12 @@ function insertVariant(db: DatabaseSync, productId: string, variant: { id?: stri
     .run(variant.id ?? `var_${randomUUID()}`, productId, variant.sourceVariantId ?? null, variant.title, JSON.stringify(variant.optionValues ?? {}), variant.sku, variant.priceCents ?? null, variant.compareAtCents ?? null, variant.status ?? "active", variant.sortOrder);
 }
 
-function insertModelVariants(db: DatabaseSync, productId: string, model: RemoteModel) {
+function insertModelVariants(db: DatabaseSync, productId: string, model: RemoteModel, pricingRules: PricingRules | null = null) {
   if (!model.variants?.length) {
     insertVariant(db, productId, { title: "Default", sku: generatedSku("POD", `${productId}:${model.id}:default`), sortOrder: 0 });
     return;
   }
-  model.variants.forEach((variant, index) => insertVariant(db, productId, { sourceVariantId: variant.id, title: variant.name || Object.values(variant.optionValues ?? {}).join(" / ") || variant.id, optionValues: variant.optionValues, sku: generatedSku("POD", `${productId}:${model.id}:${variant.id}`), sortOrder: index }));
+  model.variants.forEach((variant, index) => insertVariant(db, productId, { sourceVariantId: variant.id, title: variant.name || Object.values(variant.optionValues ?? {}).join(" / ") || variant.id, optionValues: variant.optionValues, sku: generatedSku("POD", `${productId}:${model.id}:${variant.id}`), priceCents: defaultImportPrice("model", variant, pricingRules).priceCents, sortOrder: index }));
 }
 
 function modelOptions(model: RemoteModel): ProductOption[] {
@@ -184,6 +186,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
   let sourceAppId: string | null = null;
   let sourceEnvironment: string | null = null;
   let model: RemoteModel | null = null;
+  let designPrice: Pick<RemoteDesign, "salePrice" | "saleCurrency"> | null = null;
   if (input.sourceKind === "model" || input.sourceKind === "design_product") {
     if (!input.sourceId) throw new ProductError("Choose a Printine source.");
     const connection = currentConnection();
@@ -197,6 +200,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
       sourceVersion = model.publishedVersion; sourceModelId = model.id;
     } else {
       const design = await remoteDesign(sourceId);
+      designPrice = { salePrice: design.salePrice, saleCurrency: design.saleCurrency };
       mode = design.mode; title = design.title.trim();
       sourceVersion = design.revision; sourceModelId = design.modelId;
     }
@@ -207,6 +211,7 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
     if (!title || title.length > 200 || description.length > 2000 || !input.sku || !validSku(input.sku)) throw new ProductError("Enter a title, description and valid SKU.");
   } else throw new ProductError("Choose one of the three product sources.");
   if (!title || title.length > 200) throw new ProductError("Product title is invalid.");
+  const pricingRules = input.sourceKind === "manual" ? null : readPricingSettings(db).rules;
   const slugBase = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "product";
   const slug = `${slugBase}-${id.slice(-8)}`;
   try {
@@ -215,9 +220,9 @@ export async function createProduct(input: { sourceKind: ProductSourceKind; sour
         .run(id, input.sourceKind, mode, sourceId, sourceVersion, sourceModelId, sourceAppId, sourceEnvironment, title, description, slug, createdAt, createdAt);
       if (model) {
         db.prepare("UPDATE store_products SET options_json = ? WHERE id = ?").run(JSON.stringify(modelOptions(model)), id);
-        insertModelVariants(db, id, model);
+        insertModelVariants(db, id, model, pricingRules);
       } else if (input.sourceKind === "design_product") {
-        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), sortOrder: 0 });
+        insertVariant(db, id, { title: "Default", sku: generatedSku("DSN", id), priceCents: defaultImportPrice("design_product", designPrice, pricingRules).priceCents, sortOrder: 0 });
       } else {
         insertVariant(db, id, { title: "Default", sku: input.sku!, sortOrder: 0 });
       }
@@ -403,6 +408,40 @@ function parseProductAttributes(value: unknown): ModelDisplayAttribute[] {
   return attributes;
 }
 
+/** Shared publication rules for single-product edits and status-only bulk actions. */
+export async function validateProductPublication(product: StoreProduct, variants: readonly Pick<StoreVariant, "status" | "priceCents">[] = product.variants) {
+  if (!variants.some((variant) => variant.status === "active") || variants.some((variant) => variant.status === "active" && variant.priceCents === null)) throw new ProductError("Set a price for every active SKU before publishing.", 409);
+  if (product.sourceKind === "manual") return null;
+  const connection = currentConnection();
+  if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
+  if (product.sourceKind === "model") {
+    assertModelSourceMatches(product, await pinnedModel(product));
+  } else {
+    if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
+    const remote = await remoteDesign(product.sourceId!);
+    if (remote.revision !== product.sourceVersion || remote.mode !== product.customizationMode) throw new ProductError("Design work changed. Review the approved revision before publishing.", 409);
+  }
+  return connection;
+}
+
+/** Call inside a synchronous transaction, after upstream validation has completed. */
+export function applyProductPublicationConnection(db: DatabaseSync, product: StoreProduct, connection: NonNullable<Awaited<ReturnType<typeof validateProductPublication>>>, stored = getProduct(product.id)) {
+  const current = currentConnection();
+  if (current.appId !== connection.appId || current.environment !== connection.environment || !stored ||
+    stored.sourceId !== product.sourceId || stored.sourceVersion !== product.sourceVersion || stored.sourceAppId !== product.sourceAppId || stored.sourceEnvironment !== product.sourceEnvironment ||
+    JSON.stringify(stored.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues])) !== JSON.stringify(product.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues]))) {
+    throw new ProductError("The Printine connection or product source changed while saving. Reload the product and try again.", 409);
+  }
+  if (product.sourceKind === "model" && product.sourceAppId !== connection.appId) {
+    if (db.prepare("SELECT 1 FROM store_products WHERE source_kind = 'model' AND source_id = ? AND source_app_id = ? AND source_environment = ? AND id <> ?")
+      .get(product.sourceId, connection.appId, connection.environment, product.id)) {
+      throw new ProductError("This Model is already imported for the current Printine App. Edit that product instead.", 409);
+    }
+    // Public models can be reconnected; private drafts and frozen orders keep their App.
+    db.prepare("UPDATE store_products SET source_app_id = ? WHERE id = ?").run(connection.appId, product.id);
+  }
+}
+
 export async function saveProduct(productId: string, input: Record<string, unknown>) {
   const product = getProduct(productId);
   if (!product) throw new ProductError("Product not found.", 404);
@@ -450,42 +489,10 @@ export async function saveProduct(productId: string, input: Record<string, unkno
   if (descriptionImages.length > 20 || descriptionImages.some((id) => !imageExists(db, id))) throw new ProductError("Description image not found or too many description images.", 409);
   if (db.prepare("SELECT 1 FROM store_products WHERE slug = ? AND id <> ?").get(slug, product.id)) throw new ProductError("That slug is already used.", 409);
   if (categoryIds.some((id) => !db.prepare("SELECT 1 FROM catalog_categories WHERE id = ?").get(id)) || collectionIds.some((id) => !db.prepare("SELECT 1 FROM catalog_collections WHERE id = ?").get(id))) throw new ProductError("A category or collection no longer exists.", 409);
-  let publishConnection: ReturnType<typeof currentConnection> | null = null;
-  if (status === "published") {
-    if (!variants.some((variant) => variant.status === "active") || variants.some((variant) => variant.status === "active" && variant.priceCents === null)) throw new ProductError("Set a price for every active SKU before publishing.", 409);
-    if (product.sourceKind !== "manual") {
-      const connection = currentConnection();
-      if (connection.environment !== product.sourceEnvironment) throw new ProductError("Reconnect the original Printine environment or import this product in the current environment before publishing.", 409);
-      if (product.sourceKind === "model") {
-        const remote = await pinnedModel(product);
-        assertModelSourceMatches(product, remote);
-      } else {
-        if (connection.appId !== product.sourceAppId) throw new ProductError("Reconnect the original Printine App before publishing this design work.", 409);
-        const remote = await remoteDesign(product.sourceId!);
-        if (remote.revision !== product.sourceVersion || remote.mode !== product.customizationMode) throw new ProductError("Design work changed. Review the approved revision before publishing.", 409);
-      }
-      publishConnection = connection;
-    }
-  }
+  const publishConnection = status === "published" ? await validateProductPublication(product, variants) : null;
   try {
     transaction(db, () => {
-      if (publishConnection) {
-        const current = currentConnection();
-        const stored = getProduct(product.id);
-        if (current.appId !== publishConnection.appId || current.environment !== publishConnection.environment || !stored ||
-          stored.sourceId !== product.sourceId || stored.sourceVersion !== product.sourceVersion || stored.sourceAppId !== product.sourceAppId || stored.sourceEnvironment !== product.sourceEnvironment ||
-          JSON.stringify(stored.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues])) !== JSON.stringify(product.variants.map((variant) => [variant.id, variant.sourceVariantId, variant.optionValues]))) {
-          throw new ProductError("The Printine connection or product source changed while saving. Reload the product and try again.", 409);
-        }
-        if (product.sourceKind === "model" && product.sourceAppId !== publishConnection.appId) {
-          if (db.prepare("SELECT 1 FROM store_products WHERE source_kind = 'model' AND source_id = ? AND source_app_id = ? AND source_environment = ? AND id <> ?")
-            .get(product.sourceId, publishConnection.appId, publishConnection.environment, product.id)) {
-            throw new ProductError("This Model is already imported for the current Printine App. Edit that product instead.", 409);
-          }
-          // Public models can be reconnected after verifying the pinned source. Private drafts and frozen orders retain their original App.
-          db.prepare("UPDATE store_products SET source_app_id = ? WHERE id = ?").run(publishConnection.appId, product.id);
-        }
-      }
+      if (publishConnection) applyProductPublicationConnection(db, product, publishConnection);
       db.prepare("UPDATE store_products SET title = ?, description = ?, description_html = ?, slug = ?, seo_title = ?, seo_description = ?, tags_json = ?, product_attributes_json = ?, options_json = ?, model_presentation_json = ?, image_id = ?, source_image_hidden = ?, status = ?, updated_at = ? WHERE id = ?")
         .run(title, description, descriptionHtml, slug, seoTitle, seoDescription, JSON.stringify(tags), productAttributes ? JSON.stringify(productAttributes) : null, JSON.stringify(options), modelPresentation ? JSON.stringify(modelPresentation) : null, imageIds[0] ?? null, sourceImageHidden ? 1 : 0, status, now(), product.id);
       db.prepare("DELETE FROM store_product_images WHERE product_id = ?").run(product.id);

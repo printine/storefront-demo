@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { getDb } from "./db";
 import { verifyPassword } from "./password";
+import { adminDemoReadContext, DEMO_TOKEN_PREFIX, readAdminDemoSession } from "./admin-demo-session";
 import { customerFromAccessToken, requestAccessToken, revokeAppAccessToken, revokeAllAppSessions } from "./app-tokens";
 import { databaseTransaction } from "./database-transaction";
 
@@ -13,7 +14,7 @@ export type AdminRecord = {
   id: string;
   name: string;
   email: string;
-  role: "owner" | "admin" | "staff";
+  role: "owner" | "admin" | "staff" | "viewer";
   status: "active" | "disabled";
   created_at: number;
   last_login_at: number | null;
@@ -32,7 +33,7 @@ export type CustomerRecord = {
 };
 
 export function publicAdmin(user: AdminRecord) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status, createdAt: user.created_at, lastLoginAt: user.last_login_at };
+  return { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status, createdAt: user.created_at, lastLoginAt: user.last_login_at, ...(user.role === "viewer" ? { readOnly: true } : {}) };
 }
 
 export function publicCustomer(customer: CustomerRecord) {
@@ -49,6 +50,7 @@ function now() {
 
 export function adminFromSessionToken(token: string | undefined): AdminRecord | null {
   if (!token) return null;
+  if (token.startsWith(DEMO_TOKEN_PREFIX)) return readAdminDemoSession(token);
   return getDb().prepare(`SELECT u.id, u.name, u.email, u.role, u.status, u.created_at, u.last_login_at
     FROM admin_sessions s JOIN admin_users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'`)
@@ -56,7 +58,9 @@ export function adminFromSessionToken(token: string | undefined): AdminRecord | 
 }
 
 export function adminFromRequest(request: NextRequest): AdminRecord | null {
-  return adminFromSessionToken(request.cookies.get(ADMIN_COOKIE)?.value);
+  const actor = adminFromSessionToken(request.cookies.get(ADMIN_COOKIE)?.value);
+  if (actor?.role === "viewer" && adminDemoReadContext.getStore() !== request.method) return null;
+  return actor;
 }
 
 export function customerFromRequest(request: NextRequest): CustomerRecord | null {
@@ -89,6 +93,7 @@ export function createCustomerSession(customerId: string) {
 
 export function revokeAdminSession(request: NextRequest) {
   const token = request.cookies.get(ADMIN_COOKIE)?.value;
+  if (token?.startsWith(DEMO_TOKEN_PREFIX)) return;
   if (token) getDb().prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashToken(token));
 }
 

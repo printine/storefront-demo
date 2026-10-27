@@ -1,5 +1,7 @@
 "use client";
 
+import { useAdminReadOnly } from "./AdminAccess";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -7,10 +9,11 @@ import { ChevronDown, CircleAlert, CircleCheck, X } from "lucide-react";
 import { adminRequest } from "@/lib/admin/auth-client";
 import type { ProductOption, StoreProduct, StoreVariant } from "@/lib/server/products";
 import type { ModelDisplayAttribute, ModelPresentation } from "@/lib/model-presentation";
+import { modelAttributePresets } from "@/lib/model-attributes";
 import type { ModelDetails, ModelPackaging } from "@/lib/server/model-details";
 import { ProductModelPicker } from "./ProductModelPicker";
 import { ProductModelVersion } from "./ProductModelVersion";
-import { ProductAttributesEditor, ProductModelDetails } from "./ProductModelDetails";
+import { ProductAttributesEditor, ProductModelDetails, presetFromPrintine } from "./ProductModelDetails";
 import { ProductCategory, ProductOrganization } from "./ProductOrganization";
 import { ProductMediaEditor } from "./ProductMediaEditor";
 import type { MediaPreferences, ProductMediaItem } from "@/lib/product-media";
@@ -29,6 +32,7 @@ function newVariant(title: string, sku: string, index: number): StoreVariant {
 }
 
 export function StoreProductEditor({ id }: { id: string }) {
+  const readOnly = useAdminReadOnly();
   const router = useRouter();
   const [product, setProduct] = useState<StoreProduct | null>(null);
   const [categories, setCategories] = useState<Taxonomy[]>([]);
@@ -209,8 +213,18 @@ export function StoreProductEditor({ id }: { id: string }) {
   const modelSourceVariants = new Map(modelDetails?.variants.map((variant) => [variant.id, variant]) ?? []);
   const selectedIds = variants.filter(variant => selectedVariantIds.includes(variant.id)).map(variant => variant.id);
   const mediaLoading = product.sourceKind !== "manual" && mediaLoadedKey !== `${id}:${product.sourceId}:${product.sourceVersion}:${product.sourceAppId}:${product.sourceEnvironment}:${mediaRetry}`;
+  const initialAttributes = product.productAttributes ?? (modelDetails ? modelAttributePresets(modelDetails) : modelDetailsError ? [] : null);
+  const initialPresentation = product.modelPresentation ? { ...product.modelPresentation,
+    ...(product.modelPresentation.productionDaysMin === undefined && modelDetails ? { productionDaysMin: modelDetails.productionDaysMin } : {}),
+    ...(product.modelPresentation.productionDaysMax === undefined && modelDetails ? { productionDaysMax: modelDetails.productionDaysMax } : {}),
+  } : modelDetails || modelDetailsError ? presetFromPrintine(modelDetails, product.variants) : null;
+  const dirty = title !== product.title || description !== product.description || descriptionHtml !== product.descriptionHtml || slug !== product.slug ||
+    seoTitle !== product.seoTitle || seoDescription !== product.seoDescription || status !== product.status ||
+    JSON.stringify([productAttributes, imageIds, sourceImageHidden, mediaPreferences, options, variants, modelPresentation, categoryIds, collectionIds, tags]) !==
+    JSON.stringify([initialAttributes, product.imageIds, product.sourceImageHidden, product.mediaPreferences ?? { order: [], hidden: [] }, product.options, product.variants, initialPresentation, product.categoryIds, product.collectionIds, product.tags]) ||
+    variants.some(item => prices[item.id] !== moneyText(item.priceCents) || comparePrices[item.id] !== moneyText(item.compareAtCents));
   return <section className="products-page product-edit-page">
-    <div className="head product-editor-head"><div><Link className="btn" href="/admin/products">← Products</Link><h1>{title || "New product"}</h1><p className="muted">Product + {product.sourceKind === "manual" ? "store" : "POD"} configuration</p></div><div className="product-editor-actions"><a className="btn" href={`/products/printine/${encodeURIComponent(product.id)}?preview=1`} target="_blank" rel="noopener noreferrer" title="Preview the last saved version in the storefront">Preview ↗</a><details className="product-editor-more"><summary className="btn">More actions ▾</summary><div className="product-editor-more__menu"><button type="button" aria-label="Delete product" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDeleteName(""); setShowDelete(true); }}>Delete product</button></div></details><button className="btn primary" type="button" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></div></div>
+    <div className="head product-editor-head"><div><Link className="btn" href="/admin/products">← Products</Link><h1>{title || "New product"}</h1><p className="muted">Product + {product.sourceKind === "manual" ? "store" : "POD"} configuration</p></div><div className="product-editor-controls">{product.sourceKind === "model" ? <ProductModelVersion key={`${product.id}:${product.sourceVersion}`} product={product} disabled={busy || dirty} onUpgraded={updated => { load(updated); setMediaRetry(value => value + 1); }} /> : null}<div className="product-editor-actions"><a className="btn" href={`/products/printine/${encodeURIComponent(product.id)}?preview=1`} target="_blank" rel="noopener noreferrer" title="Preview the last saved version in the storefront">Preview ↗</a><details className="product-editor-more"><summary className="btn">More actions ▾</summary><div className="product-editor-more__menu"><button type="button" aria-label="Delete product" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDeleteName(""); setShowDelete(true); }}>Delete product</button></div></details><button className="btn primary" type="button" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></div></div></div>
     {error ? <div className="product-feedback product-feedback--error" role="alert" aria-atomic="true">
       <CircleAlert className="product-feedback__icon" size={24} aria-hidden="true" />
       <p>{error}</p>
@@ -222,7 +236,7 @@ export function StoreProductEditor({ id }: { id: string }) {
       <button className="product-feedback__dismiss" type="button" aria-label="Dismiss notification" onClick={() => setMessage("")}><X size={18} aria-hidden="true" /></button>
     </div> : null}
     <div className="product-edit-grid"><div className="product-edit-main">
-      <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
+      <div className="box"><h3>Basic information</h3><div className="field"><label htmlFor="product-title">Title</label><input id="product-title" className="input" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></div><div className="field"><label id="product-description-label">Description</label><ProductDescriptionEditor disabled={readOnly} key={`${product.id}:${product.sourceId}:${product.sourceVersion}:${descriptionEditorVersion}`} initialHtml={descriptionHtml ?? plainDescriptionHtml(description)} onChange={(html, text) => { setDescriptionHtml(html); setDescription(text); }} /></div></div>
       <ProductMediaEditor sourceMedia={mediaLoading || product.sourceKind === "manual" ? [] : sourceMedia} loadingSource={mediaLoading} sourceError={mediaLoading ? "" : mediaError} onRefreshSource={product.sourceKind !== "manual" ? () => setMediaRetry(current => current + 1) : undefined} mediaPreferences={mediaPreferences} onMediaPreferencesChange={setMediaPreferences} title={title} imageIds={imageIds} sourceImage={sourceImage} sourceImageHidden={sourceImageHidden} busy={busy} onImagesChange={setImageIds} onSourceImageHiddenChange={setSourceImageHidden} onUpload={uploadImages} />
       <ProductCategory categories={categories} categoryIds={categoryIds} onCategoriesChange={setCategoryIds} />
       <div className={`box product-variants-card${hasPrintineDetails ? " product-variants-card--model" : ""}`}>
@@ -260,6 +274,7 @@ export function StoreProductEditor({ id }: { id: string }) {
           {!variants.length ? <p className="muted">Add values to generate variants.</p> : null}
         </div>
         <div className="product-variants-card__footer"><p className="muted">{product.sourceKind === "model" && !sourceHasVariants ? "This Model has no Printine variants. Default is a local store SKU with no remote variant ID." : product.sourceKind === "manual" ? "Variants follow the option combinations. Save the product to keep your changes." : "Changing store SKUs keeps the Printine connection."}{hasPrintineDetails ? " Open row details for packaging and Printine information." : ""}</p>{product.sourceKind === "model" && modelDetails ? <button className="btn" type="button" onClick={resetMeasurements}>Reset measurements</button> : null}</div>
+        {product.sourceKind !== "manual" && variants.some(variant => !(prices[variant.id] ?? "").trim()) ? <p className="muted product-model-missing-price" role="status">{product.sourceKind === "design_product" ? "This designer product has no default selling price. If Printine has not published a CNY SKU price, enter a confirmed USD selling price manually." : "One or more SKUs have no default selling price. Save default pricing rules and confirm published CNY API prices for future imports, or enter USD selling prices manually here."} <Link href="/admin/settings/pricing">Review default pricing</Link>. Defaults never overwrite existing merchant prices.</p> : null}
         {product.sourceKind === "model" && modelDetails?.variants.some((variant) => variant.salePrice === null) ? <p className="muted product-model-missing-price">Printine has not published a source price for one or more variants. Add it in Mockup Studio, publish a new Model version, then replace this Model here.</p> : null}
       </div>
       {product.sourceKind === "design_product" ? <DesignModelReference details={modelDetails} error={modelDetailsError} busy={busy || variants.length !== 1} onCopyPackaging={copyDesignPackaging} /> : null}
@@ -271,15 +286,7 @@ export function StoreProductEditor({ id }: { id: string }) {
           <div className="selected-model"><div className="modelimg"><img src={sourceImage || ""} alt="" onError={event => { event.currentTarget.hidden = true; }} /></div><div><b>{product.title}</b><div className="muted">{product.sourceId} · version {product.sourceVersion}</div><div className="product-source-meta">{modeLabel[product.customizationMode]} · {sourceHasVariants ? `${variants.length} Printine variants` : product.sourceKind === "design_product" ? "1 store SKU · model reference below" : "No Printine variants"}</div></div>
             {product.sourceKind === "model" ? <button className="btn" type="button" onClick={() => setModelPickerOpen(true)}>Change model</button> : <button className="btn" type="button" disabled={busy} onClick={refreshDesignSource}>Refresh work</button>}
           </div>
-          {product.sourceKind === "model" ? <ProductModelVersion key={product.sourceVersion} product={product} onUpgraded={updated => {
-            setProduct(updated); setOptions(updated.options);
-            const added = updated.variants.filter(item => !variants.some(existing => existing.id === item.id));
-            setVariants(current => [...current, ...added]);
-            setPrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.priceCents)])), ...current }));
-            setComparePrices(current => ({ ...Object.fromEntries(added.map(item => [item.id, moneyText(item.compareAtCents)])), ...current }));
-            setMediaRetry(current => current + 1);
-            setMessage(`Template upgraded to v${updated.sourceVersion}. Existing prices and store SKUs kept; saved designs keep their original version.`);
-          }} /> : null}
+
         </>}
       </div>
       <ProductSearchListing title={title} description={description} slug={slug} seoTitle={seoTitle} seoDescription={seoDescription} busy={busy} onSlugChange={setSlug} onSeoTitleChange={setSeoTitle} onSeoDescriptionChange={setSeoDescription} onSave={save} />

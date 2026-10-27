@@ -1,0 +1,308 @@
+.page {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 690px;
+  color: var(--ink, #29271f);
+  background: #faf7f0;
+}
+
+.story {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 44px clamp(30px, 4vw, 72px) 32px;
+  overflow: hidden;
+  background: #e2e5da;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--clay, #bd4930);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .15em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.eyebrow > span {
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.story h2 {
+  margin: 20px 0 14px;
+  font: 500 clamp(48px, 4.5vw, 66px)/1 Georgia, serif;
+  letter-spacing: -.055em;
+}
+
+.story em {
+  color: var(--clay, #bd4930);
+  font-weight: 400;
+}
+
+.storyCopy > p {
+  margin: 0;
+  color: #5e6256;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.photos {
+  position: relative;
+  width: 100%;
+  max-width: 470px;
+  height: 325px;
+  align-self: center;
+  margin: 20px 0 36px;
+}
+
+.photos figure {
+  position: absolute;
+  margin: 0;
+  padding: 8px 8px 0;
+  background: #fffdf7;
+  box-shadow: 0 10px 24px #343c2920;
+}
+
+.photos img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tote {
+  z-index: 1;
+  top: 0;
+  left: 9%;
+  width: 49%;
+  max-width: 220px;
+  transform: rotate(-7deg);
+}
+
+.mug {
+  z-index: 2;
+  top: 26%;
+  right: 1%;
+  width: 39%;
+  max-width: 190px;
+  transform: rotate(8deg);
+}
+
+.photos figcaption {
+  padding: 10px 3px 13px;
+}
+
+.photos figcaption span {
+  display: block;
+  margin-bottom: 5px;
+  color: #66665d;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.photos figcaption strong {
+  display: block;
+  font: 400 15px/1.2 Georgia, serif;
+}
+
+.mug figcaption strong {
+  font-size: 13px;
+}
+
+.photoSpark {
+  position: absolute;
+  top: 4%;
+  right: 3%;
+  color: var(--clay, #bd4930);
+  font-size: 32px;
+  line-height: 1;
+}
+
+.storyNote {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 19px;
+  border-top: 1px solid #bdc2b3;
+}
+
+.storyNote > span:first-child {
+  color: var(--clay, #bd4930);
+  font-size: 37px;
+  line-height: 1;
+}
+
+.storyNote p {
+  margin: 0;
+  font: 400 23px/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+}
+
+.storyNote > span:last-child {
+  margin-left: auto;
+  color: #5e6256;
+  text-align: right;
+  font-size: 8px;
+  letter-spacing: .1em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.formPanel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 52px clamp(28px, 5vw, 80px);
+  border-left: 1px solid #d9d9cd;
+}
+
+.card {
+  width: 100%;
+  max-width: 400px;
+  min-width: 0;
+}
+
+.card h1 {
+  margin: 17px 0 13px;
+  font: 500 clamp(34px, 3.4vw, 46px)/1.08 Georgia, serif;
+  letter-spacing: -.045em;
+}
+
+.intro {
+  max-width: 340px;
+  margin: 0 0 29px;
+  color: #6d665b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.card :global(.field) {
+  min-width: 0;
+  margin: 0 0 19px;
+}
+
+.card :global(.field label) {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.card :global(.input) {
+  width: 100%;
+  min-width: 0;
+  min-height: 47px;
+  border: 1px solid #ccc7ba;
+  border-radius: 3px;
+  background: #fffdf8;
+  color: var(--ink, #29271f);
+  font-size: 14px;
+  padding: 12px 13px;
+}
+
+.card :global(.input:focus-visible) {
+  outline: 2px solid #bd4930;
+  outline-offset: 3px;
+  border-color: #bd4930;
+}
+
+.passwordLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 12px;
+}
+
+.passwordLabel a {
+  color: #6d665b;
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.card .submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  margin-top: 8px;
+  border-radius: 3px;
+  padding: 14px 17px;
+  font-size: 13px;
+}
+
+.card .submit:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.card .switch {
+  border-color: #ddd6c9;
+  padding-top: 22px;
+  margin-top: 26px;
+  line-height: 1.8;
+}
+
+.backToShop {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 22px;
+  color: #6d665b;
+  font-size: 11px;
+}
+
+.passwordLabel a:hover,
+.backToShop:hover {
+  color: var(--clay, #bd4930);
+}
+
+@media (min-width: 1600px) {
+  .story { padding-left: max(72px, calc((100vw - 1320px) / 2 + 42px)); }
+}
+
+@media (max-width: 1050px) and (min-width: 761px) {
+  .story { padding: 38px 28px 28px; }
+  .photos { height: 290px; margin: 25px 0; }
+  .photos figcaption strong { font-size: 13px; }
+  .mug figcaption strong { font-size: 11px; }
+  .formPanel { padding: 44px 28px; }
+  .storyNote > span:last-child { display: none; }
+}
+
+@media (max-width: 760px) {
+  .page { grid-template-columns: 1fr; min-height: 0; }
+  .story { min-height: 190px; padding: 26px 24px; }
+  .storyCopy { position: relative; z-index: 3; width: 59%; max-width: 350px; }
+  .storyCopy .eyebrow { max-width: 180px; font-size: 8px; letter-spacing: .1em; }
+  .storyCopy .eyebrow > span { font-size: 18px; }
+  .story h2 { font-size: 38px; margin: 15px 0 0; }
+  .storyCopy > p, .storyNote { display: none; }
+  .photos { position: absolute; top: 14px; right: 14px; width: 160px; height: 180px; margin: 0; }
+  .photos figure { padding: 4px; }
+  .tote { width: 100px; left: 0; top: 0; }
+  .mug { width: 82px; right: 0; top: 76px; }
+  .photos figcaption, .photoSpark { display: none; }
+  .formPanel { border-left: 0; border-top: 1px solid #d1d4c6; padding: 34px 24px 40px; }
+  .card { max-width: 430px; }
+  .card h1 { font-size: 36px; margin: 13px 0 12px; }
+  .intro { margin-bottom: 24px; }
+  .card :global(.input) { font-size: 16px; }
+  .backToShop { margin-top: 18px; }
+}
+
+@media (max-width: 360px) {
+  .story { padding-left: 20px; }
+  .story h2 { font-size: 34px; }
+  .storyCopy .eyebrow { font-size: 7px; gap: 7px; }
+  .photos { right: 7px; width: 135px; }
+  .tote { width: 90px; }
+  .mug { width: 70px; top: 82px; }
+  .formPanel { padding-left: 20px; padding-right: 20px; }
+}

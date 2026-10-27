@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
 import { categoryInput } from "@/lib/server/catalog-input";
@@ -8,12 +9,12 @@ import { bodyObject, error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 
-export function GET(request: NextRequest) {
+function handleGET(request: NextRequest) {
   if (!adminFromRequest(request)) return error("Sign in required.", 401);
   return json({ categories: listCategories() });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -36,3 +37,6 @@ export async function POST(request: NextRequest) {
   });
   return json({ category: listCategories(db).find((item) => item.id === id) }, 201);
 }
+
+export const GET = adminRoute(handleGET);
+export const POST = adminRoute(handlePOST);

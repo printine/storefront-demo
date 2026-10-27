@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { COUNTRIES, countryName } from "@/lib/countries";
 import { adminRequest, type SessionUser } from "@/lib/admin/auth-client";
@@ -107,8 +108,9 @@ export function ShippingSettings() {
   const countryMatches = COUNTRIES.filter((country) => `${country.name} ${country.code}`.toLowerCase().includes(countrySearch.trim().toLowerCase()));
 
   return <section className="shipping-settings-page">
+    <Link className="webhook-back" href="/admin/settings"><ArrowLeft size={15} aria-hidden="true" /> Settings</Link>
     <div className="head"><div><div className="eyebrow">SETTINGS <span>·</span> SHIPPING</div><h1>Shipping and delivery</h1><div className="muted">Control checkout destinations, delivery choices, and customer prices.</div></div>
-      <div className="shipping-head-actions"><Link href="/admin/settings" className="btn">← Settings</Link>{canEdit ? <button className="btn primary" onClick={save} disabled={!dirty || busy}>{busy ? "Publishing…" : "Publish changes"}</button> : null}</div></div>
+      <div className="shipping-head-actions">{canEdit ? <button className="btn primary" onClick={save} disabled={!dirty || busy}>{busy ? "Publishing…" : "Publish changes"}</button> : null}</div></div>
     <div className="shipping-info-note">Demo shipping rules are stored locally in SQLite. Fulfillment service codes are placeholders until a Printine API connection is configured. Prices are in USD.</div>
     {error ? <p className="taxonomy-alert" role="alert">{error}</p> : null}{message ? <p className="taxonomy-success" role="status">{message}</p> : null}
     {loading ? <div className="panel shipping-loading">Loading shipping rules…</div> : null}

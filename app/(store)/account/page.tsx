@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import styles from "./AccountAuth.module.css";
+import { AccountAuthFrame } from "./AccountAuthFrame";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, MapPin, PackageOpen, UserRound } from "lucide-react";
 import { AddressBook } from "@/components/AddressBook";
 import { AccountMenuItems, useStoreNavigation } from "@/components/StoreMenus";
 import { money } from "@/lib/catalog";
 import { listAddresses } from "@/lib/customer-addresses";
 import { changeCustomerPassword, register, retryCartSync, saveProfile, signIn, signOut, useStore } from "@/lib/store";
+import {TurnstileChallenge,type TurnstileChallengeHandle} from "@/components/TurnstileChallenge";
 import type { CustomerProfile, StoreOrder } from "@/lib/types";
 
 type Tab = "overview" | "orders" | "addresses" | "profile";
@@ -23,6 +26,7 @@ const authErrors: Record<string, string> = {
 };
 
 export default function AccountPage() {
+  const challenge=useRef<TurnstileChallengeHandle>(null),googleChallenge=useRef<TurnstileChallengeHandle>(null);
   const { auth, authReady, cartSyncError } = useStore();
   const navigation = useStoreNavigation();
   const router = useRouter();
@@ -82,11 +86,18 @@ export default function AccountPage() {
     event.preventDefault();
     setPending(true); setError("");
     try {
-      if (mode === "signin") await signIn(email, password);
-      else await register({ firstName, lastName, email, phone: "" }, password);
+      if(!challenge.current)throw Error("Security verification is not ready. Try again.");
+      const token=await challenge.current.getToken();
+      if (mode === "signin") await signIn(email, password,token);
+      else await register({ firstName, lastName, email, phone: "" }, password,token);
       setPassword(""); setNotice(""); setTab("overview");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to continue."); }
-    finally { setPending(false); }
+    finally { challenge.current?.reset();setPending(false); }
+  }
+
+  async function googleSignIn(){
+    if(pending)return;setPending(true);setError('');
+    try{if(!googleChallenge.current)throw Error('Security verification is not ready. Try again.');const turnstileToken=await googleChallenge.current.getToken();const response=await fetch('/api/store/account/google/start',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json','x-printine-request':'1'},body:JSON.stringify({returnTo:'/account',...(turnstileToken?{turnstileToken}:{})})});const result=await response.json() as {url?:string;error?:string};if(!response.ok||!result.url)throw Error(result.error||'Google sign-in is unavailable.');if(new URL(result.url).origin!=='https://accounts.google.com')throw Error('Google sign-in is unavailable.');window.location.assign(result.url);}catch(cause){setError(cause instanceof Error?cause.message:'Google sign-in is unavailable.');}finally{googleChallenge.current?.reset();setPending(false);}
   }
 
   async function logout() {
@@ -98,37 +109,34 @@ export default function AccountPage() {
 
   if (!authReady) return <div className="w account-loading">Loading account…</div>;
 
-  if (!auth) return <div className="w account-auth-page">
-    <div className="account-auth-copy">
-      <div className="ey">CANVAS &amp; CO. ACCOUNT</div>
-      <h1>{mode === "signin" ? "Welcome back." : "Make it yours."}</h1>
-      <p>{mode === "signin" ? "Sign in to bring your bag, saved addresses, and orders together." : "Create an account to keep your bag and shipping details ready on every device."}</p>
-      <div className="account-auth-note"><span>✳</span><div><strong>Made for a smoother checkout</strong><small>Your saved addresses are available whenever you sign in.</small></div></div>
-    </div>
-    <div className="account-auth-card">
-      <div className="ey">{mode === "signin" ? "SIGN IN" : "CREATE ACCOUNT"}</div>
-      <h2>{mode === "signin" ? "Your account" : "Join Canvas & Co."}</h2>
-      {notice ? <p className="account-success" role="status">{notice}</p> : null}
-      {authError && !error ? <p className="err" role="alert">{authError}</p> : null}
-      {googleEnabled ? <>
-        <a className="account-google" href="/api/store/account/google/start?returnTo=%2Faccount"><GoogleMark />Continue with Google</a>
-        <div className="account-divider"><span>or use your email</span></div>
-      </> : null}
-      <form onSubmit={submitAuth}>
-        {mode === "register" ? <div className="two">
-          <div className="field"><label htmlFor="register-first">First name</label><input id="register-first" className="input" autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} required /></div>
-          <div className="field"><label htmlFor="register-last">Last name</label><input id="register-last" className="input" autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} required /></div>
-        </div> : null}
-        <div className="field"><label htmlFor="account-email">Email</label><input id="account-email" className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-        <div className="field"><label htmlFor="account-password">Password</label><input id="account-password" className="input" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "register" ? 12 : undefined} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
-        {mode === "register" ? <p className="account-hint">Use at least 12 characters.</p> : null}
-        {error ? <p className="err" role="alert">{error}</p> : null}
-        <button className="btn dark account-submit" type="submit" disabled={pending}>{pending ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
-      </form>
-      {mode === "signin" ? <Link className="account-minor-link" href="/forgot-password">Forgot your password?</Link> : null}
-      <div className="account-auth-switch">{mode === "signin" ? "New here?" : "Already have an account?"} <button type="button" onClick={() => { setMode(mode === "signin" ? "register" : "signin"); setError(""); setNotice(""); setPassword(""); }}>{mode === "signin" ? "Create an account" : "Sign in"}</button></div>
-    </div>
-  </div>;
+  if (!auth) return <AccountAuthFrame>
+      <div className={styles.card}>
+        <div className={styles.eyebrow}>CANVAS &amp; CO. ACCOUNT</div>
+        <h1 id="account-auth-title">{mode === "signin" ? "Welcome back." : "Make it yours."}</h1>
+        <p className={styles.intro}>{mode === "signin" ? "Your bag, saved addresses, and orders. Right where you left them." : "A place for your orders, saved addresses, and a smoother checkout."}</p>
+        {notice ? <p className="account-success" role="status">{notice}</p> : null}
+        {authError && !error ? <p className="err" role="alert">{authError}</p> : null}
+        {googleEnabled ? <>
+          <button type="button" className="account-google" style={{width:"100%"}} disabled={pending} onClick={()=>void googleSignIn()}><GoogleMark />Continue with Google</button>
+          <TurnstileChallenge ref={googleChallenge} action="customer_google"/>
+          <div className="account-divider"><span>or use your email</span></div>
+        </> : null}
+        <form onSubmit={submitAuth} aria-busy={pending}>
+          {mode === "register" ? <div className="two">
+            <div className="field"><label htmlFor="register-first">First name</label><input id="register-first" className="input" autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} required /></div>
+            <div className="field"><label htmlFor="register-last">Last name</label><input id="register-last" className="input" autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} required /></div>
+          </div> : null}
+          <div className="field"><label htmlFor="account-email">Email</label><input id="account-email" className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+          <div className="field"><div className={styles.passwordLabel}><label htmlFor="account-password">Password</label>{mode === "signin" ? <Link href="/forgot-password">Forgot password?</Link> : null}</div><input id="account-password" className="input" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "register" ? 12 : undefined} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
+          {mode === "register" ? <p className="account-hint">Use at least 12 characters.</p> : null}
+          <TurnstileChallenge ref={challenge} action={mode==="signin"?"customer_login":"customer_registration"}/>
+          {error ? <p className="err" role="alert">{error}</p> : null}
+          <button className={`btn dark account-submit ${styles.submit}`} type="submit" disabled={pending}>{pending ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}<ArrowUpRight size={18} aria-hidden="true" /></button>
+        </form>
+        <div className={`account-auth-switch ${styles.switch}`}>{mode === "signin" ? "New here?" : "Already have an account?"} <button type="button" onClick={() => { setMode(mode === "signin" ? "register" : "signin"); setError(""); setNotice(""); setPassword(""); }}>{mode === "signin" ? "Create an account" : "Sign in"}</button></div>
+        <Link className={styles.backToShop} href="/shop">Keep exploring <ArrowUpRight size={14} aria-hidden="true" /></Link>
+      </div>
+  </AccountAuthFrame>;
 
   return <div className="w account-page">
     <header className="account-header">

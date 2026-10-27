@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire, Module } from "node:module";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import ts from "typescript";
 
@@ -17,6 +18,7 @@ function fixture() {
   }, waitUntil() {}};
   const path = resolve("cloudflare/worker.mjs"), mod = new Module(path), req = createRequire(path);
   mod.require = id => {
+    if(id.includes("credential-bindings"))return {withCredentialBindings:(_env,work)=>work()};
     if(id === "cloudflare:workers") return {DurableObject:class {constructor(ctx,env){this.ctx=ctx;this.env=env;}}};
     if(id.endsWith("worker.js")) return {default:{fetch:async request => {
       state.contexts.push({url:request.url,context:context.getStore()});
@@ -65,4 +67,16 @@ test("failed alarm retains its persisted recovery wake-up; static assets need no
   f.state.schemaReady=false;f.state.alarm=null;
   await f.worker.fetch(new Request("https://shop.test/image.png"));
   assert.ok(f.state.alarm>=start+86400000);
+});
+
+
+test("email and reconciliation deadlines share the persisted alarm without scheduling payments",()=>{
+ const file=resolve('cloudflare/fulfillment-alarm.ts'),helper=new Module(file);helper._compile(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,file);
+ const db=new DatabaseSync(':memory:');try{db.exec(readFileSync('db/schema.sql','utf8'));const now=1800000000000;
+ db.prepare(`INSERT INTO email_deliveries(id,event_key,template,recipient,subject,message_json,provider,config_version,next_attempt_at,created_at) VALUES('mail','unique','test','test@example.test','English test','{}','smtp',1,?,?)`).run(now+30000,now);
+ assert.equal(helper.exports.nextFulfillmentAlarm(db,now),now+30000);
+ db.prepare("UPDATE email_deliveries SET state='sent'").run();db.prepare("INSERT INTO store_email_settings(id,enabled,config_json,version,updated_at,updated_by) VALUES(1,1,'{}',1,?,'owner')").run(now);
+ assert.equal(helper.exports.nextFulfillmentAlarm(db,now),now+300000);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM printine_payment_intents').get().n,0);
+ }finally{db.close();}
 });

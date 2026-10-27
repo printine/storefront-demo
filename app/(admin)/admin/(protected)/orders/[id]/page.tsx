@@ -16,26 +16,31 @@ import { fulfillmentReceipt } from "@/lib/server/printine-fulfillment";
 import { listFulfillmentOrders } from "@/lib/server/fulfillment-orders";
 import { connectionStatus } from "@/lib/server/printine";
 import { listPrintineChangeEvents } from "@/lib/server/printine-change-events";
+import { demoOrder, demoFulfillment, demoFulfillmentEvents } from "@/lib/server/admin-demo-data";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
   const actor = adminFromSessionToken((await cookies()).get(ADMIN_COOKIE)?.value);
   if (!actor) redirect("/admin/login");
-  const order = getDemoOrderForAdmin((await params).id);
-  if (!order) notFound();
-  const note = getDemoOrderAdminNote(order.id)!;
-  const comments = listDemoOrderComments(order.id);
-  const fulfillment = getOrderFulfillment(order.id);
+  const original = getDemoOrderForAdmin((await params).id);
+  if (!original) notFound();
+  const readOnly = actor.role === "viewer";
+  const order = readOnly ? demoOrder(original) : original;
+  const note = readOnly ? { text: "Private notes are hidden in the public demo.", updatedAt: null } : getDemoOrderAdminNote(order.id)!;
+  const comments = readOnly ? [] : listDemoOrderComments(order.id);
+  const rawFulfillment = getOrderFulfillment(order.id);
+  const fulfillment = readOnly ? demoFulfillment(rawFulfillment) : rawFulfillment;
   const fulfillmentOrders = listFulfillmentOrders(order.id);
   const storeGroup = fulfillmentOrders.find((group) => group.provider === "store");
   const printineGroups = fulfillmentOrders.filter((group) => group.provider === "printine");
-  const connectedPrintine = printineGroups.length ? connectionStatus() : null;
-  const printine = fulfillmentReceipt(order.id);
-  const fulfillmentEvents = listFulfillmentEvents(order.id);
-  const printineChangeEvents = listPrintineChangeEvents(order.id);
+  const connectedPrintine = !readOnly && printineGroups.length ? connectionStatus() : null;
+  const printine = readOnly ? null : fulfillmentReceipt(order.id);
+  const rawEvents = listFulfillmentEvents(order.id);
+  const fulfillmentEvents = readOnly ? demoFulfillmentEvents(rawEvents) : rawEvents;
+  const printineChangeEvents = readOnly ? [] : listPrintineChangeEvents(order.id);
   const fulfillmentLabel = { unfulfilled: "Unfulfilled", in_progress: "In progress", on_hold: "On hold", partially_fulfilled: "Partially fulfilled", fulfilled: "Fulfilled", delivered: "Delivered", cancelled: "Cancelled" }[order.fulfillmentStatus];
-  const tags = getDemoOrderTags(order.id);
+  const tags = readOnly ? [] : getDemoOrderTags(order.id);
   const created = new Date(order.createdAt * 1000);
   const placedDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(created);
   const placedTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(created) + " UTC";
@@ -48,7 +53,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       <div><span>Fulfillment</span><strong>{fulfillmentLabel}</strong><small>{fulfillmentOrders.length} {fulfillmentOrders.length === 1 ? "fulfillment order" : "fulfillment orders"} · status across all providers</small></div>
     </div>
     <div className="editor"><div className="stack">
-      {printineGroups.map((group) => <PrintineFulfillment key={group.id} orderId={order.id} fulfillmentOrderId={group.id} externalOrderId={group.externalOrderId} requiredAppId={group.appId} requiredEnvironment={group.environment} connectedAppId={connectedPrintine?.appId ?? null} connectedEnvironment={connectedPrintine?.environment ?? null} canPay={actor.role === "owner" || actor.role === "admin"} items={group.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity, index: entry.index }))} />)}
+      {printineGroups.map((group) => readOnly ? <div className="box" key={group.id}><h3>Printine fulfillment</h3><p>Status: {group.status.replaceAll("_", " ")}</p><p className="muted">Payment, synchronization and private fulfillment details are unavailable in the read-only demo.</p></div> : <PrintineFulfillment key={group.id} orderId={order.id} fulfillmentOrderId={group.id} externalOrderId={group.externalOrderId} requiredAppId={group.appId} requiredEnvironment={group.environment} connectedAppId={connectedPrintine?.appId ?? null} connectedEnvironment={connectedPrintine?.environment ?? null} canPay={actor.role === "owner" || actor.role === "admin"} items={group.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity, index: entry.index }))} />)}
       {storeGroup && fulfillment && <OrderFulfillment key={[fulfillment.status, ...fulfillment.holds.map((hold) => hold.id), ...fulfillment.tracking.map((row) => row.id)].join(":")} orderId={order.id} items={storeGroup.items.map((entry) => ({ title: order.items[entry.index]?.title ?? "Order item", quantity: entry.quantity }))} initialFulfillment={fulfillment} reviewRequired={storeGroup.reviewRequired} />}
       <OrderItems orderId={order.id} items={order.items} />
       <div className="box"><h3>Totals</h3><div className="order-summary"><div><span>Subtotal</span><strong>{money(Math.round(order.subtotal * 100))}</strong></div><div><span>{order.shippingMethod} shipping</span><strong>{money(Math.round(order.shipping * 100))}</strong></div><div className="order-total"><span>Total · {order.paymentStatus === "paid" ? "paid with Stripe (test)" : order.paymentStatus === "not_required" ? "not charged" : "unpaid"}</span><strong>{money(Math.round(order.total * 100))}</strong></div></div></div>

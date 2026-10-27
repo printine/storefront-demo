@@ -1,3 +1,4 @@
+import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { randomUUID } from "node:crypto";
 import { HOLD_REASONS } from "../order-fulfillment-options";
@@ -51,7 +52,11 @@ export function changeOrderFulfillment(orderId: string, actorName: string, input
     if (!order) throw new FulfillmentError("This order has no store-fulfilled items.", 409);
     const fulfillmentOrderId = (order as typeof order & { id: string }).id;
     const event = db.prepare("INSERT INTO demo_order_fulfillment_events (id, order_id, fulfillment_order_id, actor_name, kind, title, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch('now'))");
-    const record = (kind: FulfillmentEvent["kind"], title: string, detail: string) => event.run(`fve_${randomUUID()}`, orderId, fulfillmentOrderId, actorName, kind, title, detail);
+    const record = (kind: FulfillmentEvent["kind"], title: string, detail: string) => {
+      const eventId = `fve_${randomUUID()}`;
+      event.run(eventId, orderId, fulfillmentOrderId, actorName, kind, title, detail);
+      safeQueueOrderNotification(kind === "fulfilled" && input.action === "fulfill" && input.tracking.length ? "shipping" : "fulfillment_update", eventId, orderId, { fulfillmentOrderId });
+    };
 
     if (input.action === "unfulfilled") {
       if (order.fulfillment_status === "on_hold") throw new FulfillmentError("Release all holds before marking this order unfulfilled.", 409);

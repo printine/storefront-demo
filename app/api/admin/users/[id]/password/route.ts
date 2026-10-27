@@ -1,3 +1,4 @@
+import { adminRoute } from "@/lib/server/admin-route";
 import { databaseTransaction } from "../../../../../../lib/server/database-transaction";
 import type { NextRequest } from "next/server";
 import { adminFromRequest } from "@/lib/server/auth";
@@ -7,7 +8,7 @@ import { hashPassword, validatePassword } from "@/lib/server/password";
 
 export const runtime = "nodejs";
 
-export async function POST(request: NextRequest, context: RouteContext<"/api/admin/users/[id]/password">) {
+async function handlePOST(request: NextRequest, context: RouteContext<"/api/admin/users/[id]/password">) {
   if (!validMutation(request)) return error("Invalid request.", 403);
   const actor = adminFromRequest(request);
   if (!actor) return error("Sign in required.", 401);
@@ -26,3 +27,5 @@ export async function POST(request: NextRequest, context: RouteContext<"/api/adm
   });
   return json({ ok: true });
 }
+
+export const POST = adminRoute(handlePOST);
