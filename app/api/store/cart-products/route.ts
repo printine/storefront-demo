@@ -1,11 +1,15 @@
+import { paginatedProductResponse } from "@/lib/server/store-product-list";
 import { json } from "@/lib/server/http";
 import { listProducts } from "@/lib/server/products";
 import type { PurchasableProduct } from "@/lib/cart-catalog";
 import { storefrontProduct } from "@/lib/storefront-products";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-export function GET() {
+export function GET(request: Request) {
+  // Bare requests remain compatible with existing Web and native cart readers.
+  if (new URL(request.url).search) return paginatedProductResponse(request);
   const products: PurchasableProduct[] = listProducts()
     .filter((product) => product.status === "published" &&
       (product.sourceKind === "manual" || (product.sourceKind === "model" && product.customizationMode === "full_custom") ||
