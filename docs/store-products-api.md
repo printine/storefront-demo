@@ -55,9 +55,9 @@ GET /api/store/products?page=1&pageSize=24&category=cat_apparel&type=full_custom
 
 ## 兼容边界
 
-- `/api/store/products` 从本次改动起默认每页 24 条；App 后续改为通过此接口按页获取商城商品。
-- **无任何查询参数的 `/api/store/cart-products` 保持旧 `{ products: [...] }` 全量响应与商品规则**，继续兼容现有 Web 购物车和 App。任何非空查询参数会启用新版分页模式，并严格校验全部参数。例如 `/api/store/cart-products?page=1&pageSize=24`。
-- 本次只增加接口能力；Web Shop、App 列表和 Web 购物车尚未改成分页消费方。现有分类/集合目录接口不变，真实结算仍需服务端复核商品与规格。
+- `/api/store/products` 从本次改动起默认每页 24 条；App Shop 与首页推荐已改为通过此接口按页获取商品。
+- **无任何查询参数的 `/api/store/cart-products` 保持旧 `{ products: [...] }` 全量响应与商品规则**，继续兼容现有 Web 购物车与 App 购物袋商品校验。任何非空查询参数会启用新版分页模式，并严格校验全部参数。例如 `/api/store/cart-products?page=1&pageSize=24`。
+- App 已接入 Shop 分页/服务端筛选、上拉加载与独立首页推荐；Web Shop 和 Web 购物车尚未切换为分页消费方。现有分类/集合目录接口不变，真实结算仍需服务端复核商品与规格。
 - 不增加依赖、不修改数据库结构、不自动部署。
 
 ## 验证
