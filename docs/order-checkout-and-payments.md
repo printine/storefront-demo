@@ -278,3 +278,37 @@ production verification. New manual-order payment, response-loss reconciliation
 and partial batch results were exercised with local controlled transports.
 DSFulfill execution remains disabled. Screenshot evidence is retained at
 `/tmp/printine-orders-release-qa/live-unfulfilled.png` on the release machine.
+
+
+## Native App return flow (2026-10-30)
+
+Native checkout can send `paymentReturn: { version: 1, state: <random UUID> }`.
+The destination is fixed by the server; arbitrary return URLs are rejected.
+Stripe session metadata retains this state. The orders response includes
+`checkoutSessionId` and, for App sessions, `checkoutReturnState`. Idempotent
+replays keep the original open session and original return state.
+
+App sessions return to `/api/store/checkout/app-return`, carrying only order
+number, state and (on success) session ID. This route never confirms payment or
+changes a cart. Android App Links intercept the HTTPS path; iOS uses its system
+browser session's fixed `com.printine.index` callback scheme. A minimal handoff
+page provides a fixed Open Printine fallback if the browser cannot open the app.
+No account Bearer or guest access token is in the return URL.
+
+The App matches the return to its encrypted pending checkout, then calls the
+existing confirm endpoint with `sessionId/orderNo/accessToken` (or native Bearer).
+For this owned form, confirm checks the order owner and Stripe order identity
+before settlement. Existing Web calls without orderNo remain compatible.
+Webhook settlement, amount verification and fulfillment idempotency are unchanged.
+The Web success page clears a guest bag only for its matching browser checkout,
+so an old native return cannot erase another browser checkout or guest cart.
+
+Deploy the Web changes before testing a new App payment. Existing Stripe sessions
+retain their prior success/cancel destinations. The association response at
+`/.well-known/assetlinks.json` currently uses this workspace's Android test signing
+certificate; replace/add the production/Play signing fingerprint when those keys
+are introduced. This association is not iOS signing or an Apple account change.
+
+Regression evidence: 19 local payment/return UI tests and a Next production build
+pass with mocked Stripe and in-memory databases. No live order/payment or
+production deployment was performed for this integration.

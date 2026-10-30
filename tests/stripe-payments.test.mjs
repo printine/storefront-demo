@@ -47,7 +47,14 @@ function fixture(t) {
   headers:{...(body?credentialGrantHeaders(db,role,'stripe'):{}),...(role?{cookie:'printine_admin_session='+role}:{}),'content-type':'application/json','x-printine-request':'1',origin:'https://shop.test'},...(body?{body:JSON.stringify(body)}:{})});
  return {db,after,admin,stripe:load(resolve('lib/server/stripe.ts')),settings:load(resolve('app/api/admin/settings/stripe/route.ts')),
   webhook:load(resolve('app/api/stripe/webhook/route.ts')),config:load(resolve('app/api/store/checkout/config/route.ts')),
-  order:()=>db.prepare("SELECT * FROM demo_orders WHERE id='order'").get()};
+  order:()=>db.prepare("SELECT * FROM demo_orders WHERE id='order'").get(),
+  create:load(resolve('app/api/store/orders/route.ts')),
+  confirm:load(resolve('app/api/store/checkout/stripe/confirm/route.ts')),
+  appReturn:load(resolve('app/api/store/checkout/app-return/route.ts')),
+  returns:load(resolve('lib/server/app-checkout-return.ts')),
+  assetLinks:load(resolve('app/.well-known/assetlinks.json/route.ts')),
+  fingerprint:load(resolve('lib/server/order-idempotency.ts')).checkoutRequestFingerprint,
+  appTokens:load(resolve('lib/server/app-tokens.ts'))};
 }
 
 function mockStripe(t,handler) {
@@ -154,4 +161,96 @@ test('only the current session can expire an order, and a late payment still win
  assert.equal(f.order().payment_status,'expired');
  await signed(f,{id:'evt_late',type:'checkout.session.completed',livemode:false,data:{object:session({id:'cs_test_session0002'})}});
  assert.equal(f.order().payment_status,'paid');
+});
+
+const returnState='00000000-0000-4000-8000-000000000001';
+const guestToken='gst_00000000-0000-4000-8000-000000000002';
+const storePost=(path,body,headers={})=>new NextRequest(`https://shop.test${path}`,{method:'POST',headers:{'content-type':'application/json','x-printine-request':'1',...headers},body:JSON.stringify(body)});
+
+test('App checkout returns session identity and fixed URLs, preserving accepted retries',async t=>{
+ const f=fixture(t);await configure(f,t);
+ const body={cart:[],quoteId:'shipq_frozen',email:'ada@example.com',address:{},
+  idempotencyKey:'idem_00000000-0000-4000-8000-000000000003',accessToken:guestToken,
+  paymentReturn:{version:1,state:returnState}};
+ f.db.prepare('UPDATE demo_orders SET idempotency_key=?,access_token_hash=?,request_fingerprint=? WHERE id=?').run(body.idempotencyKey,hash(guestToken),f.fingerprint(body),'order');
+ const nativeSession=session({status:'open',payment_status:'unpaid',metadata:{order_id:'order',order_no:'PTEST0001',app_return_version:'1',app_return_state:returnState}});
+ const calls=mockStripe(t,()=>Response.json(nativeSession));
+ const first=await f.create.POST(storePost('/api/store/orders',body));
+ assert.equal(first.status,201);const result=await first.json();
+ assert.equal(result.checkoutSessionId,'cs_test_session0001');assert.equal(result.checkoutReturnState,returnState);
+ const post=calls.find(call=>call.method==='POST');
+ assert.equal(post.body.get('success_url'),`https://shop.test/api/store/checkout/app-return?order=PTEST0001&state=${returnState}&result=success&session_id={CHECKOUT_SESSION_ID}`);
+ assert.equal(post.body.get('cancel_url'),`https://shop.test/api/store/checkout/app-return?order=PTEST0001&state=${returnState}&result=cancel`);
+ assert.equal(post.body.get('metadata[app_return_state]'),returnState);
+ const second=await f.create.POST(storePost('/api/store/orders',{...body,paymentReturn:{version:1,state:'00000000-0000-4000-8000-000000000004'}}));
+ assert.equal(second.status,201);assert.equal((await second.json()).checkoutReturnState,returnState);
+ assert.equal(calls.filter(call=>call.method==='POST').length,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM demo_orders').get().n,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM customer_cart_items').get().n,1);
+});
+
+test('arbitrary redirect destinations and malformed App states are rejected before checkout',async t=>{
+ const f=fixture(t);
+ for(const paymentReturn of [{version:1,state:returnState,url:'https://attacker.test'}, {version:2,state:returnState}, {version:1,state:'unsafe'},null]){
+  const response=await f.create.POST(storePost('/api/store/orders',{paymentReturn}));assert.equal(response.status,400);
+ }
+ assert.equal(f.order().payment_status,'pending');
+});
+
+test('App handoff only opens the fixed scheme and never confirms or clears another browser bag',async t=>{
+ const f=fixture(t);
+ const good=`https://shop.test/api/store/checkout/app-return?result=success&state=${returnState}&order=PTEST0001&session_id=cs_test_session0001`;
+ const response=f.appReturn.GET(new NextRequest(good));
+ assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ const html=await response.text();
+ assert.match(html,/com\.printine\.index:\/\/checkout\/success/);assert.match(html,/Open Printine/);
+ assert.doesNotMatch(html,/access_token|gst_|checkout\/complete|stripe\/confirm/);
+ assert.equal(f.order().payment_status,'pending');
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM customer_cart_items').get().n,1);
+ for(const bad of [good+'&state='+returnState,good.replace('result=success','result=bad'),good.replace(returnState,'javascript:bad'),good+'&url=https://attacker.test',good.replace('cs_test_session0001','cs_live_session0001')]) {
+  assert.equal(f.appReturn.GET(new NextRequest(bad)).status,400);
+ }
+ const cancelled=f.appReturn.GET(new NextRequest(`https://shop.test/api/store/checkout/app-return?result=cancel&state=${returnState}&order=PTEST0001`));
+ assert.match(await cancelled.text(),/checkout\/cancel/);
+});
+
+test('App confirmation checks guest ownership and the Stripe order before settlement',async t=>{
+ const f=fixture(t);await configure(f,t);
+ f.db.prepare('UPDATE demo_orders SET access_token_hash=? WHERE id=?').run(hash(guestToken),'order');
+ let latest=session();const calls=mockStripe(t,()=>Response.json(latest));
+ const request=(accessToken,orderNo='PTEST0001')=>storePost('/api/store/checkout/stripe/confirm',{sessionId:'cs_test_session0001',orderNo,accessToken});
+ assert.equal((await f.confirm.POST(request('gst_00000000-0000-4000-8000-000000000009'))).status,404);
+ assert.equal(calls.length,0);
+ latest=session({metadata:{order_id:'another-order'}});
+ assert.equal((await f.confirm.POST(request(guestToken))).status,404);assert.equal(f.order().payment_status,'pending');
+ latest=session();
+ const confirmed=await f.confirm.POST(request(guestToken));
+ assert.equal(confirmed.status,200);assert.equal((await confirmed.json()).paymentStatus,'paid');
+ assert.equal(f.order().payment_status,'paid');
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM customer_cart_items').get().n,0);
+ assert.equal((await f.confirm.POST(request(guestToken))).status,200);
+ assert.equal(f.after.length,1);
+});
+
+test('native account confirmation accepts the existing Bearer and rejects another customer',async t=>{
+ const f=fixture(t);await configure(f,t);
+ f.db.exec("INSERT INTO customers(id,first_name,last_name,email,created_at,updated_at) VALUES('c2','Other','Buyer','other@example.com',1,1)");
+ const other=f.appTokens.createAppSession('c2');
+ const pair=f.appTokens.createAppSession('c1');
+ const calls=mockStripe(t,()=>Response.json(session()));
+ const rejected=await f.confirm.POST(storePost('/api/store/checkout/stripe/confirm',{
+  sessionId:'cs_test_session0001',orderNo:'PTEST0001'}, {authorization:`Bearer ${other.accessToken}`}));
+ assert.equal(rejected.status,404);assert.equal(calls.length,0);
+ const response=await f.confirm.POST(storePost('/api/store/checkout/stripe/confirm',{
+  sessionId:'cs_test_session0001',orderNo:'PTEST0001'}, {authorization:`Bearer ${pair.accessToken}`}));
+ assert.equal(response.status,200);assert.equal((await response.json()).paymentStatus,'paid');
+});
+
+test('Android App Links publish the package and current test-build signing fingerprint',async t=>{
+ const response=fixture(t).assetLinks.GET();
+ assert.equal(response.headers.get('content-type'),'application/json');
+ const links=await response.json();
+ assert.equal(links[0].target.package_name,'com.printine.index');
+ assert.ok(links[0].relation.includes('delegate_permission/common.handle_all_urls'));
+ assert.match(links[0].target.sha256_cert_fingerprints[0],/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/);
 });

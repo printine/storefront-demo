@@ -29,11 +29,12 @@ export default function CheckoutCompletePage() {
         const result = await response.json() as { orderNo?: string; paymentStatus?: string; error?: string };
         if (!response.ok || !result.orderNo) throw new Error(result.error || "We couldn’t confirm this payment.");
         if (result.paymentStatus === "paid") {
-          if (auth) await refreshAccountCart().catch(() => {}); else await clearCart();
           let pending: { orderNo?: string; accessToken?: string } = {};
           try { pending = JSON.parse(sessionStorage.getItem(STRIPE_PENDING_KEY) ?? "{}") as typeof pending; } catch {}
-          sessionStorage.removeItem(STRIPE_PENDING_KEY);
-          if (pending.orderNo === result.orderNo && pending.accessToken) router.replace(`/orders/${result.orderNo}?access_token=${pending.accessToken}`);
+          const sameCheckout = pending?.orderNo === result.orderNo && typeof pending?.accessToken === "string" && pending.accessToken.length > 0;
+          if (auth) await refreshAccountCart().catch(() => {}); else if (sameCheckout) await clearCart();
+          if (sameCheckout) sessionStorage.removeItem(STRIPE_PENDING_KEY);
+          if (sameCheckout) router.replace(`/orders/${result.orderNo}?access_token=${pending.accessToken}`);
           else if (auth) router.replace(`/orders/${result.orderNo}`);
           else setView({ kind: "paid", orderNo: result.orderNo });
           return;

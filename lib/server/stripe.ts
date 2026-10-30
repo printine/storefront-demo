@@ -1,4 +1,5 @@
 import { recordCustomerPayment, queueFinancialSync } from "./financials";
+import { appCheckoutUrls, parseAppCheckoutReturn, type AppCheckoutReturn } from "./app-checkout-return";
 import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { enqueueCheckoutFulfillment } from "./checkout-fulfillment-jobs";
@@ -108,7 +109,8 @@ export function retrieveCheckoutSession(sessionId: string) {
 }
 
 /** Reuses the order's open session so a retried checkout cannot create a second payment for the same order. */
-export async function createCheckoutSession(orderId: string, requestOrigin: string) {
+export async function createCheckoutSession(orderId: string, requestOrigin: string, appReturn?: AppCheckoutReturn) {
+  if (appReturn && !parseAppCheckoutReturn(appReturn)) throw new StripeError("Invalid app payment return.", 400);
   const secretKey = activeKey();
   const order = orderForPayment(orderId);
   if (!order) throw new StripeError("Order not found.", 404);
@@ -123,15 +125,17 @@ export async function createCheckoutSession(orderId: string, requestOrigin: stri
     price_data: { currency: "usd", unit_amount: Math.round(item.unitPrice * 100), product_data: { name: item.variant ? `${item.title} · ${item.variant}`.slice(0, 250) : item.title.slice(0, 250) } } }));
   const itemsTotal = lineItems.reduce((total, line) => total + line.quantity * line.price_data.unit_amount, 0);
   const origin = publicOrigin(requestOrigin);
+  const nativeUrls = appReturn ? appCheckoutUrls(origin, order.order_no, appReturn) : null;
   const session = await stripeRequest<StripeCheckoutSession>(secretKey, "POST", "/v1/checkout/sessions", {
     mode: "payment",
     line_items: itemsTotal === order.subtotal_cents ? lineItems : [{ quantity: 1, price_data: { currency: "usd", unit_amount: order.subtotal_cents, product_data: { name: `Order ${order.order_no}` } } }],
     shipping_options: [{ shipping_rate_data: { type: "fixed_amount", display_name: order.shipping_method.slice(0, 100) || "Shipping", fixed_amount: { amount: order.shipping_cents, currency: "usd" } } }],
     customer_email: order.email, client_reference_id: order.id,
-    metadata: { order_id: order.id, order_no: order.order_no },
+    metadata: { order_id: order.id, order_no: order.order_no,
+      ...(appReturn ? { app_return_version: "1", app_return_state: appReturn.state } : {}) },
     payment_intent_data: { metadata: { order_id: order.id, order_no: order.order_no } },
-    success_url: `${origin}/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/checkout?payment=cancelled&order=${encodeURIComponent(order.order_no)}`,
+    success_url: nativeUrls?.success ?? `${origin}/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: nativeUrls?.cancel ?? `${origin}/checkout?payment=cancelled&order=${encodeURIComponent(order.order_no)}`,
     expires_at: Math.floor(Date.now() / 1000) + SESSION_TTL,
   }, `checkout_${order.id}_${order.stripe_session_id ?? "first"}`);
   if (session.livemode) throw new StripeError("Stripe returned a live mode session. Only test mode is supported.", 502);
