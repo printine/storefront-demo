@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { customerFromRequest } from "./auth";
 import { getDb } from "./db";
+import { customizationOwnerActive } from "./customization-owner-active";
 import { customizationContext, type CustomizationContext } from "./customization";
 import { MAX_DESIGN_DOCUMENT_BYTES } from "../design-payload";
 import { archiveDesignCliparts } from "./design-cliparts";
@@ -49,6 +50,7 @@ export function setCustomizationCookie(response: NextResponse, owner: Customizat
 }
 
 export function createOrLoadDraft(owner: CustomizationOwner, context: CustomizationContext, preferredId?: string) {
+  if (!customizationOwnerActive(owner)) throw new CustomizationDraftError("Sign in required.", 401);
   const db = getDb();
   const { product, variant, manifest } = context;
   const timestamp = now();

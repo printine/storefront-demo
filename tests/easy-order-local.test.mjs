@@ -97,6 +97,7 @@ test("saved approved image allowlist and true print dimensions support checkout 
 
 test("checkout freezes original upload bytes and their actual authorized guest owner independently of snapshot owner", async t => {
   const f = fixture(t), customer = { kind: "customer", id: "account" }, owners = [customer, f.owner];
+  f.db.prepare("INSERT INTO customers(id,first_name,last_name,email,created_at,updated_at) VALUES('account','Alex','Buyer','account@example.invalid',1,1)").run();
   const line = await f.save({ upload: true, snapshotOwner: customer, owners });
   f.state.offline = true;
   const prepared = f.api.prepareEasyOrderDesignsLocal([line], owners).get(line.designSessionId);

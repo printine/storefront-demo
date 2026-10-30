@@ -31,6 +31,7 @@ function fixture(t, cloudflare = false) {
     } };
     db = new mod.exports.DurableDatabase(storage);
   }
+  db.prepare("INSERT INTO customers(id,first_name,last_name,email,created_at,updated_at) VALUES('customer-a','Alex','Buyer','alex@example.invalid',1,1)").run();
   const frame = { x: 0, y: 0, width: 100, height: 100 };
   const state = {
     product: { id: "product", status: "published", sourceKind: "model", customizationMode: "full_custom", sourceId: "model", sourceVersion: 2,

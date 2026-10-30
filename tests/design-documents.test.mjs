@@ -132,6 +132,7 @@ test("only official original raster clipart URLs are eligible for private import
 
 test("official PNG clipart keeps exact original bytes and geometry, deduplicates per owner, and freezes with matching digest", async t => {
   const { clips, db, artworks } = fixture(t), owner = { kind: "customer", id: "one" };
+  for (const id of ["one", "two"]) db.prepare("INSERT INTO customers(id,first_name,last_name,email,created_at,updated_at) VALUES(?,?,?,?,1,1)").run(id,id,"Buyer",id+"@example.invalid");
   const originalFetch = globalThis.fetch; t.after(() => { globalThis.fetch = originalFetch; });
   const bytes = new Uint8Array(48); bytes.set([137, 80, 78, 71, 13, 10, 26, 10]); bytes[30] = 94;
   let calls = 0;

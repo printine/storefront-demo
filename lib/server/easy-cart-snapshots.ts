@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getDb } from "./db";
+import { customizationOwnerActive } from "./customization-owner-active";
 import { easyCustomizationContext, easyCustomizationProduct } from "./easy-customization-context";
 import { validateEasyCartDesign } from "./easy-cart-design";
 import { freezeEasyApprovedAssets } from "./easy-order-sources";
@@ -23,6 +24,7 @@ export async function saveEasyCartSnapshot(owner: CustomizationOwner, owners: Cu
   if (input.workId !== context.workId || input.workRevision !== context.revision || input.modelId !== context.modelId || input.modelVersion !== context.modelVersion ||
     !context.previewViews.some(view => view.viewId === input.viewId)) throw new EasyCartError("This approved design changed. Reload the product.", 409);
   const db = getDb();
+  if (!customizationOwnerActive(owner)) throw new EasyCartError("Sign in required.", 401);
   let data;
   try { data = validateEasyCartDesign(context, input.designData, origin, owners, db); }
   catch (cause) { throw new EasyCartError(cause instanceof Error ? cause.message : "Invalid semi-custom design."); }

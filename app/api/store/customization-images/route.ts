@@ -5,6 +5,7 @@ import { imageMime } from "@/lib/server/catalog-image";
 import { customizationOwner, setCustomizationCookie } from "@/lib/server/customization-drafts";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/server/db";
+import { customizationOwnerActive } from "@/lib/server/customization-owner-active";
 import { error, json, validMutation } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
   const mime = imageMime(bytes);
   if (!mime || file.type !== mime) return error("Use a valid JPEG, PNG, or WebP image.");
   const db = getDb();
+  if (!owner || !customizationOwnerActive(owner)) return error("Sign in required.", 401);
   db.prepare("DELETE FROM customization_images WHERE owner_kind='guest' AND created_at < ?")
     .run(Math.floor(Date.now() / 1000) - 31 * 24 * 60 * 60);
   const count = (db.prepare("SELECT COUNT(*) AS count FROM customization_images WHERE owner_kind=? AND owner_id=?")

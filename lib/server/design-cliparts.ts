@@ -4,6 +4,7 @@ import { imageMime } from "./catalog-image";
 import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "../customization-images";
 import type { CustomizationOwner } from "./customization-drafts";
 import { getDb } from "./db";
+import { customizationOwnerActive } from "./customization-owner-active";
 import { databaseTransaction } from "./database-transaction";
 
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -45,6 +46,7 @@ async function ownedClipart(owner: CustomizationOwner, source: string, gatewayPa
   if (gatewayPath && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== mime) throw new Error("The public clipart MIME does not match its bytes.");
   if (!mime) throw new Error("The original clipart is not a valid PNG, JPEG or WebP image.");
   return databaseTransaction(db, () => {
+    if (!customizationOwnerActive(owner)) throw new Error("Sign in required.");
     const concurrent = existing();
     if (concurrent) return `/api/store/customization-images/${concurrent.id}`;
     const quota = db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(length(bytes)),0) AS total FROM customization_images
