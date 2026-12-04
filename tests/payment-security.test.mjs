@@ -2,31 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { securityFixture, owner, password, session, secondSession, orderId } from "./helpers/payment-security.mjs";
-import { unifiedQuote } from "./helpers/fulfillment-quote.mjs";
+import { fcResponse } from "./helpers/fulfillment-quote.mjs";
 const denies=async(fn,status=403)=>assert.rejects(async()=>fn(),error=>error.status===status);
 async function reviewed(f) { return (await f.payments.reviewPrintinePayments(owner,[orderId]))[0].intentId; }
 function grant(f,secret,id) { return f.security.authorizePrintinePayments(owner,session,[id],f.code(secret)).authorizations[0]; }
 
 test("v2 payment grants bind source hash, quote versions and explicit acceptance; expired unknown retries preserve the body", async t => {
-  const f = securityFixture(t), setup = await f.protect(), quote = unifiedQuote();
-  f.state.quoteResponse = { order_id: "remote", current_order_version: 4, quote, can_pay: true, reason: null };
+  const f = securityFixture(t), setup = await f.protect(), response = fcResponse();
+  f.state.quoteResponse = response.data;
+  f.db.prepare("UPDATE printine_order_requests SET printine_order_id=?").run(response.data.order_id);
   const id = await reviewed(f), first = grant(f, setup.secret, id);
   await assert.rejects(() => f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: first.token }), e => e.status === 400);
   assert.equal(f.state.calls.length, 0);
   f.state.failure = new Error("synthetic lost ACK");
   assert.equal((await f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: first.token, acceptedQuote: true })).state, "unknown");
   const original = f.state.calls[0].init.body;
-  f.advance(3700); f.state.quoteResponse.can_pay = false;
+  f.advance((Date.parse(response.data.quote.expires_at) - Date.now()) / 1000 + 1); f.state.quoteResponse.can_pay = false;
   const second = grant(f, setup.secret, id); f.state.failure = null;
   assert.equal((await f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: second.token, acceptedQuote: true })).state, "succeeded");
   assert.equal(f.state.calls[1].init.body, original);
 });
-test("v2 authorization cannot be transferred to a changed frozen CNY source even at the same USD amount", async t => {
-  const f = securityFixture(t), setup = await f.protect(), quote = unifiedQuote();
-  f.state.quoteResponse = { order_id: "remote", current_order_version: 4, quote, can_pay: true, reason: null };
+test("v2 authorization cannot be transferred to a changed frozen CNY source even at the same CNY amount", async t => {
+  const f = securityFixture(t), setup = await f.protect(), response = fcResponse();
+  f.state.quoteResponse = response.data;
+  f.db.prepare("UPDATE printine_order_requests SET printine_order_id=?").run(response.data.order_id);
   const id = await reviewed(f), proof = grant(f, setup.secret, id);
-  f.db.exec("UPDATE printine_payment_intents SET payload_json=json_set(payload_json,'$.quote_snapshot_hash','" + "b".repeat(64) + "'),quote_json=json_set(quote_json,'$.fc_quote_snapshot_hash','" + "b".repeat(64) + "')");
-  f.state.quoteResponse.quote.fc_quote_snapshot_hash = "b".repeat(64);
+  f.db.exec("UPDATE printine_payment_intents SET payload_json=json_set(payload_json,'$.quote_snapshot_hash','" + "b".repeat(64) + "'),quote_json=json_set(quote_json,'$.quote_snapshot_hash','" + "b".repeat(64) + "')");
+  f.state.quoteResponse.quote.quote_snapshot_hash = "b".repeat(64);
   await assert.rejects(() => f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: proof.token, acceptedQuote: true }), e => e.status === 403);
   assert.equal(f.state.calls.length, 0);
 });

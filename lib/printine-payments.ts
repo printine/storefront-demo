@@ -5,7 +5,8 @@ export type LegacyPaymentQuote = {
   items: { item_id: string; quantity: number; unit_amount_minor: number }[];
   shipping_minor: number; other_minor: number;
 };
-// Local consumer projection of approved P0.2 McQuote/PublicFee; runtime validation is mandatory.
+// Payable FC PublicQuote projection for the existing Developer Key Gateway path.
+// Nullable/incomplete previews are not payment quotes. Runtime validation is mandatory.
 export type FulfillmentFee = {
   fee_type: "duty" | "customs_handling"; status: "complete" | "incomplete" | "not_applicable";
   responsibility: "included" | "printine_prepaid" | "recipient" | "not_applicable" | "unknown";
@@ -15,15 +16,15 @@ export type FulfillmentFee = {
 };
 export type UnifiedPaymentQuote = {
   contract: typeof FULFILLMENT_QUOTE_CONTRACT; pricing_contract_version: 2;
-  quote_id: string; quote_version: number; order_version: number; fc_quote_id: string; fc_quote_snapshot_hash: string;
-  currency: "USD"; source_currency: "CNY"; tax_details_currency: "CNY";
-  source_totals: { products_minor: number; shipping_sell_minor: number; duty_prepaid_minor: number | null; handling_prepaid_minor: number | null; payable_total_minor: number | null; known_payable_subtotal_minor: number };
-  totals: { products_minor: number; shipping_sell_minor: number; duty_prepaid_minor: number; handling_prepaid_minor: number; other_minor: number; payable_total_minor: number };
-  conversion: { id: string; version: number; base: "CNY"; quote: "USD"; base_rate_decimal: string; buffer_bps: number;
-    buffer_applies_to: ["products", "shipping_sell"]; buffer_exempt: ["duty_prepaid", "handling_prepaid"];
-    rounding: "half_up_per_product_unit_and_fee_type_aggregate"; expires_at: string };
-  parcel_tax_details: { parcel_id: string; fees: FulfillmentFee[] }[];
-  published_at: string; expires_at: string;
+  quote_id: string; quote_version: number; order_id: string; order_version: number; quote_snapshot_hash: string; plan_hash: string;
+  currency: "CNY"; scope: "fulfillment"; coverage: ["customs_duty", "customs_handling"]; excluded_domains: ["vat", "ioss_filing"];
+  product_lines: { order_item_id: string; quantity: number; unit_amount_minor: number }[];
+  totals: { products_minor: number; shipping_sell_minor: number; duty_prepaid_minor: number; handling_prepaid_minor: number; payable_total_minor: number; known_payable_subtotal_minor: number };
+  parcels: { parcel_id: string; service_id: string; shipping_sell_minor: number; fees: FulfillmentFee[] }[];
+  completeness: Record<"parcel_plan" | "products" | "customs" | "transport" | "duty" | "handling" | "overall" | "liability" | "calculation" | "merchant_payable" | "compliance", "complete" | "incomplete" | "not_calculated">;
+  issues: { code: string; parcel_id: string | null; order_item_id: string | null; fee_type: "duty" | "customs_handling" | null; blocking: boolean }[];
+  quoted_at: string; published_at: string; expires_at: string; expiry_kind: "frozen";
+  validity_policy: { id: string; version: number; ttl_seconds: number; preview_token_seconds: 300; known_rule_deadline: string | null };
 };
 export type PaymentQuote = LegacyPaymentQuote | UnifiedPaymentQuote;
 export function isUnifiedPaymentQuote(quote: PaymentQuote): quote is UnifiedPaymentQuote { return quote.pricing_contract_version === 2; }

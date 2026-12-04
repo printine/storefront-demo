@@ -6,7 +6,7 @@ import { connectionStatus, PrintineApiError, protectCredential, revealCredential
 import { totpCredentialContext } from './credential-crypto';
 import { generateTotpSecret, verifyTotp } from "./totp";
 import type { AdminRecord } from "./auth";
-import { paymentQuoteAmount } from "../printine-payments";
+import { isUnifiedPaymentQuote, paymentQuoteAmount } from "../printine-payments";
 import { frozenPaymentMatches, validPaymentQuote } from "./fulfillment-payment-quote";
 
 type Credential = { user_id: string; encrypted_secret: string | null; last_step: number; credential_version: number; recovery_hashes_json: string; pending_encrypted_secret: string | null; pending_expires_at: number | null; pending_session_hash: string | null; updated_at: number };
@@ -138,6 +138,7 @@ function binding(intentId: string) {
   const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
   const quote: unknown = JSON.parse(row.quote_json);
   if (!validPaymentQuote(quote) || !frozenPaymentMatches(quote, payload, row.order_version) || paymentQuoteAmount(quote) !== row.amount_minor || quote.currency !== row.currency || payload.request_key !== row.request_key || quote.quote_id !== row.quote_id || quote.quote_version !== row.quote_version) throw fail("The frozen payment changed. Review its quote again.", 409);
+  if (isUnifiedPaymentQuote(quote) && quote.order_id !== row.printine_order_id) throw fail("The frozen quote belongs to another fulfillment order. Review it again.", 409);
   const connection = connectionStatus();
   if (connection.appId !== row.app_id || connection.environment !== row.environment || row.environment !== "development" || !connection.scopes?.includes("orders:write")) throw fail("Reconnect the authorized Sandbox App for this payment.", 409);
   const bindingHash = digest(JSON.stringify(["manual_fulfillment_payment", row.id, row.request_id, row.order_id, row.fulfillment_order_id, row.printine_order_id, row.app_id, row.environment, connection.workspaceId ?? "", row.currency, row.amount_minor, row.payload_json]));

@@ -9,15 +9,19 @@ const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 &&
 const keys = (v: Row, expected: string) => Object.keys(v).length === expected.split(" ").length && expected.split(" ").every(k => Object.hasOwn(v, k));
 const sum = (v: number[]) => { const n = v.reduce((a, b) => a + b, 0); return minor(n) ? n : NaN; };
 const arrayEquals = (v: unknown, values: string[]) => Array.isArray(v) && v.length === values.length && v.every((x, i) => x === values[i]);
+const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+const uuid = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 export function quoteTime(v: unknown): number {
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(v)) return NaN;
+  const stamp = Date.parse(v);
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().replace(".000Z", "Z") === v.replace(".000Z", "Z") ? stamp : NaN;
 }
 export function canonicalPaymentQuote(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalPaymentQuote).join(",")}]`;
   if (object(value)) return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonicalPaymentQuote(value[k])}`).join(",")}}`;
   return JSON.stringify(value);
 }
-/** Validate the full payable MC projection, never a public transport estimate. No pricing is performed here. */
+/** Validate a payable frozen FC PublicQuote, never an MC quote or transport estimate. No pricing is performed here. */
 export function validPaymentQuote(v: unknown): v is PaymentQuote {
   if (!object(v)) return false;
   if (!Object.hasOwn(v, "contract") && !Object.hasOwn(v, "pricing_contract_version")) {
@@ -33,26 +37,32 @@ export function validPaymentQuote(v: unknown): v is PaymentQuote {
     const total = amounts.reduce((a, b) => a + b, 0);
     return Number.isSafeInteger(total) && total === v.amount_minor;
   }
-  if (!keys(v, "contract pricing_contract_version quote_id quote_version order_version fc_quote_id fc_quote_snapshot_hash currency source_currency source_totals totals conversion tax_details_currency parcel_tax_details published_at expires_at") ||
+  if (!keys(v, "contract pricing_contract_version quote_id quote_version order_id order_version currency scope coverage excluded_domains plan_hash quote_snapshot_hash quoted_at published_at expires_at product_lines totals parcels completeness issues expiry_kind validity_policy") ||
     v.contract !== FULFILLMENT_QUOTE_CONTRACT || v.pricing_contract_version !== 2 || !id(v.quote_id) || !version(v.quote_version) || !version(v.order_version) ||
-    !id(v.fc_quote_id) || typeof v.fc_quote_snapshot_hash !== "string" || !/^[a-f0-9]{64}$/.test(v.fc_quote_snapshot_hash) ||
-    v.currency !== "USD" || v.source_currency !== "CNY" || v.tax_details_currency !== "CNY") return false;
-  const usd = v.totals, cny = v.source_totals, fx = v.conversion;
-  if (!object(usd) || !keys(usd, "products_minor shipping_sell_minor duty_prepaid_minor handling_prepaid_minor other_minor payable_total_minor") || !Object.values(usd).every(minor) ||
-    !object(cny) || !keys(cny, "products_minor shipping_sell_minor duty_prepaid_minor handling_prepaid_minor payable_total_minor known_payable_subtotal_minor") || !Object.values(cny).every(minor)) return false;
-  if (sum([usd.duty_prepaid_minor, usd.handling_prepaid_minor] as number[]) !== usd.other_minor ||
-    sum([usd.products_minor, usd.shipping_sell_minor, usd.other_minor] as number[]) !== usd.payable_total_minor ||
-    sum([cny.products_minor, cny.shipping_sell_minor, cny.duty_prepaid_minor, cny.handling_prepaid_minor] as number[]) !== cny.payable_total_minor || cny.known_payable_subtotal_minor !== cny.payable_total_minor) return false;
-  if (!object(fx) || !keys(fx, "id version base quote base_rate_decimal buffer_bps buffer_applies_to buffer_exempt rounding expires_at") || !id(fx.id) || !version(fx.version) || fx.base !== "CNY" || fx.quote !== "USD" ||
-    typeof fx.base_rate_decimal !== "string" || !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(fx.base_rate_decimal) || !Number.isFinite(Number(fx.base_rate_decimal)) || Number(fx.base_rate_decimal) <= 0 ||
-    !Number.isSafeInteger(fx.buffer_bps) || Number(fx.buffer_bps) < 0 || Number(fx.buffer_bps) > 10000 || !arrayEquals(fx.buffer_applies_to, ["products", "shipping_sell"]) ||
-    !arrayEquals(fx.buffer_exempt, ["duty_prepaid", "handling_prepaid"]) || fx.rounding !== "half_up_per_product_unit_and_fee_type_aggregate") return false;
-  const published = quoteTime(v.published_at), expires = quoteTime(v.expires_at), fxExpiry = quoteTime(fx.expires_at);
-  if (![published, expires, fxExpiry].every(Number.isFinite) || expires <= published || expires > fxExpiry) return false;
-  if (!Array.isArray(v.parcel_tax_details) || !v.parcel_tax_details.length) return false;
-  const parcels = new Set<string>(), duty: number[] = [], handling: number[] = [];
-  for (const p of v.parcel_tax_details) {
-    if (!object(p) || !keys(p, "parcel_id fees") || !id(p.parcel_id) || parcels.has(p.parcel_id) || !Array.isArray(p.fees) || p.fees.length !== 2) return false;
+    !id(v.order_id) || !/^po_[A-Za-z0-9_-]+$/.test(v.order_id) || !hash(v.plan_hash) || !hash(v.quote_snapshot_hash) ||
+    v.currency !== "CNY" || v.scope !== "fulfillment" || !arrayEquals(v.coverage, ["customs_duty", "customs_handling"]) || !arrayEquals(v.excluded_domains, ["vat", "ioss_filing"]) || v.expiry_kind !== "frozen") return false;
+  const totals = v.totals, policy = v.validity_policy, completeness = v.completeness;
+  if (!object(totals) || !keys(totals, "products_minor shipping_sell_minor duty_prepaid_minor handling_prepaid_minor payable_total_minor known_payable_subtotal_minor") || !Object.values(totals).every(minor) ||
+    sum([totals.products_minor, totals.shipping_sell_minor, totals.duty_prepaid_minor, totals.handling_prepaid_minor] as number[]) !== totals.payable_total_minor || totals.known_payable_subtotal_minor !== totals.payable_total_minor) return false;
+  if (!object(policy) || !keys(policy, "id version ttl_seconds preview_token_seconds known_rule_deadline") || !id(policy.id) || !version(policy.version) || !Number.isSafeInteger(policy.ttl_seconds) || Number(policy.ttl_seconds) < 60 || Number(policy.ttl_seconds) > 2592000 || policy.preview_token_seconds !== 300) return false;
+  const quoted = quoteTime(v.quoted_at), published = quoteTime(v.published_at), expires = quoteTime(v.expires_at), deadline = policy.known_rule_deadline === null ? Infinity : quoteTime(policy.known_rule_deadline);
+  if (![quoted, published, expires].every(Number.isFinite) || Number.isNaN(deadline) || published < quoted || expires <= published || expires !== Math.min(published + Number(policy.ttl_seconds) * 1000, deadline)) return false;
+  if (!object(completeness) || !keys(completeness, "parcel_plan products customs transport duty handling overall liability calculation merchant_payable compliance") ||
+    Object.entries(completeness).some(([key, value]) => key === "calculation" ? !["complete", "not_calculated"].includes(String(value)) : value !== "complete")) return false;
+  if (!Array.isArray(v.issues) || v.issues.some(i => !object(i) || !keys(i, "code parcel_id order_item_id fee_type blocking") || typeof i.code !== "string" ||
+    !(i.parcel_id === null || typeof i.parcel_id === "string") || !(i.order_item_id === null || uuid(i.order_item_id)) || !(i.fee_type === null || ["duty", "customs_handling"].includes(String(i.fee_type))) || i.blocking !== false)) return false;
+  if (!Array.isArray(v.product_lines) || !v.product_lines.length) return false;
+  const items = new Set<string>(), products: number[] = [];
+  for (const l of v.product_lines) {
+    if (!object(l) || !keys(l, "order_item_id quantity unit_amount_minor") || !uuid(l.order_item_id) || items.has(l.order_item_id) || !version(l.quantity) || !minor(l.unit_amount_minor) || !minor(l.quantity * l.unit_amount_minor)) return false;
+    items.add(l.order_item_id); products.push(l.quantity * l.unit_amount_minor);
+  }
+  if (sum(products) !== totals.products_minor || !Array.isArray(v.parcels) || !v.parcels.length || v.parcels.length > 100) return false;
+  const parcels = new Set<string>(), shipping: number[] = [], duty: number[] = [], handling: number[] = [];
+  let hasUncalculatedIncluded = false;
+  for (const p of v.parcels) {
+    if (!object(p) || !keys(p, "parcel_id service_id shipping_sell_minor fees") || !id(p.parcel_id) || !uuid(p.service_id) || !minor(p.shipping_sell_minor) || parcels.has(p.parcel_id) || !Array.isArray(p.fees) || p.fees.length !== 2) return false;
+    shipping.push(p.shipping_sell_minor);
     parcels.add(p.parcel_id); const types = new Set();
     for (const f of p.fees) {
       if (!object(f) || !keys(f, "fee_type status responsibility estimated_cny_minor prepaid_cny_minor liability_status compliance_status calculation_status merchant_payable_status") ||
@@ -62,6 +72,7 @@ export function validPaymentQuote(v: unknown): v is PaymentQuote {
       const calculated = minor(f.estimated_cny_minor) && f.calculation_status === "complete";
       if (f.responsibility === "included") {
         if (f.status !== "complete" || f.prepaid_cny_minor !== 0 || !(calculated || (f.estimated_cny_minor === null && f.calculation_status === "not_calculated"))) return false;
+        if (f.estimated_cny_minor === null) hasUncalculatedIncluded = true;
       } else if (f.responsibility === "printine_prepaid") {
         if (f.status !== "complete" || !calculated || f.estimated_cny_minor !== f.prepaid_cny_minor) return false;
       } else if (f.responsibility === "recipient") {
@@ -72,12 +83,12 @@ export function validPaymentQuote(v: unknown): v is PaymentQuote {
       (f.fee_type === "duty" ? duty : handling).push(f.prepaid_cny_minor);
     }
   }
-  return sum(duty) === cny.duty_prepaid_minor && sum(handling) === cny.handling_prepaid_minor &&
-    (cny.duty_prepaid_minor !== 0 || usd.duty_prepaid_minor === 0) && (cny.handling_prepaid_minor !== 0 || usd.handling_prepaid_minor === 0);
+  return sum(shipping) === totals.shipping_sell_minor && sum(duty) === totals.duty_prepaid_minor && sum(handling) === totals.handling_prepaid_minor &&
+    completeness.calculation === (hasUncalculatedIncluded ? "not_calculated" : "complete");
 }
 export function paymentBodyForQuote(quote: PaymentQuote, orderVersion: number, requestKey: string) {
   return isUnifiedPaymentQuote(quote) ? { contract: quote.contract, pricing_contract_version: 2, request_key: requestKey, quote_id: quote.quote_id,
-    quote_version: quote.quote_version, order_version: orderVersion, fc_quote_id: quote.fc_quote_id, quote_snapshot_hash: quote.fc_quote_snapshot_hash,
+    quote_version: quote.quote_version, order_version: orderVersion, quote_snapshot_hash: quote.quote_snapshot_hash,
     amount_minor: paymentQuoteAmount(quote), currency: quote.currency, accepted_quote: true } :
     { request_key: requestKey, quote_id: quote.quote_id, expected_version: quote.quote_version, expected_order_version: orderVersion, currency: quote.currency, amount_minor: quote.amount_minor };
 }

@@ -16,7 +16,7 @@ export function securityFixture(t) {
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync("db/schema.sql","utf8")); t.after(()=>db.close());
   const key = process.env.PRINTINE_CREDENTIAL_ENCRYPTION_KEY; process.env.PRINTINE_CREDENTIAL_ENCRYPTION_KEY = "f".repeat(64);
   t.after(()=>{ if(key===undefined) delete process.env.PRINTINE_CREDENTIAL_ENCRYPTION_KEY; else process.env.PRINTINE_CREDENTIAL_ENCRYPTION_KEY=key; });
-  let clock = 1800000000000; t.mock.method(Date,"now",()=>clock);
+  let clock = Date.parse("2026-12-03T12:03:00Z"); t.mock.method(Date,"now",()=>clock);
   for (const role of ["owner","admin","staff"]) db.prepare("INSERT INTO admin_users(id,name,email,password_hash,role,status,created_at,updated_at) VALUES(?,?,?,?,?,'active',1,1)").run(role,role,`${role}@test.invalid`,passwordHash,role);
   for (const [token,id] of [[session,"owner"],[secondSession,"owner"],["fixture-admin-session-token","admin"],["fixture-staff-session-token","staff"]]) db.prepare("INSERT INTO admin_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,1,?)").run(digest(token),id,clock/1000+86400);
   db.prepare("INSERT INTO printine_connection(id,encrypted_key,key_suffix,app_id,workspace_id,environment,scopes_json,verified_at) VALUES(1,'fixture','test','app','workspace','development','[\"orders:read\",\"orders:write\"]',1)").run();
@@ -46,7 +46,8 @@ export function securityFixture(t) {
     const payload=JSON.parse(init.body);state.calls.push({path,init,payload});
     if(state.handler)return state.handler(payload);
     if(state.failure)throw state.failure;
-    return Response.json({data:{id:"remote",funding:{...funding,status:"captured",captured_minor:payload.amount_minor},payment_receipt:{id:"receipt",order_id:"remote",request_key:payload.request_key,quote_id:payload.quote_id,quote_version:payload.quote_version??payload.expected_version,currency:payload.currency,amount_minor:payload.amount_minor,simulation:true}}});
+    const remote = db.prepare("SELECT printine_order_id id FROM printine_order_requests").get().id;
+    return Response.json({data:{id:remote,funding:{...funding,currency:payload.currency,required_minor:payload.amount_minor,status:"captured",captured_minor:payload.amount_minor},payment_receipt:{id:"receipt",order_id:remote,request_key:payload.request_key,quote_id:payload.quote_id,quote_version:payload.quote_version??payload.expected_version,currency:payload.currency,amount_minor:payload.amount_minor,simulation:true}}});
   };
   const security=load("lib/server/payment-security.ts"),totp=load("lib/server/totp.ts"),payments=load("lib/server/printine-payments.ts");
   const advance=(seconds=30)=>{clock+=seconds*1000;};

@@ -1,0 +1,1888 @@
+{
+  "test_data": true,
+  "notice": "SYNTHETIC TEST DATA ONLY. Not legal, customs or carrier policy. Never import into production or send these payment intents.",
+  "source": {
+    "revision": "P0.2-2026-12-03",
+    "schema_sha256": "5ee57c52d920bf3df6e35f36cf78392d7d56109544918e3ab7d41f490894f255",
+    "examples_sha256": "f5c2d8c79c4f3018e0c6fd7a7fdbf665ab5214c414acf5e6051bb715d91b7c05",
+    "dc_commit": "66013f6d3b9d76d5a353845c63167fb23d2f5797",
+    "dc_path": "apps/developer/public/fulfillment-quote.examples.json",
+    "dc_artifact_sha256": "594a2a75d2b797a868f99a9fe5599102fd7bff82f49dbdecec60292a277b7123"
+  },
+  "scenarios": [
+    {
+      "id": "case-01",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_01",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 0,
+          "handling_prepaid_minor": 0,
+          "payable_total_minor": 12500,
+          "known_payable_subtotal_minor": 12500
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "not_applicable",
+                "responsibility": "not_applicable",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 0
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "not_applicable",
+                "responsibility": "not_applicable",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 0
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_01",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_01",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_01",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "e51f0ec853fae3be07e8e3c44295c301b1e211d30140171892d6ed6775d8317f",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 0,
+              "handling_prepaid_minor": 0,
+              "payable_total_minor": 12500,
+              "known_payable_subtotal_minor": 12500
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "not_applicable",
+                    "responsibility": "not_applicable",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 0
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "not_applicable",
+                    "responsibility": "not_applicable",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 0
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-01-fc"
+      }
+    },
+    {
+      "id": "case-02",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_02",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 900,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": 13760,
+          "known_payable_subtotal_minor": 13760
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 900,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 900
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 360,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_02",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_02",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_02",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "e287a4d3d7f5da381fbea1654a5c75723abd17f7bfbaad50eddeff0ab887852c",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 900,
+              "handling_prepaid_minor": 360,
+              "payable_total_minor": 13760,
+              "known_payable_subtotal_minor": 13760
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 900,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 900
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 360,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 360
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-02-fc"
+      }
+    },
+    {
+      "id": "case-03",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_03",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "ea806ef9e4987f62753279295f41ae966c9c6c80a4bec9cbc2857fcae07f1c1c",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 2,
+            "unit_amount_minor": 1000
+          },
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000102",
+            "quantity": 1,
+            "unit_amount_minor": 2000
+          }
+        ],
+        "totals": {
+          "products_minor": 4000,
+          "shipping_sell_minor": 2900,
+          "duty_prepaid_minor": 1080,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": 8340,
+          "known_payable_subtotal_minor": 8340
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2900,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 1080,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 1080
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 360,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_03",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_03",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_03",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "ea806ef9e4987f62753279295f41ae966c9c6c80a4bec9cbc2857fcae07f1c1c",
+            "quote_snapshot_hash": "55edc23620be1dc43d6ebd3c50db906b1b2f570303ac000176232ba1c89dcf19",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 2,
+                "unit_amount_minor": 1000
+              },
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000102",
+                "quantity": 1,
+                "unit_amount_minor": 2000
+              }
+            ],
+            "totals": {
+              "products_minor": 4000,
+              "shipping_sell_minor": 2900,
+              "duty_prepaid_minor": 1080,
+              "handling_prepaid_minor": 360,
+              "payable_total_minor": 8340,
+              "known_payable_subtotal_minor": 8340
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2900,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 1080,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 1080
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 360,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 360
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-03-fc"
+      }
+    },
+    {
+      "id": "case-04",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_04",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "7d69ae756ac880131de0ffcbe1c159ecb4d17e7c7c747c465d01e1145a035c21",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 2,
+            "unit_amount_minor": 1000
+          },
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000102",
+            "quantity": 1,
+            "unit_amount_minor": 2000
+          }
+        ],
+        "totals": {
+          "products_minor": 4000,
+          "shipping_sell_minor": 4500,
+          "duty_prepaid_minor": 864,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": 9724,
+          "known_payable_subtotal_minor": 9724
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2100,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 576,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 576
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 180,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 180
+              }
+            ]
+          },
+          {
+            "parcel_id": "parcel-2",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2400,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 288,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 288
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 180,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 180
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_04",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_04",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_04",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "7d69ae756ac880131de0ffcbe1c159ecb4d17e7c7c747c465d01e1145a035c21",
+            "quote_snapshot_hash": "b7e021930e89f42527df4b960abf5cfae53dcf6655ece0b132b5ed31256cd03d",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 2,
+                "unit_amount_minor": 1000
+              },
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000102",
+                "quantity": 1,
+                "unit_amount_minor": 2000
+              }
+            ],
+            "totals": {
+              "products_minor": 4000,
+              "shipping_sell_minor": 4500,
+              "duty_prepaid_minor": 864,
+              "handling_prepaid_minor": 360,
+              "payable_total_minor": 9724,
+              "known_payable_subtotal_minor": 9724
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2100,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 576,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 576
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 180,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 180
+                  }
+                ]
+              },
+              {
+                "parcel_id": "parcel-2",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2400,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 288,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 288
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 180,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 180
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-04-fc"
+      }
+    },
+    {
+      "id": "case-05",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_05",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 0,
+          "handling_prepaid_minor": 0,
+          "payable_total_minor": 12500,
+          "known_payable_subtotal_minor": 12500
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "included",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "not_calculated",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": null
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "included",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "not_calculated",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": null
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "not_calculated"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_05",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_05",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_05",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "9e836a596ff455f0013212c51f40179ffd0fa7cf057961d1379917f66d23dd40",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 0,
+              "handling_prepaid_minor": 0,
+              "payable_total_minor": 12500,
+              "known_payable_subtotal_minor": 12500
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "included",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "not_calculated",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": null
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "included",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "not_calculated",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": null
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "not_calculated"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-05-fc"
+      }
+    },
+    {
+      "id": "case-06",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_06",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 0,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": 12860,
+          "known_payable_subtotal_minor": 12860
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "included",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 160
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 360,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_06",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_06",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_06",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "c2147dbfcc8e1768c78998a5303a605dc25a3103e1eccc5c03c691897c037225",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 0,
+              "handling_prepaid_minor": 360,
+              "payable_total_minor": 12860,
+              "known_payable_subtotal_minor": 12860
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "included",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 160
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 360,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 360
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-06-fc"
+      }
+    },
+    {
+      "id": "case-07",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_07",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 0,
+          "handling_prepaid_minor": 0,
+          "payable_total_minor": 12500,
+          "known_payable_subtotal_minor": 12500
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "recipient",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 900
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "recipient",
+                "prepaid_cny_minor": 0,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_07",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_07",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_07",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "1121c80d604cd4b2992ffad260d30c665efd55d6796bc3254566325cb7c75b0a",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 0,
+              "handling_prepaid_minor": 0,
+              "payable_total_minor": 12500,
+              "known_payable_subtotal_minor": 12500
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "recipient",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 900
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "recipient",
+                    "prepaid_cny_minor": 0,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 360
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-07-fc"
+      }
+    },
+    {
+      "id": "case-08",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_08",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": null,
+          "handling_prepaid_minor": null,
+          "payable_total_minor": null,
+          "known_payable_subtotal_minor": 12500
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "incomplete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": null,
+                "liability_status": "complete",
+                "compliance_status": "incomplete",
+                "calculation_status": "incomplete",
+                "merchant_payable_status": "incomplete",
+                "estimated_cny_minor": null
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "incomplete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": null,
+                "liability_status": "complete",
+                "compliance_status": "incomplete",
+                "calculation_status": "incomplete",
+                "merchant_payable_status": "incomplete",
+                "estimated_cny_minor": null
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "incomplete",
+          "transport": "complete",
+          "duty": "incomplete",
+          "handling": "incomplete",
+          "overall": "incomplete",
+          "liability": "complete",
+          "compliance": "incomplete",
+          "merchant_payable": "incomplete",
+          "calculation": "incomplete"
+        },
+        "issues": [
+          {
+            "code": "CUSTOMS_HS_MISSING",
+            "parcel_id": "parcel-1",
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "fee_type": null,
+            "blocking": true
+          }
+        ]
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_08",
+          "current_order_version": 4,
+          "funding_version": 1,
+          "quote": null,
+          "can_pay": false,
+          "reason": "INCOMPLETE_QUOTE"
+        },
+        "error": null,
+        "request_id": "fixture-case-08-fc"
+      }
+    },
+    {
+      "id": "case-09",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_09",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": null,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": null,
+          "known_payable_subtotal_minor": 12860
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "incomplete",
+                "responsibility": "unknown",
+                "prepaid_cny_minor": null,
+                "liability_status": "incomplete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "incomplete",
+                "estimated_cny_minor": 900
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 360,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "incomplete",
+          "handling": "complete",
+          "overall": "incomplete",
+          "liability": "incomplete",
+          "compliance": "complete",
+          "merchant_payable": "incomplete",
+          "calculation": "complete"
+        },
+        "issues": [
+          {
+            "code": "LIABILITY_UNKNOWN",
+            "parcel_id": "parcel-1",
+            "order_item_id": null,
+            "fee_type": "duty",
+            "blocking": true
+          }
+        ]
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_09",
+          "current_order_version": 4,
+          "funding_version": 1,
+          "quote": null,
+          "can_pay": false,
+          "reason": "INCOMPLETE_QUOTE"
+        },
+        "error": null,
+        "request_id": "fixture-case-09-fc"
+      }
+    },
+    {
+      "id": "case-10",
+      "preview": {
+        "contract": "printine.fulfillment-quote.v2",
+        "pricing_contract_version": 2,
+        "quote_id": null,
+        "quote_version": null,
+        "order_id": "po_test_phase0_10",
+        "order_version": 4,
+        "currency": "CNY",
+        "scope": "fulfillment",
+        "coverage": [
+          "customs_duty",
+          "customs_handling"
+        ],
+        "excluded_domains": [
+          "vat",
+          "ioss_filing"
+        ],
+        "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+        "quote_snapshot_hash": null,
+        "quoted_at": "2026-12-03T12:00:00Z",
+        "published_at": null,
+        "expires_at": "2026-12-04T12:00:00Z",
+        "expiry_kind": "estimate",
+        "validity_policy": {
+          "id": "fulfillment-quote-validity",
+          "version": 1,
+          "ttl_seconds": 86400,
+          "preview_token_seconds": 300,
+          "known_rule_deadline": null
+        },
+        "product_lines": [
+          {
+            "order_item_id": "00000000-0000-4000-8000-000000000101",
+            "quantity": 1,
+            "unit_amount_minor": 10000
+          }
+        ],
+        "totals": {
+          "products_minor": 10000,
+          "shipping_sell_minor": 2500,
+          "duty_prepaid_minor": 900,
+          "handling_prepaid_minor": 360,
+          "payable_total_minor": 13760,
+          "known_payable_subtotal_minor": 13760
+        },
+        "parcels": [
+          {
+            "parcel_id": "parcel-1",
+            "service_id": "00000000-0000-4000-8000-000000000501",
+            "shipping_sell_minor": 2500,
+            "fees": [
+              {
+                "fee_type": "duty",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 900,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 900
+              },
+              {
+                "fee_type": "customs_handling",
+                "status": "complete",
+                "responsibility": "printine_prepaid",
+                "prepaid_cny_minor": 360,
+                "liability_status": "complete",
+                "compliance_status": "complete",
+                "calculation_status": "complete",
+                "merchant_payable_status": "complete",
+                "estimated_cny_minor": 360
+              }
+            ]
+          }
+        ],
+        "completeness": {
+          "parcel_plan": "complete",
+          "products": "complete",
+          "customs": "complete",
+          "transport": "complete",
+          "duty": "complete",
+          "handling": "complete",
+          "overall": "complete",
+          "liability": "complete",
+          "compliance": "complete",
+          "merchant_payable": "complete",
+          "calculation": "complete"
+        },
+        "issues": []
+      },
+      "fc": {
+        "data": {
+          "order_id": "po_test_phase0_10",
+          "current_order_version": 5,
+          "funding_version": 2,
+          "quote": {
+            "contract": "printine.fulfillment-quote.v2",
+            "pricing_contract_version": 2,
+            "quote_id": "q_test_phase0_10",
+            "quote_version": 2,
+            "order_id": "po_test_phase0_10",
+            "order_version": 5,
+            "currency": "CNY",
+            "scope": "fulfillment",
+            "coverage": [
+              "customs_duty",
+              "customs_handling"
+            ],
+            "excluded_domains": [
+              "vat",
+              "ioss_filing"
+            ],
+            "plan_hash": "00233a7fa2021f20421b104f3319ab58063bc22e7d52434065711520d9e7e225",
+            "quote_snapshot_hash": "1b966b7365c3370f0b242355c2f1b06b0b4dab4a9df50e6d6ed03d213d5e9ff6",
+            "quoted_at": "2026-12-03T12:00:00Z",
+            "published_at": "2026-12-03T12:02:00Z",
+            "expires_at": "2026-12-04T12:02:00Z",
+            "expiry_kind": "frozen",
+            "validity_policy": {
+              "id": "fulfillment-quote-validity",
+              "version": 1,
+              "ttl_seconds": 86400,
+              "preview_token_seconds": 300,
+              "known_rule_deadline": null
+            },
+            "product_lines": [
+              {
+                "order_item_id": "00000000-0000-4000-8000-000000000101",
+                "quantity": 1,
+                "unit_amount_minor": 10000
+              }
+            ],
+            "totals": {
+              "products_minor": 10000,
+              "shipping_sell_minor": 2500,
+              "duty_prepaid_minor": 900,
+              "handling_prepaid_minor": 360,
+              "payable_total_minor": 13760,
+              "known_payable_subtotal_minor": 13760
+            },
+            "parcels": [
+              {
+                "parcel_id": "parcel-1",
+                "service_id": "00000000-0000-4000-8000-000000000501",
+                "shipping_sell_minor": 2500,
+                "fees": [
+                  {
+                    "fee_type": "duty",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 900,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 900
+                  },
+                  {
+                    "fee_type": "customs_handling",
+                    "status": "complete",
+                    "responsibility": "printine_prepaid",
+                    "prepaid_cny_minor": 360,
+                    "liability_status": "complete",
+                    "compliance_status": "complete",
+                    "calculation_status": "complete",
+                    "merchant_payable_status": "complete",
+                    "estimated_cny_minor": 360
+                  }
+                ]
+              }
+            ],
+            "completeness": {
+              "parcel_plan": "complete",
+              "products": "complete",
+              "customs": "complete",
+              "transport": "complete",
+              "duty": "complete",
+              "handling": "complete",
+              "overall": "complete",
+              "liability": "complete",
+              "compliance": "complete",
+              "merchant_payable": "complete",
+              "calculation": "complete"
+            },
+            "issues": []
+          },
+          "can_pay": true,
+          "reason": null
+        },
+        "error": null,
+        "request_id": "fixture-case-10-fc"
+      }
+    }
+  ]
+}

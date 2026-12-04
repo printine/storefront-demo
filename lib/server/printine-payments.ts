@@ -36,7 +36,7 @@ function payableQuote(data: unknown, row: RequestIdentity): { quote: PaymentQuot
   const quote = data.quote;
   // Only trusted upstream responses select the contract. A malformed v2 never falls back to legacy.
   if (isUnifiedPaymentQuote(quote)) {
-    if (!version(data.current_order_version) || data.current_order_version !== quote.order_version || data.reason !== null ||
+    if (!version(data.current_order_version) || !version(data.funding_version) || data.current_order_version !== quote.order_version || quote.order_id !== row.printine_order_id || data.reason !== null ||
       quoteTime(quote.published_at) > Date.now() || quoteTime(quote.expires_at) <= Date.now()) throw new PrintineApiError("The fulfillment quote expired or changed. Reload it and confirm the new quote.", 409);
     return { quote, orderVersion: data.current_order_version };
   }
@@ -105,6 +105,7 @@ export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, a
   if (!validPaymentQuote(quote) || !frozenPaymentMatches(quote, payload, intent.order_version) || payload.request_key !== intent.request_key ||
     quote.quote_id !== intent.quote_id || quote.quote_version !== intent.quote_version || quote.currency !== intent.currency || paymentQuoteAmount(quote) !== intent.amount_minor) throw new PrintineApiError("The frozen payment changed. Review its quote again.", 409);
   if (isUnifiedPaymentQuote(quote)) {
+    if (quote.order_id !== row.printine_order_id) throw new PrintineApiError("The frozen quote belongs to another fulfillment order. Review it again.", 409);
     if (authorization.acceptedQuote !== true) throw new PrintineApiError("Explicitly confirm the reviewed fulfillment quote before paying.", 400);
     // Inflight requests must reconcile the original frozen facts before any new-operation eligibility guard.
     if (!["pending", "unknown"].includes(intent.state)) {
@@ -122,7 +123,7 @@ export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, a
     const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id!)}/payments`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": String(payload.request_key) }, body: intent.payload_json })).json() as { data?: Row };
     const funding = readPrintineFunding(data), receipt = data?.payment_receipt;
     if (!data || data.id !== row.printine_order_id || !funding || funding.status !== "captured" || funding.mode !== "manual" || !object(receipt) || typeof receipt.id !== "string" || !receipt.id || receipt.order_id !== row.printine_order_id || receipt.request_key !== payload.request_key || receipt.quote_id !== payload.quote_id || receipt.quote_version !== (payload.quote_version ?? payload.expected_version) || receipt.currency !== payload.currency || receipt.amount_minor !== payload.amount_minor || receipt.simulation !== true) throw new PrintineApiError("The payment response could not be verified. Retry this same payment to reconcile it.", 502);
-    if (isUnifiedPaymentQuote(quote) && ["contract", "pricing_contract_version", "order_version", "fc_quote_id", "quote_snapshot_hash"].some(key => Object.hasOwn(receipt, key) && receipt[key] !== payload[key])) throw new PrintineApiError("The payment receipt conflicts with the frozen fulfillment quote. Retry this same payment to reconcile it.", 502);
+    if (isUnifiedPaymentQuote(quote) && ["contract", "pricing_contract_version", "order_version", "quote_snapshot_hash"].some(key => Object.hasOwn(receipt, key) && receipt[key] !== payload[key])) throw new PrintineApiError("The payment receipt conflicts with the frozen fulfillment quote. Retry this same payment to reconcile it.", 502);
     databaseTransaction(db, () => {
       reconcileFulfillmentPayment(row.order_id, row.fulfillment_order_id, data);
       db.prepare("UPDATE printine_payment_intents SET state='succeeded',response_json=?,last_error=NULL,updated_at=unixepoch('now') WHERE id=?").run(JSON.stringify(receipt), intentId);

@@ -60,7 +60,7 @@ const reviews = [
   { orderId: "old", orderNo: "OLD", fulfillmentOrderId: "fo-old", reference: "OLD-P1", error: "This historical order uses automatic funding and cannot be paid again." },
 ];
 
-test("v2 review displays USD fee components and CNY included unknowns without double counting; only confirmation accepts", async t => {
+test("v2 review displays FC CNY fee components and CNY included unknowns without double counting; only confirmation accepts", async t => {
   const requests = [], q = includedQuote();
   const f = fixture("components/admin/PrintinePaymentDialog.tsx", async (_path, options) => {
     const body = JSON.parse(options.body); requests.push(body);
@@ -70,11 +70,18 @@ test("v2 review displays USD fee components and CNY included unknowns without do
   const props = { orderIds: ["one"], onClose() {} };
   f.render(props); await flush(); let tree = f.render(props);
   assert.match(text(tree), /Products/); assert.match(text(tree), /Customs duty prepaid/); assert.match(text(tree), /Customs handling prepaid/);
-  assert.match(text(tree), /17\.94/); assert.match(text(tree), /Included · amount not calculated/); assert.match(text(tree), /VAT and IOSS filing are excluded/);
-  assert.match(text(tree), /Valid until/); assert.doesNotMatch(text(tree), /Other charges|CN¥0\.00/);
+  assert.match(text(tree), /125\.00/); assert.match(text(tree), /Included · amount not calculated/); assert.match(text(tree), /VAT and IOSS filing are excluded/);
+  assert.match(text(tree), /Valid until/); assert.doesNotMatch(text(tree), /Other charges|\$17\.94/);
   assert.deepEqual(requests.map(r => r.action), ["review"]);
   findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0].props.onClick(); await flush();
   assert.deepEqual(requests.at(-1), { action: "pay", intentId: "pay-one", acceptedQuote: true });
+});
+test("FC prepaid fixture renders CNY product, shipping, duty and handling amounts without USD settlement", async t => {
+  const f = fixture("components/admin/PrintinePaymentDialog.tsx", async () => ({ items: [{ ...reviews[0], quote: unifiedQuote() }] })); t.after(f.cleanup);
+  const props = { orderIds: ["one"], onClose() {} };
+  f.render(props); await flush(); const content = text(f.render(props));
+  for (const amount of ["100.00", "25.00", "9.00", "3.60", "137.60"]) assert.ok(content.includes(amount), amount);
+  assert.match(content, /Fulfillment and tax amounts in CNY/); assert.doesNotMatch(content, /USD|exchange rate|19\.70|Other charges/);
 });
 test("v2 failures expose reloading for a new quote and require confirmation again", async t => {
   const requests = []; let reviewsLoaded = 0;

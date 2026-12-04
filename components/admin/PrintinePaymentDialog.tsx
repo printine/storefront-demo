@@ -137,10 +137,10 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
           {item.resume ? <p className={styles.notice}>Earlier confirmation outcome unknown. Resume this reviewed payment to reconcile the original request.</p> : null}
           {item.quote ? <details open={items.length === 1} className={styles.quote}><summary>Fulfillment quote details</summary><dl>
             {isUnifiedPaymentQuote(item.quote) ? <>
-              <div><dt>Products</dt><dd>{fulfillmentMoney(item.quote.totals.products_minor, "USD")}</dd></div>
-              <div><dt>Shipping</dt><dd>{fulfillmentMoney(item.quote.totals.shipping_sell_minor, "USD")}</dd></div>
-              <div><dt>Customs duty prepaid</dt><dd>{fulfillmentMoney(item.quote.totals.duty_prepaid_minor, "USD")}</dd></div>
-              <div><dt>Customs handling prepaid</dt><dd>{fulfillmentMoney(item.quote.totals.handling_prepaid_minor, "USD")}</dd></div>
+              <div><dt>Products</dt><dd>{fulfillmentMoney(item.quote.totals.products_minor, "CNY")}</dd></div>
+              <div><dt>Shipping</dt><dd>{fulfillmentMoney(item.quote.totals.shipping_sell_minor, "CNY")}</dd></div>
+              <div><dt>Customs duty prepaid</dt><dd>{fulfillmentMoney(item.quote.totals.duty_prepaid_minor, "CNY")}</dd></div>
+              <div><dt>Customs handling prepaid</dt><dd>{fulfillmentMoney(item.quote.totals.handling_prepaid_minor, "CNY")}</dd></div>
             </> : <>
               {item.quote.items.map((line, lineIndex) => <div key={`${line.item_id}:${lineIndex}`}><dt>Item {lineIndex + 1} · {line.quantity} × {fulfillmentMoney(line.unit_amount_minor, item.quote!.currency)}</dt><dd>{fulfillmentMoney(line.quantity * line.unit_amount_minor, item.quote!.currency)}</dd></div>)}
               <div><dt>Shipping</dt><dd>{fulfillmentMoney(item.quote.shipping_minor, item.quote.currency)}</dd></div>
@@ -149,8 +149,8 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
             <div className={styles.quoteTotal}><dt>Total</dt><dd>{fulfillmentMoney(paymentQuoteAmount(item.quote), item.quote.currency)}</dd></div>
           </dl>{isUnifiedPaymentQuote(item.quote) ? <>
             <p>Published {item.quote.published_at} · Valid until {item.quote.expires_at}. A changed or expired quote requires a new review and confirmation.</p>
-            <p>Tax details in CNY. VAT and IOSS filing are excluded. Prepaid duty and handling use the base exchange rate without a buffer.</p>
-            {item.quote.parcel_tax_details.map(parcel => <div key={parcel.parcel_id} className={styles.taxDetails}>
+            <p>Fulfillment and tax amounts in CNY. VAT and IOSS filing are excluded.</p>
+            {item.quote.parcels.map(parcel => <div key={parcel.parcel_id} className={styles.taxDetails}>
               <strong>Parcel {parcel.parcel_id}</strong>
               {parcel.fees.map(fee => <p key={fee.fee_type}>{fee.fee_type === "duty" ? "Customs duty" : "Customs handling"}: {fee.responsibility === "included" ? fee.estimated_cny_minor === null ? "Included · amount not calculated" : "Included" : fee.responsibility === "recipient" ? "Recipient pays" : fee.responsibility === "not_applicable" ? "Not applicable" : "Printine prepaid"}{fee.estimated_cny_minor !== null ? ` · ${fulfillmentMoney(fee.estimated_cny_minor, "CNY")}` : ""}</p>)}
             </div>)}
