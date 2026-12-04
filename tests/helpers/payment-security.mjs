@@ -25,7 +25,7 @@ export function securityFixture(t) {
   db.prepare("INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,printine_order_id,created_at,updated_at) VALUES('request',?,?,'PTEST-P1','app','development','create-key','{}','remote',1,1)").run(orderId,groupId);
   const funding={simulation:true,mode:"manual",status:"awaiting_payment",review_required:false,currency:"USD",required_minor:1300,reserved_minor:0,captured_minor:0,refunded_minor:0,version:3};
   const quote={quote_id:"quote",quote_version:3,currency:"USD",amount_minor:1300,items:[{item_id:"item",quantity:2,unit_amount_minor:500}],shipping_minor:200,other_minor:100};
-  const state={calls:[],saved:[],failure:null,handler:null};
+  const state={calls:[],saved:[],failure:null,handler:null,quoteResponse:null};
   const cache=new Map();
   function load(file) {
     file=resolve(file); if(cache.has(file))return cache.get(file).exports;
@@ -42,11 +42,11 @@ export function securityFixture(t) {
   const printine=load("lib/server/printine.ts");
   printine.verifySavedConnection=async()=>printine.connectionStatus();
   printine.printineRequest=async(path,init)=>{
-    if(path.endsWith("payment-quote"))return Response.json({data:{order_id:"remote",order_version:4,funding,quote,can_pay:true}});
+    if(path.endsWith("payment-quote"))return Response.json({data:state.quoteResponse??{order_id:"remote",order_version:4,funding,quote,can_pay:true}});
     const payload=JSON.parse(init.body);state.calls.push({path,init,payload});
     if(state.handler)return state.handler(payload);
     if(state.failure)throw state.failure;
-    return Response.json({data:{id:"remote",funding:{...funding,status:"captured",captured_minor:1300},payment_receipt:{id:"receipt",order_id:"remote",request_key:payload.request_key,quote_id:"quote",quote_version:3,currency:"USD",amount_minor:1300,simulation:true}}});
+    return Response.json({data:{id:"remote",funding:{...funding,status:"captured",captured_minor:payload.amount_minor},payment_receipt:{id:"receipt",order_id:"remote",request_key:payload.request_key,quote_id:payload.quote_id,quote_version:payload.quote_version??payload.expected_version,currency:payload.currency,amount_minor:payload.amount_minor,simulation:true}}});
   };
   const security=load("lib/server/payment-security.ts"),totp=load("lib/server/totp.ts"),payments=load("lib/server/printine-payments.ts");
   const advance=(seconds=30)=>{clock+=seconds*1000;};

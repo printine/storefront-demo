@@ -15,6 +15,9 @@
 .cardHead small { display: block; margin-top: 5px; color: #78868c; font-size: 11px; overflow-wrap: anywhere; }
 .quote { margin-top: 14px; font-size: 12px; }
 .quote summary { color: #6253a3; cursor: pointer; font-weight: 650; }
+.quote p { line-height: 1.6; overflow-wrap: anywhere; }
+.taxDetails { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e5ebe7; }
+.taxDetails p { margin: 6px 0; }
 .quote dl { display: grid; gap: 9px; margin: 13px 0 0; }
 .quote dl > div { display: flex; justify-content: space-between; gap: 16px; }
 .quote dt { color: #68757b; }

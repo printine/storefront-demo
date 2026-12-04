@@ -5,6 +5,7 @@ import { createRequire, Module } from "node:module";
 import { resolve } from "node:path";
 import * as React from "react";
 import ts from "typescript";
+import { includedQuote, unifiedQuote } from "./helpers/fulfillment-quote.mjs";
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; }
@@ -58,6 +59,38 @@ const reviews = [
   { orderId: "three", orderNo: "THREE", fulfillmentOrderId: "fo-three", reference: "THREE-P1", intentId: "pay-three", quote: quote("CNY", 1000, 300) },
   { orderId: "old", orderNo: "OLD", fulfillmentOrderId: "fo-old", reference: "OLD-P1", error: "This historical order uses automatic funding and cannot be paid again." },
 ];
+
+test("v2 review displays USD fee components and CNY included unknowns without double counting; only confirmation accepts", async t => {
+  const requests = [], q = includedQuote();
+  const f = fixture("components/admin/PrintinePaymentDialog.tsx", async (_path, options) => {
+    const body = JSON.parse(options.body); requests.push(body);
+    if (body.action === "review") return { items: [{ ...reviews[0], quote: q }] };
+    return { intentId: "pay-one", state: "succeeded" };
+  }); t.after(f.cleanup);
+  const props = { orderIds: ["one"], onClose() {} };
+  f.render(props); await flush(); let tree = f.render(props);
+  assert.match(text(tree), /Products/); assert.match(text(tree), /Customs duty prepaid/); assert.match(text(tree), /Customs handling prepaid/);
+  assert.match(text(tree), /17\.94/); assert.match(text(tree), /Included · amount not calculated/); assert.match(text(tree), /VAT and IOSS filing are excluded/);
+  assert.match(text(tree), /Valid until/); assert.doesNotMatch(text(tree), /Other charges|CN¥0\.00/);
+  assert.deepEqual(requests.map(r => r.action), ["review"]);
+  findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0].props.onClick(); await flush();
+  assert.deepEqual(requests.at(-1), { action: "pay", intentId: "pay-one", acceptedQuote: true });
+});
+test("v2 failures expose reloading for a new quote and require confirmation again", async t => {
+  const requests = []; let reviewsLoaded = 0;
+  const f = fixture("components/admin/PrintinePaymentDialog.tsx", async (_path, options) => {
+    const body = JSON.parse(options.body); requests.push(body);
+    if (body.action === "review") return { items: [{ ...reviews[0], intentId: `pay-${++reviewsLoaded}`, quote: unifiedQuote() }] };
+    return { intentId: body.intentId, state: "failed", error: "The fulfillment quote expired or changed. Reload it and confirm the new quote." };
+  }); t.after(f.cleanup);
+  const props = { orderIds: ["one"], onClose() {} };
+  f.render(props); await flush(); let tree = f.render(props);
+  findAll(tree, n => n.type === "button" && text(n).startsWith("Confirm pay"))[0].props.onClick(); await flush(); tree = f.render(props);
+  findAll(tree, n => n.type === "button" && text(n) === "Reload quotes for confirmation")[0].props.onClick(); await flush(); tree = f.render(props);
+  assert.equal(requests.filter(r => r.action === "pay").length, 1);
+  findAll(tree, n => n.type === "button" && text(n).startsWith("Confirm pay"))[0].props.onClick(); await flush();
+  assert.deepEqual(requests.filter(r => r.action === "pay").map(r => r.intentId), ["pay-1", "pay-2"]);
+});
 
 test("review never pays automatically; confirmation uses two workers and partial failures retry their original intents", async t => {
   const requests = [], waits = [];

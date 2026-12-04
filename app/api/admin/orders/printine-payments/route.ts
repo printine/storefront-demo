@@ -18,7 +18,7 @@ async function paymentBody(request: NextRequest): Promise<Record<string, unknown
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body");
-    const row = body as Record<string, unknown>, allowed = row.action === "pay" ? ["action", "intentId", "authorizationToken"] : row.action === "authorize" ? ["action", "intentIds", "code"] : ["action", "orderIds", "fulfillmentOrderId"];
+    const row = body as Record<string, unknown>, allowed = row.action === "pay" ? ["action", "intentId", "authorizationToken", "acceptedQuote"] : row.action === "authorize" ? ["action", "intentIds", "code"] : ["action", "orderIds", "fulfillmentOrderId"];
     if (Object.keys(row).some(key => !allowed.includes(key))) throw new PrintineApiError("Payment requests contain only reviewed payment IDs or order selection.", 400);
     return row;
   } catch (cause) {
@@ -36,7 +36,7 @@ async function handlePOST(request: NextRequest) {
     if (body?.action === "review") return json({ items: await reviewPrintinePayments(actor, body.orderIds, body.fulfillmentOrderId), protection: paymentProtectionStatus(actor) });
     const sessionToken = request.cookies?.get(ADMIN_COOKIE)?.value;
     if (body?.action === "authorize") return json(authorizePrintinePayments(actor, sessionToken, body.intentIds, body.code));
-    if (body?.action === "pay") return json(await payPrintineIntent(actor, body.intentId, { sessionToken, authorizationToken: body.authorizationToken }));
+    if (body?.action === "pay") return json(await payPrintineIntent(actor, body.intentId, { sessionToken, authorizationToken: body.authorizationToken, acceptedQuote: body.acceptedQuote }));
     return error("Choose review, authorize, or pay.");
   } catch (cause) { return error(cause instanceof PrintineApiError ? cause.message : "Payment request failed.", cause instanceof PrintineApiError ? cause.status : 502); }
 }
