@@ -6,6 +6,8 @@ import { connectionStatus, PrintineApiError, protectCredential, revealCredential
 import { totpCredentialContext } from './credential-crypto';
 import { generateTotpSecret, verifyTotp } from "./totp";
 import type { AdminRecord } from "./auth";
+import { isUnifiedPaymentQuote, paymentQuoteAmount } from "../printine-payments";
+import { frozenPaymentMatches, validPaymentQuote } from "./fulfillment-payment-quote";
 
 type Credential = { user_id: string; encrypted_secret: string | null; last_step: number; credential_version: number; recovery_hashes_json: string; pending_encrypted_secret: string | null; pending_expires_at: number | null; pending_session_hash: string | null; updated_at: number };
 type Policy = { require_2fa: number; version: number; updated_at: number };
@@ -129,12 +131,14 @@ export function removeAuthenticator(actor: AdminRecord, sessionToken: string | u
     const db = getDb(); db.prepare("DELETE FROM admin_payment_authorizations WHERE user_id=?").run(actor.id);db.prepare("DELETE FROM admin_credential_authorizations WHERE user_id=?").run(actor.id); db.prepare("DELETE FROM admin_payment_security WHERE user_id=?").run(actor.id); event(actor, "authenticator_removed"); return { status: paymentSecurityStatus(actor) };
   });
 }
-type Binding = { id: string; request_id: string; payload_json: string; state: string; order_id: string; fulfillment_order_id: string; printine_order_id: string; app_id: string; environment: string; amount_minor: number; currency: string; request_key: string; quote_id: string; quote_version: number; order_version: number };
+type Binding = { id: string; request_id: string; payload_json: string; quote_json: string; state: string; order_id: string; fulfillment_order_id: string; printine_order_id: string; app_id: string; environment: string; amount_minor: number; currency: string; request_key: string; quote_id: string; quote_version: number; order_version: number };
 function binding(intentId: string) {
-  const row = getDb().prepare("SELECT i.id,i.request_id,i.payload_json,i.state,i.amount_minor,i.currency,i.request_key,i.quote_id,i.quote_version,i.order_version,r.order_id,r.fulfillment_order_id,r.printine_order_id,r.app_id,r.environment FROM printine_payment_intents i JOIN printine_order_requests r ON r.id=i.request_id WHERE i.id=?").get(intentId) as Binding | undefined;
+  const row = getDb().prepare("SELECT i.id,i.request_id,i.payload_json,i.quote_json,i.state,i.amount_minor,i.currency,i.request_key,i.quote_id,i.quote_version,i.order_version,r.order_id,r.fulfillment_order_id,r.printine_order_id,r.app_id,r.environment FROM printine_payment_intents i JOIN printine_order_requests r ON r.id=i.request_id WHERE i.id=?").get(intentId) as Binding | undefined;
   if (!row) throw fail("Reviewed payment not found. Reload its quote.", 404);
   const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
-  if (!Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0 || !/^[A-Z]{3}$/.test(row.currency) || payload.amount_minor !== row.amount_minor || payload.currency !== row.currency || payload.request_key !== row.request_key || payload.quote_id !== row.quote_id || payload.expected_version !== row.quote_version || payload.expected_order_version !== row.order_version) throw fail("The frozen payment changed. Review its quote again.", 409);
+  const quote: unknown = JSON.parse(row.quote_json);
+  if (!validPaymentQuote(quote) || !frozenPaymentMatches(quote, payload, row.order_version) || paymentQuoteAmount(quote) !== row.amount_minor || quote.currency !== row.currency || payload.request_key !== row.request_key || quote.quote_id !== row.quote_id || quote.quote_version !== row.quote_version) throw fail("The frozen payment changed. Review its quote again.", 409);
+  if (isUnifiedPaymentQuote(quote) && quote.order_id !== row.printine_order_id) throw fail("The frozen quote belongs to another fulfillment order. Review it again.", 409);
   const connection = connectionStatus();
   if (connection.appId !== row.app_id || connection.environment !== row.environment || row.environment !== "development" || !connection.scopes?.includes("orders:write")) throw fail("Reconnect the authorized Sandbox App for this payment.", 409);
   const bindingHash = digest(JSON.stringify(["manual_fulfillment_payment", row.id, row.request_id, row.order_id, row.fulfillment_order_id, row.printine_order_id, row.app_id, row.environment, connection.workspaceId ?? "", row.currency, row.amount_minor, row.payload_json]));

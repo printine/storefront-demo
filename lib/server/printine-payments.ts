@@ -7,14 +7,14 @@ import { beginAuthorizedPayment, type PaymentAuthorizationContext } from "./paym
 import { reconcileFulfillmentPayment } from "./printine-fulfillment";
 import { readPrintineFunding } from "../printine-funding";
 import type { AdminRecord } from "./auth";
-import type { PaymentQuote, PaymentReview, PaymentResult } from "../printine-payments";
+import { isUnifiedPaymentQuote, paymentQuoteAmount, type PaymentQuote, type PaymentReview, type PaymentResult } from "../printine-payments";
+import { canonicalPaymentQuote, frozenPaymentMatches, paymentBodyForQuote, quoteTime, validPaymentQuote } from "./fulfillment-payment-quote";
 
 type Row = Record<string, unknown>;
 type RequestIdentity = { id: string; order_id: string; order_no: string; fulfillment_order_id: string; external_order_id: string; app_id: string; environment: string; printine_order_id: string | null };
-type Intent = { id: string; request_id: string; payload_json: string; state: string; response_json: string | null };
+type Intent = { id: string; request_id: string; payload_json: string; quote_json: string; order_version: number; quote_id: string; quote_version: number; request_key: string; amount_minor: number; currency: string; state: string; response_json: string | null };
 const identityColumns = "r.id,r.order_id,o.order_no,r.fulfillment_order_id,r.external_order_id,r.app_id,r.environment,r.printine_order_id";
 const object = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const minor = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >= 0;
 const version = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) > 0;
 export function requirePaymentAdmin(actor: AdminRecord) {
   if (actor.status !== "active" || !["owner", "admin"].includes(actor.role)) throw new PrintineApiError("Only store owners and admins can confirm Printine payments.", 403);
@@ -26,16 +26,24 @@ async function checkConnection(row: RequestIdentity, write = false, verified?: A
   if (connection.appId !== row.app_id || connection.environment !== row.environment || row.environment !== "development") throw new PrintineApiError("Reconnect the Sandbox App that owns this fulfillment order.", 409);
   if (!connection.scopes?.includes(write ? "orders:write" : "orders:read")) throw new PrintineApiError("The connected Printine App does not have the required order permission.", 403);
 }
-function validQuote(value: unknown): value is PaymentQuote {
-  if (!object(value) || typeof value.quote_id !== "string" || !value.quote_id || !version(value.quote_version) ||
-    typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency) || !minor(value.amount_minor) || !minor(value.shipping_minor) || !minor(value.other_minor) || !Array.isArray(value.items) || !value.items.length || value.items.length > 10) return false;
-  let total = value.shipping_minor + value.other_minor;
-  for (const item of value.items) {
-    if (!object(item) || typeof item.item_id !== "string" || !item.item_id || !version(item.quantity) || !minor(item.unit_amount_minor)) return false;
-    total += item.quantity * item.unit_amount_minor;
-    if (!Number.isSafeInteger(total)) return false;
+function payableQuote(data: unknown, row: RequestIdentity): { quote: PaymentQuote; orderVersion: number } {
+  if (!object(data) || data.order_id !== row.printine_order_id) throw new PrintineApiError("Printine returned an invalid payment quote.", 502);
+  if (data.can_pay !== true) {
+    const reasons: Record<string, string> = { automatic_funding: "This existing order uses automatic funding and cannot be paid again here.", awaiting_quote: "Awaiting Printine’s approved fulfillment quote.", already_paid: "This order has already been paid to Printine.", cancelled: "This fulfillment order has been cancelled.", review_required: "The fulfillment quote needs finance review.", execution_hold: "This order is on hold. Resolve the hold before payment.", quote_expired: "The fulfillment quote expired. Reload it and confirm the new quote." };
+    throw new PrintineApiError(reasons[String(data.reason)] || "This order is not ready for manual payment. Refresh its Printine status.", 409);
   }
-  return total === value.amount_minor;
+  if (!validPaymentQuote(data.quote)) throw new PrintineApiError("Printine returned an invalid payable quote.", 502);
+  const quote = data.quote;
+  // Only trusted upstream responses select the contract. A malformed v2 never falls back to legacy.
+  if (isUnifiedPaymentQuote(quote)) {
+    if (!version(data.current_order_version) || !version(data.funding_version) || data.current_order_version !== quote.order_version || quote.order_id !== row.printine_order_id || data.reason !== null ||
+      quoteTime(quote.published_at) > Date.now() || quoteTime(quote.expires_at) <= Date.now()) throw new PrintineApiError("The fulfillment quote expired or changed. Reload it and confirm the new quote.", 409);
+    return { quote, orderVersion: data.current_order_version };
+  }
+  const funding = readPrintineFunding(data);
+  if (data.pricing_contract_version === 2 || data.required_quote_revision === 2 || !version(data.order_version) || !funding || funding.review_required || funding.mode !== "manual" || funding.status !== "awaiting_payment") throw new PrintineApiError("Printine returned an invalid payable quote.", 502);
+  if (funding.version !== quote.quote_version || funding.currency !== quote.currency || funding.required_minor !== quote.amount_minor) throw new PrintineApiError("The fulfillment quote changed. Review it again.", 409);
+  return { quote, orderVersion: data.order_version };
 }
 async function reviewOne(row: RequestIdentity, actor: AdminRecord, verified: Awaited<ReturnType<typeof verifySavedConnection>>): Promise<PaymentReview> {
   const result: PaymentReview = { orderId: row.order_id, orderNo: row.order_no, fulfillmentOrderId: row.fulfillment_order_id, reference: row.external_order_id };
@@ -45,31 +53,23 @@ async function reviewOne(row: RequestIdentity, actor: AdminRecord, verified: Awa
     const unresolved = getDb().prepare("SELECT id,quote_json FROM printine_payment_intents WHERE request_id=? AND state IN ('pending','unknown') ORDER BY updated_at DESC,id LIMIT 1").get(row.id) as { id: string; quote_json: string } | undefined;
     if (unresolved) {
       const quote: unknown = JSON.parse(unresolved.quote_json);
-      if (!validQuote(quote)) throw new PrintineApiError("This earlier payment needs reconciliation with Printine before a new payment can be reviewed.", 409);
+      if (!validPaymentQuote(quote)) throw new PrintineApiError("This earlier payment needs reconciliation with Printine before a new payment can be reviewed.", 409);
       return { ...result, intentId: unresolved.id, quote, resume: true };
     }
     const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id)}/payment-quote`)).json() as { data?: Row };
-    const funding = readPrintineFunding({ funding: data?.funding });
-    if (!data || data.order_id !== row.printine_order_id || !version(data.order_version) || !funding) throw new PrintineApiError("Printine returned an invalid payment quote.", 502);
-    // The quote read is authoritative but intentionally contains no design or recipient document.
-    if (data.can_pay !== true) {
-      const reasons: Record<string, string> = { automatic_funding: "This existing order uses automatic funding and cannot be paid again here.", awaiting_quote: "Awaiting Printine’s approved fulfillment quote.", already_paid: "This order has already been paid to Printine.", cancelled: "This fulfillment order has been cancelled.", review_required: "The fulfillment quote needs finance review.", execution_hold: "This order is on hold. Resolve the hold before payment." };
-      throw new PrintineApiError(reasons[String(data.reason)] || "This order is not ready for manual payment. Refresh its Printine status.", 409);
-    }
-    if (funding.mode !== "manual" || funding.status !== "awaiting_payment" || !validQuote(data.quote)) throw new PrintineApiError("Printine returned an invalid payable quote.", 502);
-    const quote = data.quote;
-    if (funding.version !== quote.quote_version || funding.currency !== quote.currency || funding.required_minor !== quote.amount_minor) throw new PrintineApiError("The fulfillment quote changed. Review it again.", 409);
+    const { quote, orderVersion } = payableQuote(data, row), amount = paymentQuoteAmount(quote);
     const db = getDb();
     const intent = databaseTransaction(db, () => {
-      const existing = db.prepare("SELECT id,payload_json FROM printine_payment_intents WHERE request_id=? AND quote_id=? AND quote_version=? AND order_version=?").get(row.id, quote.quote_id, quote.quote_version, data.order_version as number) as { id: string; payload_json: string } | undefined;
+      if (db.prepare("SELECT 1 FROM printine_payment_intents WHERE request_id=? AND state IN ('pending','unknown') LIMIT 1").get(row.id)) throw new PrintineApiError("An earlier payment needs reconciliation. Reload this review to resume its original request.", 409);
+      const existing = db.prepare("SELECT id,payload_json,quote_json FROM printine_payment_intents WHERE request_id=? AND quote_id=? AND quote_version=? AND order_version=?").get(row.id, quote.quote_id, quote.quote_version, orderVersion) as { id: string; payload_json: string; quote_json: string } | undefined;
       if (existing) {
         const payload = JSON.parse(existing.payload_json) as Row;
-        if (payload.currency !== quote.currency || payload.amount_minor !== quote.amount_minor) throw new PrintineApiError("The quote identity changed unexpectedly. Reconcile with Printine.", 409);
+        if (!frozenPaymentMatches(quote, payload, orderVersion) || canonicalPaymentQuote(JSON.parse(existing.quote_json)) !== canonicalPaymentQuote(quote)) throw new PrintineApiError("The quote identity changed unexpectedly. Reconcile with Printine.", 409);
         return existing;
       }
       const id = "pay_" + randomUUID(), key = "payment_" + randomUUID();
-      const payload = JSON.stringify({ request_key: key, quote_id: quote.quote_id, expected_version: quote.quote_version, expected_order_version: data.order_version, currency: quote.currency, amount_minor: quote.amount_minor });
-      db.prepare("INSERT INTO printine_payment_intents(id,request_id,quote_id,quote_version,order_version,currency,amount_minor,request_key,payload_json,quote_json,actor_id,actor_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,unixepoch('now'),unixepoch('now'))").run(id, row.id, quote.quote_id, quote.quote_version, data.order_version as number, quote.currency, quote.amount_minor, key, payload, JSON.stringify(quote), actor.id, actor.name);
+      const payload = JSON.stringify(paymentBodyForQuote(quote, orderVersion, key));
+      db.prepare("INSERT INTO printine_payment_intents(id,request_id,quote_id,quote_version,order_version,currency,amount_minor,request_key,payload_json,quote_json,actor_id,actor_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,unixepoch('now'),unixepoch('now'))").run(id, row.id, quote.quote_id, quote.quote_version, orderVersion, quote.currency, amount, key, payload, JSON.stringify(quote), actor.id, actor.name);
       return { id, payload_json: payload };
     });
     return { ...result, intentId: intent.id, quote };
@@ -91,21 +91,39 @@ export async function reviewPrintinePayments(actor: AdminRecord, orderIds: unkno
   }
   return result;
 }
-export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, authorization: PaymentAuthorizationContext = {}): Promise<PaymentResult> {
+export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, authorization: PaymentAuthorizationContext & { acceptedQuote?: unknown } = {}): Promise<PaymentResult> {
   requirePaymentAdmin(actor);
   if (typeof intentId !== "string" || !/^pay_[a-f0-9-]{36}$/.test(intentId)) throw new PrintineApiError("Choose a valid reviewed payment.", 400);
   const db = getDb();
-  const intent = db.prepare("SELECT id,request_id,payload_json,state,response_json FROM printine_payment_intents WHERE id=?").get(intentId) as Intent | undefined;
+  const intent = db.prepare("SELECT * FROM printine_payment_intents WHERE id=?").get(intentId) as Intent | undefined;
   if (!intent) throw new PrintineApiError("Reviewed payment not found. Reload the quote.", 404);
   const row = db.prepare(`SELECT ${identityColumns} FROM printine_order_requests r JOIN demo_orders o ON o.id=r.order_id WHERE r.id=?`).get(intent.request_id) as RequestIdentity;
   await checkConnection(row, true);
   if (intent.state === "succeeded") return { intentId, state: "succeeded" };
   const payload = JSON.parse(intent.payload_json) as Row;
+  const quote: unknown = JSON.parse(intent.quote_json);
+  if (!validPaymentQuote(quote) || !frozenPaymentMatches(quote, payload, intent.order_version) || payload.request_key !== intent.request_key ||
+    quote.quote_id !== intent.quote_id || quote.quote_version !== intent.quote_version || quote.currency !== intent.currency || paymentQuoteAmount(quote) !== intent.amount_minor) throw new PrintineApiError("The frozen payment changed. Review its quote again.", 409);
+  if (isUnifiedPaymentQuote(quote)) {
+    if (quote.order_id !== row.printine_order_id) throw new PrintineApiError("The frozen quote belongs to another fulfillment order. Review it again.", 409);
+    if (authorization.acceptedQuote !== true) throw new PrintineApiError("Explicitly confirm the reviewed fulfillment quote before paying.", 400);
+    // Inflight requests must reconcile the original frozen facts before any new-operation eligibility guard.
+    if (!["pending", "unknown"].includes(intent.state)) {
+      const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id!)}/payment-quote`)).json() as { data?: unknown };
+      const latest = db.prepare("SELECT state FROM printine_payment_intents WHERE id=?").get(intentId) as { state: string };
+      if (latest.state === "succeeded") return { intentId, state: "succeeded" };
+      if (!["pending", "unknown"].includes(latest.state)) {
+        const current = payableQuote(data, row);
+        if (current.orderVersion !== intent.order_version || canonicalPaymentQuote(current.quote) !== canonicalPaymentQuote(quote) || quoteTime(quote.expires_at) <= Date.now()) throw new PrintineApiError("The fulfillment quote expired or changed. Reload it and confirm the new quote.", 409);
+      }
+    }
+  }
   if (!beginAuthorizedPayment(actor, intentId, authorization, intent.payload_json, intent.request_id)) return { intentId, state: "succeeded" };
   try {
     const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id!)}/payments`, { method: "POST", headers: { "content-type": "application/json", "idempotency-key": String(payload.request_key) }, body: intent.payload_json })).json() as { data?: Row };
     const funding = readPrintineFunding(data), receipt = data?.payment_receipt;
-    if (!data || data.id !== row.printine_order_id || !funding || funding.status !== "captured" || funding.mode !== "manual" || !object(receipt) || typeof receipt.id !== "string" || !receipt.id || receipt.order_id !== row.printine_order_id || receipt.request_key !== payload.request_key || receipt.quote_id !== payload.quote_id || receipt.quote_version !== payload.expected_version || receipt.currency !== payload.currency || receipt.amount_minor !== payload.amount_minor || receipt.simulation !== true) throw new PrintineApiError("The payment response could not be verified. Retry this same payment to reconcile it.", 502);
+    if (!data || data.id !== row.printine_order_id || !funding || funding.status !== "captured" || funding.mode !== "manual" || !object(receipt) || typeof receipt.id !== "string" || !receipt.id || receipt.order_id !== row.printine_order_id || receipt.request_key !== payload.request_key || receipt.quote_id !== payload.quote_id || receipt.quote_version !== (payload.quote_version ?? payload.expected_version) || receipt.currency !== payload.currency || receipt.amount_minor !== payload.amount_minor || receipt.simulation !== true) throw new PrintineApiError("The payment response could not be verified. Retry this same payment to reconcile it.", 502);
+    if (isUnifiedPaymentQuote(quote) && ["contract", "pricing_contract_version", "order_version", "quote_snapshot_hash"].some(key => Object.hasOwn(receipt, key) && receipt[key] !== payload[key])) throw new PrintineApiError("The payment receipt conflicts with the frozen fulfillment quote. Retry this same payment to reconcile it.", 502);
     databaseTransaction(db, () => {
       reconcileFulfillmentPayment(row.order_id, row.fulfillment_order_id, data);
       db.prepare("UPDATE printine_payment_intents SET state='succeeded',response_json=?,last_error=NULL,updated_at=unixepoch('now') WHERE id=?").run(JSON.stringify(receipt), intentId);

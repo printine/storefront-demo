@@ -2,9 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { securityFixture, owner, password, session, secondSession, orderId } from "./helpers/payment-security.mjs";
+import { fcResponse } from "./helpers/fulfillment-quote.mjs";
 const denies=async(fn,status=403)=>assert.rejects(async()=>fn(),error=>error.status===status);
 async function reviewed(f) { return (await f.payments.reviewPrintinePayments(owner,[orderId]))[0].intentId; }
 function grant(f,secret,id) { return f.security.authorizePrintinePayments(owner,session,[id],f.code(secret)).authorizations[0]; }
+
+test("v2 payment grants bind source hash, quote versions and explicit acceptance; expired unknown retries preserve the body", async t => {
+  const f = securityFixture(t), setup = await f.protect(), response = fcResponse();
+  f.state.quoteResponse = response.data;
+  f.db.prepare("UPDATE printine_order_requests SET printine_order_id=?").run(response.data.order_id);
+  const id = await reviewed(f), first = grant(f, setup.secret, id);
+  await assert.rejects(() => f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: first.token }), e => e.status === 400);
+  assert.equal(f.state.calls.length, 0);
+  f.state.failure = new Error("synthetic lost ACK");
+  assert.equal((await f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: first.token, acceptedQuote: true })).state, "unknown");
+  const original = f.state.calls[0].init.body;
+  f.advance((Date.parse(response.data.quote.expires_at) - Date.now()) / 1000 + 1); f.state.quoteResponse.can_pay = false;
+  const second = grant(f, setup.secret, id); f.state.failure = null;
+  assert.equal((await f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: second.token, acceptedQuote: true })).state, "succeeded");
+  assert.equal(f.state.calls[1].init.body, original);
+});
+test("v2 authorization cannot be transferred to a changed frozen CNY source even at the same CNY amount", async t => {
+  const f = securityFixture(t), setup = await f.protect(), response = fcResponse();
+  f.state.quoteResponse = response.data;
+  f.db.prepare("UPDATE printine_order_requests SET printine_order_id=?").run(response.data.order_id);
+  const id = await reviewed(f), proof = grant(f, setup.secret, id);
+  f.db.exec("UPDATE printine_payment_intents SET payload_json=json_set(payload_json,'$.quote_snapshot_hash','" + "b".repeat(64) + "'),quote_json=json_set(quote_json,'$.quote_snapshot_hash','" + "b".repeat(64) + "')");
+  f.state.quoteResponse.quote.quote_snapshot_hash = "b".repeat(64);
+  await assert.rejects(() => f.payments.payPrintineIntent(owner, id, { sessionToken: session, authorizationToken: proof.token, acceptedQuote: true }), e => e.status === 403);
+  assert.equal(f.state.calls.length, 0);
+});
 
 test("enrollment encrypts secrets with the existing AES-GCM key and never returns them in status or audit",async t=>{
   const f=securityFixture(t);
@@ -154,7 +181,8 @@ test("a same-amount second intent cannot borrow another intent's approval",async
   const other="pay_99999999-9999-4999-8999-999999999999";
   const original=f.db.prepare("SELECT * FROM printine_payment_intents WHERE id=?").get(id);
   const payload={...JSON.parse(original.payload_json),request_key:"payment-second-fixture",quote_id:"quote-2",expected_version:4};
-  f.db.prepare("INSERT INTO printine_payment_intents(id,request_id,quote_id,quote_version,order_version,currency,amount_minor,request_key,payload_json,quote_json,actor_id,actor_name,created_at,updated_at) VALUES(?,'request','quote-2',4,4,'USD',1300,'payment-second-fixture',?,?,'owner','owner',1,1)").run(other,JSON.stringify(payload),original.quote_json);
+  const secondQuote={...JSON.parse(original.quote_json),quote_id:"quote-2",quote_version:4};
+  f.db.prepare("INSERT INTO printine_payment_intents(id,request_id,quote_id,quote_version,order_version,currency,amount_minor,request_key,payload_json,quote_json,actor_id,actor_name,created_at,updated_at) VALUES(?,'request','quote-2',4,4,'USD',1300,'payment-second-fixture',?,?,'owner','owner',1,1)").run(other,JSON.stringify(payload),JSON.stringify(secondQuote));
   await assert.rejects(()=>f.payments.payPrintineIntent(owner,other,{sessionToken:session,authorizationToken:proof.token}),e=>e.status===403);
   assert.equal(f.state.calls.length,0);
   assert.equal(f.db.prepare("SELECT consumed_at FROM admin_payment_authorizations").get().consumed_at,null);
