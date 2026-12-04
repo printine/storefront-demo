@@ -1,26 +1,26 @@
-# 商品列表分页与筛选接口
+# Product list pagination and filters API
 
-`GET /api/store/products` 默认分页；`GET /api/store/cart-products` 传入查询参数后也使用相同的分页与筛选能力。两者均为商城公开只读接口，无需登录。
+`GET /api/store/products` is paginated by default. `GET /api/store/cart-products` uses the same pagination and filters when query parameters are passed. Both are public, read-only store endpoints and need no sign-in.
 
-## 参数
+## Parameters
 
-| 参数 | 默认值 | 说明 |
+| Parameter | Default | Description |
 | --- | --- | --- |
-| `page` | `1` | 正整数，最大 `100000`，从 1 开始 |
-| `pageSize` | `24` | 正整数，范围 `1–100` |
-| `q` | 无 | 最多 120 字符，按标题、slug 或有效 SKU 包含匹配；`%`、`_` 按普通文字处理 |
-| `category` | `All` | 分类 ID、slug 或名称；包含有效子孙分类。未知/隐藏分类返回空列表 |
-| `collection` | 无 | 集合 ID、slug 或名称；未知/隐藏集合返回空列表 |
-| `type` | `all` | `all`、`standard`、`full_custom`、`easy_customize`、`ready_to_buy` |
-| `min` | 无 | 最低起售价，USD，最多两位小数，含边界 |
-| `max` | 无 | 最高起售价，USD，最多两位小数，含边界 |
-| `sort` | `featured` | `featured`、`newest`、`price-asc`、`price-desc` |
+| `page` | `1` | Positive integer, maximum `100000`, starting at 1 |
+| `pageSize` | `24` | Positive integer, range `1–100` |
+| `q` | none | Up to 120 characters; substring match on title, slug or active SKU. `%` and `_` are treated as plain text |
+| `category` | `All` | Category ID, slug or name; includes active descendant categories. Unknown or hidden categories return an empty list |
+| `collection` | none | Collection ID, slug or name; unknown or hidden collections return an empty list |
+| `type` | `all` | `all`, `standard`, `full_custom`, `easy_customize`, `ready_to_buy` |
+| `min` | none | Minimum starting price in USD, up to two decimals, inclusive |
+| `max` | none | Maximum starting price in USD, up to two decimals, inclusive |
+| `sort` | `featured` | `featured`, `newest`, `price-asc`, `price-desc` |
 
-所有筛选按 AND 组合。价格取有效规格中的最低价；至少存在一个有效规格且所有有效规格已定价的已发布商品才会进入列表。手工商品保留；POD 商品须属于当前已连接的 App 和环境。不会发起 Gateway 请求，也不会返回草稿、服务端身份、私有设计或后台字段。
+All filters combine with AND. The price is the lowest price among active variants. A published product is listed only if it has at least one active variant and every active variant is priced. Manual products are included; POD products must belong to the currently connected App and environment. No Gateway request is made, and drafts, server identities, private designs and admin fields are never returned.
 
-`featured/newest` 都沿用当前商城的更新时间倒序。价格相同按更新时间倒序，再按商品 ID 倒序，保证静态数据集下翻页顺序确定。筛选与计数在分页之前执行，数据库使用 `LIMIT/OFFSET`，只为当前页商品加载规格、图片和关联数据。
+`featured` and `newest` both use the store's current order of most recently updated first. Ties on price are ordered by update time descending, then product ID descending, so paging order is deterministic for a static dataset. Filtering and counting happen before pagination. The database uses `LIMIT/OFFSET` and loads variants, images and related data only for products on the current page.
 
-## 示例
+## Example
 
 ```http
 GET /api/store/products?page=1&pageSize=24&category=cat_apparel&type=full_custom&min=10&max=50&sort=price-asc&q=shirt
@@ -49,17 +49,17 @@ GET /api/store/products?page=1&pageSize=24&category=cat_apparel&type=full_custom
 }
 ```
 
-`priceCents` 和规格价格单位仍是美分；查询 `min/max` 使用美元。`total` 是筛选后的商品总数。无结果时 `totalPages=0`、`hasMore=false`；超过最后一页返回请求的页码、空数组和 `hasMore=false`，不自动回到前一页。修改分类、关键词、价格或排序时，客户端应清空旧列表并从第 1 页开始；滚动加载时以 `hasMore` 判断是否继续。更新/删除/新增发生在两次请求之间时，OFFSET 页边界可能变化；下拉刷新重新请求第 1 页。
+`priceCents` and variant prices are in US cents; the `min`/`max` query parameters are in dollars. `total` is the number of products after filtering. With no results, `totalPages=0` and `hasMore=false`. A page past the last one returns the requested page number, an empty array and `hasMore=false`; it does not fall back to the previous page. When the category, keyword, price or sort changes, clients should clear the old list and start again from page 1; for infinite scroll, use `hasMore` to decide whether to continue. If products are updated, deleted or added between two requests, OFFSET page boundaries can shift; pull-to-refresh should request page 1 again.
 
-未知参数、重复参数、非法枚举、超范围或非整数页码、超过两位小数/非数值/负数价格，以及最低价大于最高价，均返回 HTTP 400 和 `{ "error": "..." }`。所有响应为 `Cache-Control: no-store`。
+Unknown or repeated parameters, invalid enum values, out-of-range or non-integer page numbers, prices that have more than two decimals or are non-numeric or negative, and a minimum greater than the maximum all return HTTP 400 with `{ "error": "..." }`. All responses use `Cache-Control: no-store`.
 
-## 兼容边界
+## Compatibility
 
-- `/api/store/products` 从本次改动起默认每页 24 条；App Shop 与首页推荐已改为通过此接口按页获取商品。
-- **无任何查询参数的 `/api/store/cart-products` 保持旧 `{ products: [...] }` 全量响应与商品规则**，继续兼容现有 Web 购物车与 App 购物袋商品校验。任何非空查询参数会启用新版分页模式，并严格校验全部参数。例如 `/api/store/cart-products?page=1&pageSize=24`。
-- App 已接入 Shop 分页/服务端筛选、上拉加载与独立首页推荐；Web Shop 和 Web 购物车尚未切换为分页消费方。现有分类/集合目录接口不变，真实结算仍需服务端复核商品与规格。
-- 不增加依赖、不修改数据库结构、不自动部署。
+- `/api/store/products` now returns 24 items per page by default. The App's Shop and home recommendations fetch products page by page through this endpoint.
+- **`/api/store/cart-products` with no query parameters keeps the old full `{ products: [...] }` response and product rules**, so the existing Web cart and App bag product checks keep working. Any non-empty query string switches to the new paginated mode and strictly validates every parameter, for example `/api/store/cart-products?page=1&pageSize=24`.
+- The App uses Shop pagination, server-side filters, pull-up loading and separate home recommendations. The Web Shop and Web cart do not consume pagination yet. The existing category and collection catalog endpoints are unchanged, and checkout still re-validates products and variants on the server.
+- No new dependencies, no database schema changes.
 
-## 验证
+## Verification
 
-`node --test tests/product-list-api.test.mjs tests/storefront-products.test.mjs tests/storefront-performance.test.mjs` 使用独立内存 SQLite；覆盖分页、总数、排序、组合筛选、子分类、隐藏目录、价格精度、参数错误、App/环境隔离、只加载当前页及购物车旧调用兼容。未读写线上业务数据。
+`node --test tests/product-list-api.test.mjs tests/storefront-products.test.mjs tests/storefront-performance.test.mjs` uses a separate in-memory SQLite database. It covers pagination, totals, sorting, combined filters, child categories, hidden catalogs, price precision, parameter errors, App/environment isolation, loading only the current page, and compatibility with the legacy cart call.

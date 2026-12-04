@@ -1,80 +1,160 @@
-# Print on Demand Demo — Printine
+# Canvas & Co. — Print on Demand Storefront Demo
 
-[Try the online POD demo](https://demo.printine.dev) · [SEO and public-source setup](docs/seo.md)
+Canvas & Co. is a sample print-on-demand (POD) storefront built on the [Printine](https://printine.dev) Gateway. It shows how a store can list Printine products, let shoppers personalize them in an embedded design editor, and send the resulting orders to Printine for Sandbox fulfillment. The store admin is part of the same app at `/admin`.
 
-Canvas & Co. is a sample print-on-demand storefront with its store admin integrated at `/admin`. It is built with **Next.js 16, React 19, TypeScript and Node.js**. App connection, persistent catalog, Full Custom/Easy Customize editing and Sandbox fulfillment are implemented. Checkout saves locally; background jobs archive its frozen designs and submit Printine orders for explicit merchant payment. See [checkout and payments](docs/order-checkout-and-payments.md) for the current contract and release evidence, and [Sandbox fulfillment](docs/sandbox-fulfillment.md) for account reads and signed status callbacks. Live production orders remain future work.
+Built with **Next.js 16, React 19, TypeScript and Node.js**, with SQLite for local persistence and an optional Cloudflare Workers deployment.
 
-## Run locally
+## Screenshots
 
-Requirements: **Node.js 24.15+** and pnpm 10.
+### Home page
+
+![Canvas & Co. home page](docs/images/home.jpg)
+
+### Product detail page
+
+![Product detail page for a Full Custom backpack](docs/images/product-detail.jpg)
+
+### Design editor
+
+![Full Custom design editor with print areas and live preview](docs/images/design-editor.jpg)
+
+## Features
+
+- **Storefront**: home, shop with paginated category, collection, type, search, price and sort filters, product detail pages with media galleries, cart, checkout, order tracking and customer accounts.
+- **Three ways to sell**:
+  - **Full Custom**: shoppers design every print area of a Printine model in the embedded editor, with a live product preview.
+  - **Easy Customize**: shoppers replace preset images or text in a design the merchant prepared.
+  - **Ready to buy**: fixed designs and manual products.
+- **Customer accounts**: registration, profile and password changes, saved shipping addresses with a default, carts that sync across devices, order history and account deletion.
+- **Store admin**: products (Model, design-work and manual creation paths), categories and collections, orders, customers, staff users and roles, shipping, webhooks, and Printine Developer Center connection.
+- **Content management**: rich-text pages with scheduling and SEO, storefront menus, and a shared media library.
+- **Native app support**: access/refresh token authentication and an app return flow for checkout.
+
+Live charges and live production orders are not enabled. Storefront information and policy pages are sample copy; review them before using this code for a real store.
+
+## Getting started
+
+Requirements: **Node.js 24.15+** and **pnpm 10**.
 
 ```bash
 pnpm install
+cp .env.example .env   # optional; the defaults work locally
 pnpm admin:init
 pnpm dev
 ```
 
-`admin:init` creates the first owner account in `data/printine.sqlite` and prints a random temporary password once. Sign in at [http://localhost:3020/admin/login](http://localhost:3020/admin/login), then change the password in **Profile**. The default owner email is `owner@canvas.local`. Do not commit the generated database or temporary password.
+`pnpm admin:init` creates the first owner account in `data/printine.sqlite` and prints a random temporary password once. The default owner email is `owner@canvas.local`.
 
-An optional [read-only admin demo](docs/admin-readonly-demo.md) lets visitors explore the current store with customer/order privacy projections and server-enforced write restrictions. It is disabled by default in forks and does not require sharing staff credentials.
+- Storefront: [http://localhost:3020](http://localhost:3020)
+- Admin: [http://localhost:3020/admin/login](http://localhost:3020/admin/login). After signing in, change the temporary password in **Profile**.
 
-The storefront is at [http://localhost:3020](http://localhost:3020). Register at `/account` to create a real customer record; the customer will appear in **Admin → Customers**. Admin users can be created by an owner in **Admin → Users**.
+Then connect a catalog:
 
-For password recovery, database location, roles, API routes, and deployment limits, read [docs/local-data-and-auth.md](docs/local-data-and-auth.md).
-For the Workers deployment at `demo.printine.dev`, persistent Cloudflare storage and first-owner setup, read [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md).
-For storefront performance, the display-cache boundary and repeatable browser checks, read [docs/performance.md](docs/performance.md).
-For Full Custom placement colors, the SDK patch and saved-angle cache boundary, read [docs/full-custom-placement-colors.md](docs/full-custom-placement-colors.md).
-For categories, collections, product assignments, and their current demo boundary, read [docs/catalog-management.md](docs/catalog-management.md).
-For delivery zones, available countries, shipping prices, and checkout quotes, read [docs/shipping-and-delivery-design.md](docs/shipping-and-delivery-design.md).
-For the unified product table, three creation paths, SKU/price rules, migration, and admin API, read [docs/product-data-model.md](docs/product-data-model.md).
-For the implemented Developer Center API key and product catalog flow, plus later integration boundaries, read [docs/printine-developer-center-integration.md](docs/printine-developer-center-integration.md).
+1. Create an App key in the Printine Developer Center.
+2. Paste it in **Admin → Settings → Printine Developer Center**. The key is stored encrypted.
+3. Add products in **Admin → Products** and publish them to the storefront.
 
-The public product list now supports database pagination and combined category/collection/type/search/price/sort filters; see [the product-list API contract](docs/store-products-api.md). Bare `/api/store/cart-products` requests retain their existing full-list response for current cart consumers.
+To try the storefront without a Printine connection, run `pnpm seed:manual` to add three example manual products.
 
-Native App authentication now supports access/refresh tokens alongside browser cookies; see [the App authentication contract](docs/app-auth.md). The [editor asset proxy](docs/pod-editor-assets-proxy.md) also verifies native Bearer tokens while retaining draft ownership and browser/guest cookie checks.
+Do not commit `.env`, the `data/` directory, the generated database or the temporary password.
 
-## What is persisted
+### Environment variables
 
-| Feature | Current storage |
+All are optional for local development. See [`.env.example`](.env.example) for the full list.
+
+| Variable | Purpose |
 | --- | --- |
-| Admin users, password hashes, login sessions | SQLite on the server |
-| Storefront customers, password hashes, login sessions | Same SQLite database |
-| Customer shipping addresses and default address | Same SQLite database, scoped to each account |
-| Admin Profile changes and password changes | SQLite on the server |
-| Categories, collections, images, visibility, and product assignments | SQLite on the server |
-| Shipping zones, country coverage, delivery methods, and short-lived quotes | SQLite on the server |
-| Printine App connection (encrypted key), unified products, variants, SKU and merchant prices | SQLite on the server |
-| Manual product checkout and test orders | SQLite on the server; signed-in carts sync across devices, guest carts stay browser local and merge on sign-in |
-| POD checkout preparation and dispatch | Atomic local order, preview, private temporary design/original copies and durable jobs; temporary copies are removed after verified Printine acceptance and archival |
-| Original showcase product pages | Static fixtures |
-
-Demo orders are saved in SQLite and shown in Account → Orders and Admin → Orders. Checkouts made while signed in are linked to the customer account. Earlier guest orders can be linked with their order number and guest access token; matching email alone does not grant access. The Printine Gateway catalog connects in **Admin → Settings** with an App key. Admin products use one persistent catalog with Model, design-work and manual creation paths. New POD orders submit to Printine asynchronously in Sandbox manual-funding mode: an owner/admin reviews the quote and explicitly pays one order or a batch from the Sandbox test balance. Existing automatic-funding orders keep their original mode. Customer checkout remains a demo and takes no buyer payment; Live charges and live production orders are not enabled. Orders APIs expose metadata, previews and status, with source designs archived privately by Printine. Storefront information and policy pages are sample copy and need store-specific review before launch.
-
-Account holders can manage shipping addresses under **Account → Addresses**. They can add, edit, delete and choose a default address; checkout loads it automatically. Addresses previously stored only in browser local storage are not automatically assigned to an account, because that browser data was not tied to an authenticated customer.
-
-Owners and admins can publish shipping rules under **Admin → Settings → Shipping and delivery**. Checkout offers only enabled countries, calculates prices on the server, and revalidates the selected quote before saving a demo order. No payment is taken; quote validation alone does not make this a production transaction.
-
-Signed-in customers can also update their profile and change their password under **Account → Account settings**. A password change checks the current password and signs out all sessions for that customer.
-
-## Settings
-
-Settings has separate sections for **Printine Developer Center**, **Shipping and delivery**, **Webhooks**, and **Webhook logs**. Signed test receipts, verification results and order-event diagnostics appear in the [webhook receipt log guide](docs/webhooks.md).
-
-## Content management
-
-**Content → Pages** creates and publishes information pages, with rich text, scheduling, previews, SEO, and menu destinations ([guide](docs/pages.md)). **Content → Menus** controls storefront navigation ([guide](docs/menus.md)). **Content → Files** manages the shared merchant media library, uploads, previews, file links, and image alt text ([guide](docs/files.md)).
+| `PRINTINE_DB_PATH` | SQLite database location (default `data/printine.sqlite`) |
+| `PRINTINE_ADMIN_EMAIL`, `PRINTINE_ADMIN_NAME` | First owner account created by `admin:init` |
+| `PRINTINE_API_BASE_URL` | Printine Gateway origin |
+| `PRINTINE_CREDENTIAL_ENCRYPTION_KEY` | Encrypts stored App and Stripe keys. Recommended for production; back it up with the database |
+| `NEXT_PUBLIC_SITE_URL` | Canonical origin for SEO. Set it to your own domain |
+| `NEXT_PUBLIC_SOURCE_CODE_URL` | Source code link shown on the storefront |
+| `STORE_PUBLIC_ORIGIN` | Exact public shop origin checked by the editor asset proxy |
+| `PRINTINE_ADMIN_DEMO_ENABLED` | Enables the [read-only admin demo](docs/admin-readonly-demo.md) (off by default) |
 
 ## Scripts
 
 ```bash
-pnpm dev        # localhost:3020
-pnpm build
-pnpm start      # Node production server, localhost:3020
+pnpm dev                # development server on localhost:3020
+pnpm build              # production build
+pnpm start              # Node production server on localhost:3020
 pnpm lint
 pnpm typecheck
-pnpm admin:init # create the first owner
-pnpm seed:manual # add three idempotent Manual product examples to local SQLite
-pnpm smoke:printine # build and run an isolated fake-Gateway integration check
+node --test tests/*.test.mjs
+pnpm admin:init         # create the first owner
+pnpm seed:manual        # add three idempotent manual product examples to local SQLite
+pnpm smoke:printine     # build and run an isolated fake-Gateway integration check
+pnpm preview:cloudflare # build for Cloudflare Workers and run locally on port 3030
+pnpm deploy:cloudflare  # build and deploy to Cloudflare Workers
 ```
 
-See [docs/storefront-api.md](docs/storefront-api.md) for the proposed future commerce API. The demo guest order lookup accepts `P100129` / `gst_demo_p100129`.
+## Project structure
+
+```text
+app/(store)/      Storefront pages: home, shop, products, cart, checkout, account
+app/(designer)/   Full Custom design editor
+app/(admin)/      Store admin
+app/api/          Storefront, admin, app, Stripe and Printine routes
+components/       Shared React components
+lib/              Data access, Printine client, auth, checkout and fulfillment logic
+db/               SQLite schema
+cloudflare/       Cloudflare Workers / Durable Object integration
+scripts/          Setup, seed and smoke-test scripts
+tests/            Node test suite
+docs/             Design notes and API contracts
+```
+
+## Data storage
+
+| Data | Storage |
+| --- | --- |
+| Admin users, customers, password hashes and sessions | SQLite on the server |
+| Customer profiles and shipping addresses | SQLite, scoped to each account |
+| Categories, collections, images, visibility and product assignments | SQLite |
+| Shipping zones, country coverage, delivery methods and short-lived quotes | SQLite |
+| Printine App connection (encrypted key), products, variants, SKUs and prices | SQLite |
+| Orders | SQLite. Signed-in carts sync across devices; guest carts stay in the browser and merge on sign-in |
+| POD checkout preparation and dispatch | Atomic local order, preview, private temporary design copies and durable jobs. Temporary copies are removed after Printine accepts and archives the order |
+| Original showcase product pages | Static fixtures |
+
+Orders appear in **Account → Orders** and **Admin → Orders**. Orders placed while signed in are linked to the customer account. Guest orders can be linked later with their order number and guest access token; a matching email alone does not grant access. The demo guest order lookup accepts `P100129` / `gst_demo_p100129`.
+
+## Deployment
+
+- **Node.js**: `pnpm build && pnpm start`, with the SQLite file on persistent storage.
+- **Cloudflare Workers**: runs on Workers with a Durable Object as the SQLite owner. See [Cloudflare deployment](docs/cloudflare-deployment.md) for storage, secrets and first-owner setup.
+
+Before deploying your own copy, set `NEXT_PUBLIC_SITE_URL`, `STORE_PUBLIC_ORIGIN` and `PRINTINE_CREDENTIAL_ENCRYPTION_KEY`, and review [SEO and public-source setup](docs/seo.md).
+
+## Documentation
+
+**Setup and operations**
+- [Local data and authentication](docs/local-data-and-auth.md): password recovery, database location, roles, API routes and deployment limits
+- [Cloudflare deployment](docs/cloudflare-deployment.md)
+- [Read-only admin demo](docs/admin-readonly-demo.md)
+- [Performance](docs/performance.md)
+- [SEO and public-source setup](docs/seo.md)
+
+**Catalog and products**
+- [Product data model](docs/product-data-model.md): unified product table, three creation paths, SKU and price rules
+- [Catalog management](docs/catalog-management.md): categories, collections and product assignments
+- [Store products API](docs/store-products-api.md): pagination and filters
+- [Printine Developer Center integration](docs/printine-developer-center-integration.md)
+- [Full Custom placement colors](docs/full-custom-placement-colors.md)
+- [Editor asset proxy](docs/pod-editor-assets-proxy.md)
+
+**Checkout and fulfillment**
+- [Checkout and payments](docs/order-checkout-and-payments.md)
+- [Shipping and delivery](docs/shipping-and-delivery-design.md)
+- [Sandbox fulfillment](docs/sandbox-fulfillment.md)
+- [Webhooks](docs/webhooks.md)
+
+**Apps and content**
+- [App authentication](docs/app-auth.md)
+- [Pages](docs/pages.md), [Menus](docs/menus.md) and [Files](docs/files.md)
+- [Proposed storefront API](docs/storefront-api.md)
+
+## License
+
+Released under the [MIT License](LICENSE).

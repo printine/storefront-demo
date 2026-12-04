@@ -1,39 +1,39 @@
-# 商城 Model 版本与图库同步
+# Store Model versions and gallery sync
 
-适用于 `source_kind=model` / Full Custom 商品。商品绑定的 `source_version` 是编辑与生产模板版本；图库读取最新公开发布的展示内容，两个版本可以不同。
+Applies to `source_kind=model` / Full Custom products. A product's bound `source_version` is its editing and production template version. The gallery reads the latest publicly published presentation content, so the two versions can differ.
 
-## 旧版本继续使用
+## Older versions keep working
 
-Mockup 更新上架不使已导入商品失效。商品列表、详情、重新发布与生产信息读取保留绑定版本：当前目录读取用于确认 Model 仍公开可用；目录版本不同则通过 `manifest?version={sourceVersion}` 读取真实历史快照，校验 Model ID、版本及原规格映射。缺失、错误快照、断开连接、错误环境或撤回模型仍不允许继续使用，不把 latest 内容冒充旧版。
+Publishing an update to a Model in Mockup does not invalidate products already imported. Product lists, details, republishing and production data keep the bound version. The current catalog read confirms the Model is still publicly available; when the catalog version differs, the store reads the real historical snapshot through `manifest?version={sourceVersion}` and checks the Model ID, version and original variant mapping. A missing or invalid snapshot, a disconnected App, the wrong environment or a withdrawn Model still blocks use; latest content is never passed off as the old version.
 
-编辑器直接使用指定版本的 manifest、素材和渲染信息。商城升级后，新设计使用新的商品绑定版本；已保存和正在编辑的草稿通过拥有者校验继续读取草稿的 `model_version`。模型 ID、App/environment、规格映射、印刷面和草稿 revision 仍校验，不自动跨版本复制或改变设计几何。
+The editor uses the manifest, assets and render data of the specified version directly. After the store upgrades a product, new designs use the product's new bound version; saved drafts and drafts in progress keep reading their own `model_version` after an ownership check. Model ID, App/environment, variant mapping, print areas and draft revision are still checked; designs are never copied across versions automatically and their geometry is never changed.
 
-旧购物车设计仍保留模型版本，checkout 冻结其原始设计、版本、SKU 与下单时商城价格；升级不改写历史订单或履约任务。已绑定 App/environment 切换及换成另一个 Model 的情况不属于无损版本升级，原来的身份保护继续有效。
+Designs already in a cart keep their Model version. Checkout freezes the original design, version, SKU and store price at the time of purchase; an upgrade never rewrites past orders or fulfillment jobs. Switching the bound App/environment or replacing the Model with a different one is not a lossless version upgrade, and the existing identity protection still applies.
 
-## 图库自动同步
+## Automatic gallery sync
 
-Model 商品图库在页面读取时获取最新公开目录的图片/视频，不改商品的模板绑定。媒体 URL 带独立的 `version`，图片/视频代理按该版本读取已发布的快照，避免列表加载后再次发布时文件混到另一个版本。商家上传、排序、隐藏偏好继续保留；旧偏好 ID 留存，新图片自然追加。
+A Model product's gallery fetches the latest public catalog images and videos when the page is read, without changing the product's template binding. Media URLs carry their own `version`, and the image/video proxy reads the published snapshot for that version, so a republish after the list loads cannot mix files from another version. Merchant uploads, ordering and hidden preferences are kept; old preference IDs remain and new images are appended.
 
-不需要按更新上架事件批量修改店铺数据。展示内容在下一次读取时自动同步；上游短时目录缓存仍可能造成短暂延迟。图片和详情请求只校验当前商品，不重新检查全部远端商品。
+Store data does not need batch updates when an update is published. Presentation content syncs on the next read; a short-lived upstream catalog cache can still cause a brief delay. Image and detail requests check only the current product, not every remote product.
 
-Easy Customize / Ready-to-buy 的 Design Product 仍固定已批准 revision，本次没有把其他 revision 的设计图库自动混入旧工作。
+Easy Customize / Ready-to-buy Design Products stay fixed to their approved revision; gallery images from other revisions are not mixed into an existing work.
 
-## 无损升级
+## Lossless upgrade
 
-Admin 商品的 Print-on-Demand 卡片显示当前模板版本、最新发布版本，提供 **Check for updates** 和 **Upgrade to vN**。
+The Print-on-Demand card on an admin product shows the current template version and the latest published version, with **Check for updates** and **Upgrade to vN**.
 
-- `GET /api/admin/products/{id}/model-version`：读取升级计划，需后台会话。
-- `POST /api/admin/products/{id}/model-version`：owner/admin + 同源 mutation 校验。提交计划的 `currentVersion`、`latestVersion` 和 `fingerprint`。
-- 保存之前重新读取两版快照，检查计划、App/environment 和变体绑定是否变化；事务内再次检查绑定。过期计划或并发绑定修改返回 409。
-- 保留已有变体数据库 ID、商城 SKU、售价、划线价、显示名称、状态和顺序；保留商品标题、描述、属性、上传图片、隐藏/排序、SEO、分类及收藏集合。并发的商家价格/标题编辑也不覆盖。
-- 新增的源规格以新店铺 SKU、未定价草稿加入，原来的已定价规格继续出售。商家定价并激活后，新规格才可出售。
-- 新版移除已有规格或改变原规格映射时，阻止自动升级并解释原因；旧版继续可用，需单独迁移方案。
-- 印刷区域改变时在确认窗口提示。确认升级只改变后续新设计的模板；原草稿和订单版本保持原样。
-- 无新表、无迁移，不修改 SDK 或 Gateway/Mockup 的契约。
+- `GET /api/admin/products/{id}/model-version`: reads the upgrade plan; requires an admin session.
+- `POST /api/admin/products/{id}/model-version`: owner/admin plus the same-origin mutation check. Submit the plan's `currentVersion`, `latestVersion` and `fingerprint`.
+- Before saving, both version snapshots are read again and the plan, App/environment and variant bindings are checked for changes; the binding is checked again inside the transaction. An expired plan or a concurrent binding change returns 409.
+- Existing variant database IDs, store SKUs, prices, compare-at prices, display names, statuses and order are kept, as are the product title, description, attributes, uploaded images, hidden/ordering preferences, SEO, categories and collections. Concurrent merchant price or title edits are not overwritten.
+- New source variants are added with new store SKUs as unpriced drafts, while the existing priced variants stay on sale. A new variant can be sold only after the merchant prices and activates it.
+- If the new version removes an existing variant or changes an original variant mapping, the automatic upgrade is blocked with an explanation. The old version stays usable and needs a separate migration plan.
+- Changes to print areas are flagged in the confirmation dialog. Confirming an upgrade changes only the template used for future designs; existing drafts and orders keep their version.
+- No new table or migration, and no change to SDK or Gateway/Mockup contracts.
 
-## 验证
+## Verification
 
-使用内存 SQLite、合成 App 和顾客，验证旧 v2 / 最新 v3 商品可见、编辑器/生产信息固定 v2、图库跟随 v3，以及升级后的价格/SKU、上传和偏好、历史草稿/订单保持原样。还覆盖新增/删除/映射变化、非法快照、撤回、旧草稿保存、旧购物车、版本素材、并发编辑、权限/CSRF及事务失败回滚。
+Tests use in-memory SQLite and a synthetic App and customer. They verify that a product on old v2 with latest v3 stays visible, the editor and production data stay on v2, the gallery follows v3, and that prices/SKUs, uploads and preferences, and past drafts/orders are unchanged after the upgrade. They also cover added/removed variants, mapping changes, invalid snapshots, withdrawal, saving old drafts, old carts, versioned assets, concurrent edits, permissions/CSRF and transaction rollback.
 
 ```sh
 node --test tests/*.test.mjs
@@ -41,4 +41,4 @@ pnpm typecheck
 node scripts/preview-model-versions.mjs
 ```
 
-浏览器 QA 使用真实升级组件、API 和正式 SDK。可以升级内存商品、查看原草稿/订单仍为 v2、价格/SKU 保留，并在 SDK 打开原设计。只监听 loopback，无真实 Key 或客户操作，停止时释放临时文件和数据库。
+Browser QA uses the real upgrade component, API and released SDK. You can upgrade an in-memory product, check that the original draft and order are still on v2 with prices/SKUs kept, and open the original design in the SDK. It listens only on loopback, uses no real key or customer actions, and releases its temporary files and database on stop.

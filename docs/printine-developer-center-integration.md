@@ -2,8 +2,6 @@
 
 **Status (2026-10-04): App key verification, catalog, Full Custom drafts and frozen orders are implemented. Sandbox account reads, POD submission and signed fulfillment Webhooks are now implemented locally; production design sessions, trusted renders and live execution remain later phases.** See [Sandbox fulfillment](sandbox-fulfillment.md) and [product-data-model.md](product-data-model.md).
 
-For the concrete POD editor follow-up and acceptance boundary, see [pod-editor-handoff.md](pod-editor-handoff.md).
-
 ## Responsibility split
 
 Developer Center owns Workspace, App, API keys, scopes and environment. The storefront server holds an encrypted App key and calls the Printine Gateway; browser code never receives that key. The Gateway/Printine services own published Models, their option IDs and versions, and approved design works. The store owns local product ID, title, description, category/collection assignment, store SKU, retail price and publication state. These values must not be confused with fulfillment price or a Printine SKU.
