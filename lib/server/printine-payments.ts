@@ -1,5 +1,5 @@
 import { safeQueueOrderNotification } from "./email-outbox";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getDb } from "./db";
 import { databaseTransaction } from "./database-transaction";
 import { connectionStatus, printineRequest, verifySavedConnection, PrintineApiError } from "./printine";
@@ -29,7 +29,7 @@ async function checkConnection(row: RequestIdentity, write = false, verified?: A
 function payableQuote(data: unknown, row: RequestIdentity): { quote: PaymentQuote; orderVersion: number } {
   if (!object(data) || data.order_id !== row.printine_order_id) throw new PrintineApiError("Printine returned an invalid payment quote.", 502);
   if (data.can_pay !== true) {
-    const reasons: Record<string, string> = { automatic_funding: "This existing order uses automatic funding and cannot be paid again here.", awaiting_quote: "Awaiting Printine’s approved fulfillment quote.", already_paid: "This order has already been paid to Printine.", cancelled: "This fulfillment order has been cancelled.", review_required: "The fulfillment quote needs finance review.", execution_hold: "This order is on hold. Resolve the hold before payment.", quote_expired: "The fulfillment quote expired. Reload it and confirm the new quote." };
+    const reasons: Record<string, string> = { automatic_funding: "This existing order uses automatic funding and cannot be paid again here.", awaiting_quote: "Awaiting Printine’s approved fulfillment quote.", already_paid: "This order has already been paid to Printine.", cancelled: "This fulfillment order has been cancelled.", review_required: "The fulfillment quote needs finance review.", execution_hold: "This order is on hold. Resolve the hold before payment.", quote_expired: "The fulfillment quote expired. Check for an updated quote before paying." };
     throw new PrintineApiError(reasons[String(data.reason)] || "This order is not ready for manual payment. Refresh its Printine status.", 409);
   }
   if (!validPaymentQuote(data.quote)) throw new PrintineApiError("Printine returned an invalid payable quote.", 502);
@@ -57,6 +57,16 @@ async function reviewOne(row: RequestIdentity, actor: AdminRecord, verified: Awa
       return { ...result, intentId: unresolved.id, quote, resume: true };
     }
     const { data } = await (await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id)}/payment-quote`)).json() as { data?: Row };
+    if (data?.order_id === row.printine_order_id && data.can_pay === false && data.reason === "quote_expired") {
+      const quote = data.quote;
+      const expiredQuoteId = quote === null && version(data.current_order_version) && version(data.funding_version)
+        ? data.requote_quote_id
+        : data.can_request_requote === true && validPaymentQuote(quote) && quote.currency === "CNY" &&
+          (!isUnifiedPaymentQuote(quote) || quote.order_id === row.printine_order_id && quoteTime(quote.expires_at) <= Date.now()) ? quote.quote_id : null;
+      if (typeof expiredQuoteId === "string" && /^[A-Za-z0-9._:-]{1,150}$/.test(expiredQuoteId)) {
+        return { ...result, expiredQuoteId, error: "The fulfillment quote expired. Request a new quote before paying." };
+      }
+    }
     const { quote, orderVersion } = payableQuote(data, row), amount = paymentQuoteAmount(quote);
     const db = getDb();
     const intent = databaseTransaction(db, () => {
@@ -91,6 +101,35 @@ export async function reviewPrintinePayments(actor: AdminRecord, orderIds: unkno
   }
   return result;
 }
+export async function requestPrintineRequote(actor: AdminRecord, orderId: unknown, fulfillmentOrderId: unknown, quoteId: unknown) {
+  requirePaymentAdmin(actor);
+  if (typeof orderId !== "string" || !/^ord_[a-f0-9-]{36}$/.test(orderId) ||
+    typeof fulfillmentOrderId !== "string" || !/^fo_[a-f0-9-]{36}$/.test(fulfillmentOrderId) ||
+    typeof quoteId !== "string" || !/^[A-Za-z0-9._:-]{1,150}$/.test(quoteId)) {
+    throw new PrintineApiError("Choose a valid order and expired fulfillment quote.", 400);
+  }
+  const db = getDb();
+  const row = db.prepare(`SELECT ${identityColumns} FROM printine_order_requests r JOIN demo_orders o ON o.id=r.order_id WHERE r.order_id=? AND r.fulfillment_order_id=?`)
+    .get(orderId, fulfillmentOrderId) as RequestIdentity | undefined;
+  if (!row?.printine_order_id) throw new PrintineApiError("Printine fulfillment order not found.", 404);
+  await checkConnection(row, true, await verifySavedConnection());
+  if (db.prepare("SELECT 1 FROM printine_payment_intents WHERE request_id=? AND state IN ('pending','unknown','succeeded') LIMIT 1").get(row.id)) {
+    throw new PrintineApiError("Resolve the existing payment before requesting another quote.", 409);
+  }
+  const key = "requote." + createHash("sha256").update(JSON.stringify([row.printine_order_id, quoteId])).digest("hex");
+  const result = await printineRequest(`/v1/orders/${encodeURIComponent(row.printine_order_id)}/requote-request`, {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ quote_id: quoteId }),
+  });
+  const { data } = await result.json() as { data?: unknown };
+  if (!object(data) || data.order_id !== row.printine_order_id || data.quote_id !== quoteId ||
+    typeof data.request_id !== "string" || !data.request_id || typeof data.requested_at !== "string" ||
+    !Number.isFinite(Date.parse(data.requested_at)) || (data.status !== "pending" && data.status !== "fulfilled") ||
+    (data.status === "pending" ? data.fulfilled_quote_id !== null : typeof data.fulfilled_quote_id !== "string" || !data.fulfilled_quote_id)) {
+    throw new PrintineApiError("The result could not be verified. Try requesting the same quote again.", 502);
+  }
+  return { status: data.status };
+}
+
 export async function payPrintineIntent(actor: AdminRecord, intentId: unknown, authorization: PaymentAuthorizationContext & { acceptedQuote?: unknown } = {}): Promise<PaymentResult> {
   requirePaymentAdmin(actor);
   if (typeof intentId !== "string" || !/^pay_[a-f0-9-]{36}$/.test(intentId)) throw new PrintineApiError("Choose a valid reviewed payment.", 400);

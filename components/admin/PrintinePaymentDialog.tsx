@@ -19,6 +19,8 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
   const [items, setItems] = useState<PaymentReview[]>([]);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [error, setError] = useState("");
+  const [requoteBusy, setRequoteBusy] = useState<string | null>(null);
+  const [requotes, setRequotes] = useState<Record<string, string>>({});
   const [protection, setProtection] = useState({ required: false, enrolled: false });
   const [verificationCode, setVerificationCode] = useState("");
   const selection = JSON.stringify({ orderIds, ...(fulfillmentOrderId ? { fulfillmentOrderId } : {}) });
@@ -46,8 +48,26 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
     catch (cause) { if (mounted.current) { setError(cause instanceof Error ? cause.message : "The quotes could not be loaded."); setPhase("review"); } }
   }
 
+  async function requestRequote(item: PaymentReview) {
+    if (!item.expiredQuoteId || requoteBusy || paying.current) return;
+    const id = item.fulfillmentOrderId;
+    setRequoteBusy(id);
+    setError("");
+    try {
+      const result = await adminRequest<{ status: "pending" | "fulfilled" }>("/orders/printine-payments", {
+        method: "POST", body: JSON.stringify({ action: "requote", orderId: item.orderId, fulfillmentOrderId: id, quoteId: item.expiredQuoteId }),
+      });
+      if (result.status !== "pending" && result.status !== "fulfilled") throw new Error("The result could not be verified. Try requesting the same quote again.");
+      if (mounted.current) setRequotes(current => ({ ...current, [id]: result.status === "fulfilled" ? "Updated quote ready. Reload quotes to review it." : "New quote requested. Reload quotes later to check for the update." }));
+    } catch (cause) {
+      if (mounted.current) setError(cause instanceof Error ? cause.message : "The request could not be confirmed. Retry the same request.");
+    } finally {
+      if (mounted.current) setRequoteBusy(null);
+    }
+  }
+
   async function pay(candidates: PaymentReview[]) {
-    if (paying.current || !candidates.length) return;
+    if (paying.current || requoteBusy || !candidates.length) return;
     if (protection.required && (!protection.enrolled || !/^\d{6}$/.test(verificationCode))) return;
     paying.current = true; setError("");
     const grants = new Map<string, string>();
@@ -133,7 +153,9 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
         const result = item.intentId ? progress[item.intentId] : undefined;
         return <article className={styles.card} key={item.fulfillmentOrderId || `${item.orderId}:${index}`}>
           <div className={styles.cardHead}><div><strong>#{item.orderNo}</strong>{item.reference ? <small>{item.reference}</small> : null}</div>{item.quote ? <strong>{fulfillmentMoney(paymentQuoteAmount(item.quote), item.quote.currency)}</strong> : null}</div>
-          {item.error ? <p className={styles.error}>{item.error}</p> : null}
+          {item.error && !requotes[item.fulfillmentOrderId] ? <p className={styles.error}>{item.error}</p> : null}
+          {item.expiredQuoteId && phase === "review" && !requotes[item.fulfillmentOrderId] ? <button type="button" className="btn" disabled={Boolean(requoteBusy)} onClick={() => void requestRequote(item)}>{requoteBusy === item.fulfillmentOrderId ? "Requesting…" : "Request a new quote"}</button> : null}
+          {item.expiredQuoteId && requotes[item.fulfillmentOrderId] ? <p role="status">{requotes[item.fulfillmentOrderId]}</p> : null}
           {item.resume ? <p className={styles.notice}>Earlier confirmation outcome unknown. Resume this reviewed payment to reconcile the original request.</p> : null}
           {item.quote ? <details open={items.length === 1} className={styles.quote}><summary>Fulfillment quote details</summary><dl>
             {isUnifiedPaymentQuote(item.quote) ? <>
@@ -154,7 +176,8 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
               <strong>Parcel {parcel.parcel_id}</strong>
               {parcel.fees.map(fee => <p key={fee.fee_type}>{fee.fee_type === "duty" ? "Customs duty" : "Customs handling"}: {fee.responsibility === "included" ? fee.estimated_cny_minor === null ? "Included · amount not calculated" : "Included" : fee.responsibility === "recipient" ? "Recipient pays" : fee.responsibility === "not_applicable" ? "Not applicable" : "Printine prepaid"}{fee.estimated_cny_minor !== null ? ` · ${fulfillmentMoney(fee.estimated_cny_minor, "CNY")}` : ""}</p>)}
             </div>)}
-          </> : null}</details> : null}
+          </> : typeof item.quote.expires_at === "string" && Number.isFinite(Date.parse(item.quote.expires_at)) ?
+            <p>Valid until <time dateTime={item.quote.expires_at}>{item.quote.expires_at}</time>.</p> : null}</details> : null}
           {result ? <p className={result.state === "succeeded" ? styles.success : result.state === "failed" || result.state === "unknown" ? styles.error : styles.result}>
             <strong>{{ queued: "Waiting", paying: "Confirming…", succeeded: "Paid to Printine · Sandbox", failed: "Payment failed", unknown: "Payment not confirmed" }[result.state]}</strong>{result.error ? <span>{result.error}</span> : null}
           </p> : null}
@@ -174,9 +197,9 @@ export default function PrintinePaymentDialog({ orderIds, fulfillmentOrderId, on
     </div>
     <footer className={styles.foot}>
       <button type="button" className="btn" disabled={busy} onClick={close}>{phase === "results" ? "Done" : "Cancel"}</button>
-      {phase === "review" && error ? <button type="button" className="btn" onClick={() => void retryReview()}>Retry loading quotes</button> : null}
+      {phase === "review" && (error || items.some(item => item.expiredQuoteId)) ? <button type="button" className="btn" disabled={Boolean(requoteBusy)} onClick={() => void retryReview()}>Reload quotes</button> : null}
       {phase === "results" && retryable.some(item => progress[item.intentId!]?.state === "failed") ? <button type="button" className="btn" onClick={() => void retryReview()}>Reload quotes for confirmation</button> : null}
-      {phase === "review" && payable.length ? <button type="button" className="btn primary" disabled={needsCode} onClick={() => void pay(payable)}>{confirmationLabel}</button> : null}
+      {phase === "review" && payable.length ? <button type="button" className="btn primary" disabled={needsCode || Boolean(requoteBusy)} onClick={() => void pay(payable)}>{confirmationLabel}</button> : null}
       {phase === "results" && retryable.length > 1 ? <button type="button" className="btn primary" disabled={needsCode} onClick={() => void pay(retryable)}>Retry {retryable.length} unresolved payments</button> : null}
       {busy ? <span role="status">Please keep this review open while payments finish.</span> : null}
     </footer>

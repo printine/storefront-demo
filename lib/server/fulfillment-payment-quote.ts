@@ -46,7 +46,11 @@ export function validPaymentQuote(v: unknown): v is PaymentQuote {
     sum([totals.products_minor, totals.shipping_sell_minor, totals.duty_prepaid_minor, totals.handling_prepaid_minor] as number[]) !== totals.payable_total_minor || totals.known_payable_subtotal_minor !== totals.payable_total_minor) return false;
   if (!object(policy) || !keys(policy, "id version ttl_seconds preview_token_seconds known_rule_deadline") || !id(policy.id) || !version(policy.version) || !Number.isSafeInteger(policy.ttl_seconds) || Number(policy.ttl_seconds) < 60 || Number(policy.ttl_seconds) > 2592000 || policy.preview_token_seconds !== 300) return false;
   const quoted = quoteTime(v.quoted_at), published = quoteTime(v.published_at), expires = quoteTime(v.expires_at), deadline = policy.known_rule_deadline === null ? Infinity : quoteTime(policy.known_rule_deadline);
-  if (![quoted, published, expires].every(Number.isFinite) || Number.isNaN(deadline) || published < quoted || expires <= published || expires !== Math.min(published + Number(policy.ttl_seconds) * 1000, deadline)) return false;
+  if (![quoted, published, expires].every(Number.isFinite) || Number.isNaN(deadline) || published < quoted || expires <= published) return false;
+  const ttlDeadline = published + Number(policy.ttl_seconds) * 1000;
+  if (policy.id === "fulfillment-validity-fixed-48h") {
+    if (policy.version !== 1 || policy.ttl_seconds !== 172800 || expires !== ttlDeadline) return false;
+  } else if (!["fulfillment-validity", "fulfillment-quote-validity"].includes(policy.id) || expires !== Math.min(ttlDeadline, deadline)) return false;
   if (!object(completeness) || !keys(completeness, "parcel_plan products customs transport duty handling overall liability calculation merchant_payable compliance") ||
     Object.entries(completeness).some(([key, value]) => key === "calculation" ? !["complete", "not_calculated"].includes(String(value)) : value !== "complete")) return false;
   if (!Array.isArray(v.issues) || v.issues.some(i => !object(i) || !keys(i, "code parcel_id order_item_id fee_type blocking") || typeof i.code !== "string" ||

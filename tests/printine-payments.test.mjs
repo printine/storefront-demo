@@ -219,6 +219,62 @@ test("frozen FC expiry equals publication plus configured TTL capped by known de
   const q = setUnified(f); q.expires_at = q.validity_policy.known_rule_deadline = "2026-12-03T12:30:00Z";
   assert.ok((await f.payments.reviewPrintinePayments(owner, [orderId]))[0].intentId);
 });
+test("requires a user request at the fixed 48-hour boundary and never initiates payment", async t => {
+  const { db, state, payments } = fixture(t);
+  const q = setUnified({ db, state });
+  q.validity_policy = { id: "fulfillment-validity-fixed-48h", version: 1, ttl_seconds: 172800,
+    preview_token_seconds: 300, known_rule_deadline: "2026-12-03T12:30:00Z" };
+  q.expires_at = new Date(Date.parse(q.published_at) + 172_800_000).toISOString();
+  t.mock.method(Date, "now", () => Date.parse(q.expires_at) - 1);
+  assert.ok((await payments.reviewPrintinePayments(owner, [orderId]))[0].intentId);
+  t.mock.method(Date, "now", () => Date.parse(q.expires_at));
+  state.quote.can_pay = false;
+  state.quote.reason = "quote_expired";
+  assert.equal((await payments.reviewPrintinePayments(owner, [orderId]))[0].expiredQuoteId, undefined);
+  state.quote.can_request_requote = true;
+  const [entry] = await payments.reviewPrintinePayments(owner, [orderId]);
+  assert.equal(entry.expiredQuoteId, q.quote_id);
+  assert.equal(entry.intentId, undefined);
+  assert.equal(state.calls.length, 0);
+  await assert.rejects(() => payments.requestPrintineRequote({ ...owner, role: "staff" }, orderId, groupId, q.quote_id), e => e.status === 403);
+  state.handler = payload => Response.json({ data: { request_id: "req", order_id: state.quote.order_id,
+    quote_id: payload.quote_id, status: "pending", requested_at: q.expires_at, fulfilled_quote_id: null } });
+  assert.deepEqual(await payments.requestPrintineRequote(owner, orderId, groupId, q.quote_id), { status: "pending" });
+  assert.deepEqual(await payments.requestPrintineRequote(owner, orderId, groupId, q.quote_id), { status: "pending" });
+  assert.equal(state.calls.length, 2);
+  assert.ok(state.calls.every(call => call.path.endsWith("/requote-request")));
+  assert.deepEqual(state.calls[0].payload, { quote_id: q.quote_id });
+  assert.equal(state.calls[0].init.headers["idempotency-key"], state.calls[1].init.headers["idempotency-key"]);
+  assert.equal(state.saved.length, 0);
+});
+test("allows an explicitly expired legacy CNY quote without a dependable deadline to be replaced", async t => {
+  const { state, payments } = fixture(t);
+  state.quote.quote.currency = "CNY";
+  state.quote.can_pay = false;
+  state.quote.reason = "quote_expired";
+  assert.equal((await payments.reviewPrintinePayments(owner, [orderId]))[0].expiredQuoteId, undefined);
+  state.quote.can_request_requote = true;
+  for (const expires of [null, undefined, "malformed"]) {
+    state.quote.quote.expires_at = expires;
+    const [entry] = await payments.reviewPrintinePayments(owner, [orderId]);
+    assert.equal(entry.expiredQuoteId, state.quote.quote.quote_id);
+    assert.equal(entry.intentId, undefined);
+  }
+  state.quote.reason = "execution_hold";
+  assert.equal((await payments.reviewPrintinePayments(owner, [orderId]))[0].expiredQuoteId, undefined);
+  assert.equal(state.calls.length, 0);
+});
+test("uses a trustworthy legacy re-quote reference when the v2 response has no payable snapshot", async t => {
+  const f = fixture(t);
+  setUnified(f);
+  f.state.quote.quote = null;
+  f.state.quote.can_pay = false; f.state.quote.reason = "quote_expired";
+  f.state.quote.requote_quote_id = "legacy_quote";
+  const [entry] = await f.payments.reviewPrintinePayments(owner, [orderId]);
+  assert.equal(entry.expiredQuoteId, "legacy_quote");
+  assert.equal(entry.intentId, undefined);
+  assert.equal(f.state.calls.length, 0);
+});
 test("snapshot/plan/order changes and exact expiry require a new confirmation", async t => {
   for (const change of [q => { q.quote_snapshot_hash = "b".repeat(64); }, q => { q.plan_hash = "b".repeat(64); }, q => { q.order_version++; }]) {
     const f = fixture(t); setUnified(f);
