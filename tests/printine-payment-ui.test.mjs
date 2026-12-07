@@ -150,7 +150,9 @@ test("quote loading can retry and an uncertain transport failure preserves the r
   const props = { orderIds: ["one"], fulfillmentOrderId: "fo-one", onClose() {} };
   f.render(props); await flush(); let tree = f.render(props);
   assert.match(text(tree), /Quote service unavailable/);
-  findAll(tree, node => node.type === "button" && text(node) === "Retry loading quotes")[0].props.onClick(); await flush(); tree = f.render(props);
+  const [reload] = findAll(tree, node => node.type === "button" && text(node) === "Reload quotes");
+  assert.ok(reload, "Failed quote review should offer reload");
+  reload.props.onClick(); await flush(); tree = f.render(props);
   assert.equal(requests.length, 2); assert.ok(requests.every(request => request.action === "review" && request.fulfillmentOrderId === "fo-one"));
   findAll(tree, node => node.type === "button" && text(node).startsWith("Confirm pay"))[0].props.onClick(); await flush(); tree = f.render(props);
   assert.match(text(tree), /Payment not confirmed/);
