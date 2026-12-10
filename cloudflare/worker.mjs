@@ -1,10 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
-import handler from "../.open-next/worker.js";
 import schema from "../db/schema.sql";
 import { DurableDatabase } from "./durable-database.ts";
 import { databaseContext } from "../lib/server/database-context.ts";
 import { withCredentialBindings } from "../lib/server/credential-bindings.ts";
 import { nextFulfillmentAlarm } from "./fulfillment-alarm.ts";
+
+// Lazily load OpenNext's server on the Durable Object request or alarm. Loading
+// the whole Next server at module initialization exceeds Wrangler startup on some builds.
+const loadHandler = async () => (await import("../.open-next/worker.js")).default;
 
 export class StorefrontDatabase extends DurableObject {
   constructor(ctx, env) {
@@ -13,6 +16,7 @@ export class StorefrontDatabase extends DurableObject {
   }
   async fetch(request) {
     if (!await this.ctx.storage.getAlarm()) await this.ctx.storage.setAlarm(Date.now() + 86400000);
+    const handler = await loadHandler();
     const response = await withCredentialBindings(this.env, () => databaseContext.run({ db: this.database.asNodeDatabase(), schema }, () => handler.fetch(request, this.env, {
       waitUntil: this.ctx.waitUntil.bind(this.ctx), passThroughOnException() {},
     })));
@@ -29,6 +33,7 @@ export class StorefrontDatabase extends DurableObject {
   async alarm() {
     // Persist a recovery wake-up before starting I/O, including an interrupted background continuation.
     await this.ctx.storage.setAlarm(Date.now() + 60000);
+    const handler = await loadHandler();
     const response = await withCredentialBindings(this.env, () => databaseContext.run({ db: this.database.asNodeDatabase(), schema, internalFulfillmentAlarm: true },
       () => handler.fetch(new Request("https://demo.printine.dev/api/internal/fulfillment-jobs", { method: "POST" }), this.env, {
         waitUntil: this.ctx.waitUntil.bind(this.ctx), passThroughOnException() {},
