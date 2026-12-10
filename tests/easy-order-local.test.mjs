@@ -19,6 +19,10 @@ function fixture(t) {
   const state = { offline: false, contextReads: 0, connection: { connected: true, appId: "app", environment: "development" },
     response: () => new Response(png, { headers: { "content-type": "image/png" } }), active: 0, peak: 0, gate: null };
   const context = { workId: "work", revision: 4, modelId: "model", modelVersion: 3, modelVariantId: "size-one",
+    capabilities: { editable: true }, customization: { fields: [
+      { layer_id: "photo", placementId: "front", type: "image", label: "Photo", permissions: { replace: true, move: true } },
+      { layer_id: "name", placementId: "front", type: "text", label: "Name", max_length: 30, permissions: { edit: true } },
+    ] },
     model: { variants: [{ id: "size-one", name: "ONESIZE", optionValues: { Size: "ONESIZE" } }] },
     store: { productId: "easy", variantId: "variant" }, basePlate: { areas: [], renders: [] }, previewViews: [{ viewId: "studio" }],
     printAreas: [{ id: "front", name: "Front", widthMm: 200, heightMm: 100, maskAssetId: "mask" }],

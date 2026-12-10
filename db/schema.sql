@@ -604,6 +604,11 @@ CREATE TRIGGER IF NOT EXISTS store_products_source_kind_immutable
   WHEN OLD.source_kind <> NEW.source_kind
   BEGIN SELECT RAISE(ABORT, 'Product source kind cannot change'); END;
 
+CREATE TABLE IF NOT EXISTS store_design_sync (
+  product_id TEXT PRIMARY KEY REFERENCES store_products(id) ON DELETE CASCADE,
+  ticket TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS store_product_media_preferences (
   product_id TEXT PRIMARY KEY REFERENCES store_products(id) ON DELETE CASCADE,
   settings_json TEXT NOT NULL DEFAULT '{"order":[],"hidden":[]}'

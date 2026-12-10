@@ -15,11 +15,16 @@ function fixture(t) {
   const owner = { kind: "guest", id: "owner" };
   const design = { front: { objects: [
     { id: "fixed", type: "image", src: "/api/store/easy-customization-assets/product/fixed.png?revision=4" },
-    { id: "text", type: "text", text: "Name", left: 20, customConfig: { maxCount: 20, enableColor: true } },
+    { id: "text", type: "text", text: "Name", left: 20, top: 20, width: 100, height: 60, scaleX: 1, scaleY: 1,
+      customConfig: { maxCount: 20, enableColor: true } },
     { id: "photo", type: "image", src: "/api/store/easy-customization-assets/product/photo.png?revision=4", customConfig: { moveable: true } },
   ] }, empty: { objects: [] } };
   const context = { workId: "work", revision: 4, modelId: "model", modelVersion: 2, store: { productId: "product", variantId: "variant" },
     model: { variants: [] }, modelVariantId: null,
+    capabilities: { editable: true }, customization: { background: true, fields: [
+      { layer_id: "text", type: "text", placementId: "front", label: "Name", max_length: 20, permissions: { edit: true, color: true } },
+      { layer_id: "photo", type: "image", placementId: "front", label: "Photo", permissions: { replace: true, move: true } },
+    ] },
     printAreas: [{ id: "front", name: "Front", widthMm: 200, heightMm: 100 }],
     assets: [{ id: "fixed", url: design.front.objects[0].src, role: "artwork", mime: "image/png" },
       { id: "photo", url: design.front.objects[2].src, role: "image", mime: "image/png" }],
@@ -87,11 +92,14 @@ test("private preview requires current provenance, correct MIME and owner; uploa
   await assert.rejects(api.saveEasyCartSnapshot(owner,[owner],body(),"https://shop.invalid"),/design changed/);
 });
 
-test("actual customConfig protects fixed elements, scene, text limits and image ownership", t => {
+test("approved rules protect fixed elements and attributes, text limits and image ownership", t => {
   const { validate, context, design, owner, db } = fixture(t);
   const check = value => validate(context,value,"https://shop.invalid",[owner],db);
   for (const mutate of [d=>d.front.objects[0].src="https://evil.invalid/a.png", d=>d.front.objects[1].customConfig.maxCount=999,
     d=>d.front.objects.push({type:"text",text:"new"}), d=>d.front.objects[1].text="x".repeat(21), d=>d.front.width=999,
+    d=>Object.assign(d.front.objects[1], { text: "Valid text", angle: 30 }),
+    d=>Object.assign(d.front.objects[1], { text: "Valid text", left: 300 }),
+    d=>Object.assign(d.front.objects[1], { text: "Valid text", fontFamily: "Unapproved" }),
     d=>d.front.objects[2].src="/api/store/customization-images/11111111-1111-4111-8111-111111111111"]) {
     const data = structuredClone(design); mutate(data); assert.throws(()=>check(data));
   }
@@ -100,6 +108,26 @@ test("actual customConfig protects fixed elements, scene, text limits and image 
   const data = structuredClone(design); const source="https://shop.invalid/api/store/customization-images/11111111-1111-4111-8111-111111111111";
   Object.assign(data.front.objects[2],{src:source,originSrc:source,fullSizeSrc:source,left:30}); data.front.color="#123456";
   assert.match(check(data).front.objects[2].src,/^\/api\/store\//);
+  context.customization.fields[0].permissions.edit = false;
+  const lockedText = structuredClone(design); lockedText.front.objects[1].text = "Edited";
+  assert.throws(()=>check(lockedText),/fixed/);
+  lockedText.front.objects[1].text = "Name";lockedText.front.objects[1].fill = "#aabbcc";
+  assert.equal(check(lockedText).front.objects[1].fill,"#aabbcc");
+});
+
+test("the pinned storefront renderer's rotated fixed-box text edit preserves its locked position", t => {
+  const { validate, context, design, owner, db } = fixture(t);
+  const original = design.front.objects[1];
+  Object.assign(original, { originX: "center", originY: "center", angle: 45, strokeWidth: 0 });
+  Object.assign(original.customConfig, { originalWidth: 100, originalHeight: 60 });
+  const edited = structuredClone(design);
+  const fit = 60 / (150 * Math.cos(Math.PI / 4) + 60 * Math.sin(Math.PI / 4));
+  Object.assign(edited.front.objects[1], { text: "A longer name", width: 150, scaleX: fit, scaleY: fit,
+    __semiTargetInfo: { width: 100, height: 60, centerX: 20, centerY: 20, signX: 1, signY: 1 } });
+  const check = value => validate(context,value,"https://shop.invalid",[owner],db);
+  assert.equal(check(edited).front.objects[1].text,"A longer name");
+  edited.front.objects[1].scaleX = 1;
+  assert.throws(()=>check(edited),/locked text scale/);
 });
 
 test("synced original differences remain valid, but changed values must match all targets", t => {
@@ -108,6 +136,10 @@ test("synced original differences remain valid, but changed values must match al
   design.empty.objects=[{id:"second",type:"text",text:"Different initial",customConfig:{syncKey:"name"}}];
   const check=d=>validate(context,d,"https://shop.invalid",[owner],db);
   check(structuredClone(design)); const data=structuredClone(design); data.front.objects[1].text="Alice";
+  check(data); // Fabric sync metadata does not unlock the second layer.
+  data.empty.objects[0].text="Alice"; assert.throws(()=>check(data),/fixed/);
+  data.empty.objects[0].text="Different initial";
+  context.customization.fields.push({ ...context.customization.fields[0], layer_id: "second", placementId: "empty" });
   assert.throws(()=>check(data),/Synchronized/); data.empty.objects[0].text="Alice"; check(data);
 });
 

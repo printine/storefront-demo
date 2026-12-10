@@ -158,3 +158,7 @@ Before deploying your own copy, set `NEXT_PUBLIC_SITE_URL`, `STORE_PUBLIC_ORIGIN
 ## License
 
 Released under the [MIT License](LICENSE).
+
+### Phase 2B candidate
+
+The [checkout and payment guide](docs/order-checkout-and-payments.md#phase-2b-designed-products--local-candidate) describes designed product import, lifecycle synchronization and pre-acceptance production archives. Worktree verification uses local and Sandbox services separately. The SDK remains pinned to the Storefront's existing 0.1.19.

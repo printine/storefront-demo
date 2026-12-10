@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { MAX_CUSTOMIZATION_IMAGE_BYTES } from "@/lib/customization-images";
 import { easyCustomizationContextUrl } from "@/lib/easy-product-details";
-import { easyBackgroundSettings, easyPickerColor, easyFieldGroups, easyFieldOptions, easyFontChoices, easyTextOptions, type EasyDesignField } from "@/lib/easy-preview";
+import { approvedEasyBackground, easyBackgroundSettings, easyPickerColor, easyFieldGroups, easyFieldOptions, easyFontChoices, easyTextOptions, type EasyDesignField } from "@/lib/easy-preview";
 import { EasyDescriptionPopover } from "./EasyDescriptionPopover";
 import { EasyColorInput } from "./EasyColorInput";
 import { EasyOptionSelect, easyPreviewFont } from "./EasyOptionSelect";
@@ -13,14 +13,13 @@ import { ProductSpecificationPicker } from "./ProductSpecificationPicker";
 import type { EasyCustomState } from "./EasyCustomProductState";
 import type { EasyCustomProductOptionsProps } from "./EasyCustomProductOptions";
 
-/** Same customConfig controls as Designer Center, styled for the storefront. */
 export function EasyConfiguredProductOptions({ state, variants, options = [], specifications = [], modelVariants = [], productId, workId, workRevision, modelId, modelVersion, contextAvailable }: EasyCustomProductOptionsProps & { state: EasyCustomState }) {
   const prefix = useId();
   const [pendingId, setPendingId] = useState("");
   const [error, setError] = useState<{ variantId: string; message: string } | null>(null);
   const uploading = useRef(false);
   const selected = variants.find(variant => variant.id === state.variantId);
-  const background = easyBackgroundSettings(state.context?.designReference.background_customized);
+  const background = easyBackgroundSettings(approvedEasyBackground(state.context));
   const showBackground = background.enabled && (background.custom || background.colors.length > 0);
   const activeBackground = Object.values(state.designData).find(view => typeof view.color === "string")?.color;
   if (!selected) return <p role="status">No specification is currently available.</p>;
@@ -36,7 +35,7 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
     void state.patch(field, changes).catch(report);
   }
   async function upload(field: EasyDesignField, file: File | undefined) {
-    if (!file || uploading.current) return;
+    if (!field.permissions.replace || !file || uploading.current) return;
     if (!file.size || file.size > MAX_CUSTOMIZATION_IMAGE_BYTES || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       report(new Error("Choose a JPEG, PNG, or WebP image, 10 MB or smaller.")); return;
     }
@@ -92,16 +91,17 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
             const config = field.config, object = field.object;
             const color = typeof object.fill === "string" && /^#[a-f0-9]{6}$/i.test(object.fill) ? object.fill : "#000000";
             const currentFont = fonts.findIndex(font => Object.entries(font.patch).every(([key, value]) => String(object[key] ?? '') === String(value ?? '')));
-            const enableColor = object.sourceType === "svg" || field.type === "text" && config.enableColor === true;
+            const enableColor = field.permissions.color === true;
             return <div className="easy-custom-product__configured-field" key={fieldKey(field)} role="group" aria-label={field.label}>
               <div className="easy-custom-product__label"><div className="easy-custom-product__field-title">
-                <label htmlFor={field.type === "text" ? inputId : undefined}>{field.label}</label>
+                <label htmlFor={field.permissions.edit || field.permissions.replace && !options.length ? inputId : undefined}>{field.label}</label>
                 {config.description ? <EasyDescriptionPopover title={field.label} description={String(config.description)} /> : null}
               </div>
-                {config.maxCount ? <span>{String(object.text || "").length}/{String(config.maxCount)}</span> : null}
-                {field.type !== "image" && config.moveable === true ? <button type="button" className="easy-custom-product__move" onClick={() => state.move(field)}>Move</button> : null}
+                {field.permissions.edit && config.maxCount ? <span>{[...String(object.text || "")].length}/{String(config.maxCount)}</span> : null}
+                {config.moveable === true && (!field.permissions.replace || options.length > 0) ?
+                  <button type="button" className="easy-custom-product__move" onClick={() => state.move(field)}>{field.permissions.move ? "Move" : "Adjust"}</button> : null}
               </div>
-              {field.type === "image" ? options.length ? <div className="easy-custom-product__image-options">
+              {field.permissions.replace ? options.length ? <div className="easy-custom-product__image-options">
                 {options.map((option, index) => <button type="button" key={`${String(option.value)}:${index}`} aria-label={String(option.label || option.name || `Option ${index + 1}`)}
                   aria-pressed={object.src === option.value} onClick={() => patch(field, { src: option.value, originSrc: option.value,
                     fullSizeSrc: option.fullSizeSrc || option.value, ...(option.thumbnailScale ? { thumbnailScale: option.thumbnailScale } : {}) })}>
@@ -110,25 +110,25 @@ export function EasyConfiguredProductOptions({ state, variants, options = [], sp
               </div> : <div className="easy-custom-product__photo">
                 {object.src ? <img src={String(object.src)} alt={field.label} width={56} height={56} /> : <span className="easy-custom-product__photo-placeholder">Photo</span>}
                 <div className="easy-custom-product__photo-actions">
-                {config.moveable === true ? <button type="button" className="easy-custom-product__move" onClick={() => state.move(field)}>Move</button> : null}
+                {config.moveable === true ? <button type="button" className="easy-custom-product__move" onClick={() => state.move(field)}>{field.permissions.move ? "Move" : "Adjust"}</button> : null}
                 <label className="easy-custom-product__replace" htmlFor={inputId}>{pendingId === fieldKey(field) ? "Uploading…" : "Replace"}
                   <input type="file" id={inputId} accept="image/jpeg,image/png,image/webp" disabled={Boolean(pendingId)} onChange={event => {
                     const file = event.target.files?.[0]; event.target.value = ""; void upload(field, file);
                   }} />
                 </label>
                 </div>
-              </div> : textOptions.length ? <EasyOptionSelect id={inputId} label={field.label} value={String(object.text || "")}
+              </div> : field.permissions.edit ? textOptions.length ? <EasyOptionSelect id={inputId} label={field.label} value={String(object.text || "")}
                 options={textOptions.map(text => ({ value: text, label: text }))}
                 onChange={text => patch(field, { text })} /> : <EasyTextInput key={`${state.variantId}:${fieldKey(field)}`} id={inputId}
                 value={String(object.text || "")} placeholder={String(config.hintText || "")} label={field.label}
-                maxLength={Number(config.maxCount) || undefined} onCommit={text => state.patch(field, { text })} />}
+                maxLength={Number(config.maxCount) || undefined} onCommit={text => state.patch(field, { text })} /> : null}
               {field.type === "text" && (fonts.length > 0 || enableColor) ? <div className="easy-custom-product__text-style">
                 {fonts.length > 0 ? <EasyOptionSelect id={`${inputId}-font`} label={`${field.label}: font`}
                   value={currentFont < 0 ? "" : String(currentFont)} fallback={String(object.fontFamily || "Select font")} font={easyPreviewFont(object)}
                   options={fonts.map((font, index) => ({ value: String(index), label: font.label, font: easyPreviewFont(font.patch) }))}
                   onChange={value => { const font = fonts[Number(value)]; if (font) patch(field, font.patch); }} /> : null}
                 {enableColor ? <EasyColorInput palette value={color} label={`${field.label}: color`} onChange={fill => patch(field, { fill })} /> : null}
-              </div> : field.type === "image" && enableColor ? <div className="easy-custom-product__color">
+              </div> : enableColor ? <div className="easy-custom-product__color">
                 <span>Color</span><EasyColorInput value={color} label={`${field.label}: color`} onChange={fill => patch(field, { fill })} />
               </div> : null}
             </div>;

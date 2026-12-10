@@ -1,3 +1,4 @@
+import { syncDesignedProduct } from "@/lib/server/products";
 import { receiveWebhook } from "@/lib/server/printine-fulfillment";
 import { PrintineApiError } from "@/lib/server/printine";
 import { MAX_WEBHOOK_BYTES, recordWebhookBodyFailure } from "@/lib/server/webhook-logs";
@@ -27,7 +28,16 @@ export async function POST(request: Request) {
     recordWebhookBodyFailure(tooLarge, startedAt);
     return error(tooLarge ? "Webhook payload exceeds 20 KB." : "The request body could not be read.", tooLarge ? 413 : 400);
   }
-  try { return json(receiveWebhook(raw, request.headers.get("printine-signature") || "")); }
+  try {
+    const result = receiveWebhook(raw, request.headers.get("printine-signature") || "");
+    if (result.product) {
+      try { await syncDesignedProduct(result.product); }
+      catch { return error("Product synchronization is unavailable. Retry the delivery.", 503); }
+    }
+    const { product, ...receipt } = result;
+    void product;
+    return json(receipt);
+  }
   catch (cause) {
     return cause instanceof PrintineApiError ? error(cause.message, cause.status) : error("Webhook processing failed. Retry the delivery.", 500);
   }

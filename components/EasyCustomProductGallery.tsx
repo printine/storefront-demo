@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { BasePlate, PrintineSemiRendererHandle } from "@printine/pod-editor";
 import type { ProductMediaItem } from "@/lib/product-media";
-import { printableEasyData, type EasyDesignData } from "@/lib/easy-preview";
+import { easyInteractionView, printableEasyData, type EasyDesignData } from "@/lib/easy-preview";
 import { semiRendererView } from "@/lib/semi-renderer-view";
 import { EasyPreviewCache, easyPreviewSlot } from "@/lib/easy-preview-cache";
 import { useEasyCustomProduct } from "./EasyCustomProductState";
@@ -125,7 +125,7 @@ export function EasyCustomProductGallery({ images, media, title }: { images: str
       stageOverlay={loading ? <EasyPreviewLoading image={loadingImage} label={preparing ? "Preparing preview" : undefined} /> : undefined} />
     {state?.moving && movingArea ? <div className="easy-custom-preview__interaction">
       <InteractEditor key={`${state.variantId}:${state.moving.placementId}:${state.moving.id}`} viewArea={movingArea}
-        viewState={state.designData[state.moving.placementId]} activeObjectId={state.moving.id} onChange={state.applyMovement}
+        viewState={easyInteractionView(state.designData[state.moving.placementId], state.moving)} activeObjectId={state.moving.id} onChange={state.applyMovement}
         acquireResources={acquireMoveResources} />
       <button type="button" className="easy-custom-preview__interaction-close" onClick={() => state.move(null)}>Done</button>
     </div> : null}

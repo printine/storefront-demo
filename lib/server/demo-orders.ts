@@ -1,3 +1,4 @@
+import { printineCheckoutReference, type PreparedReadyOrderDesign } from "./designed-order-preparations";
 import { safeQueueOrderNotification } from "./email-outbox";
 import { databaseTransaction } from "./database-transaction";
 import { getProductsByIds } from "./products";
@@ -39,7 +40,7 @@ type Input = { cart: unknown; quoteId: unknown; email: unknown; address: unknown
 type PrivateOrderItem = StoreOrder["items"][number] & { designSnapshot?: {
   productId: string; variantId: string; sku: string; currency: "USD"; sourceVariantId: string;
   draftId: string; revision: number; modelId: string; modelVersion: number; appId: string; environment: string;
-  designReference?: Record<string, unknown>; designAsset?: CheckoutDesignReference; designPending?: true;
+  designReference?: Record<string, unknown>; preparationId?: string; designAsset?: CheckoutDesignReference; designPending?: true;
   workId?: string; workRevision?: number;
 } };
 type OrderItemMetadata = StoreOrder["items"][number] & { designSnapshot?: Omit<NonNullable<PrivateOrderItem["designSnapshot"]>, "designReference"> };
@@ -217,7 +218,7 @@ export function claimDemoOrderForCustomer(orderNo: string, token: string, custom
 
 /** With `awaitPayment`, Printine requests are staged but only queued (and the bag cleared) once payment is confirmed. */
 export function createDemoOrder(input: Input, customerId: string | null = null, draftOwners: CustomizationOwner[] = [],
-  easyDesigns: ReadonlyMap<string, PreparedEasyOrderDesign> = new Map(), options: { awaitPayment?: "stripe" } = {}): { order: DemoOrder; accessToken: string } {
+  easyDesigns: ReadonlyMap<string, PreparedEasyOrderDesign> = new Map(), options: { awaitPayment?: "stripe"; readyDesigns?: ReadonlyMap<number, PreparedReadyOrderDesign>; easyArchives?: ReadonlyMap<number, string> } = {}): { order: DemoOrder; accessToken: string } {
   const db = getDb();
   if (typeof input.idempotencyKey !== "string" || !/^idem_[a-f0-9-]{36}$/.test(input.idempotencyKey) ||
       typeof input.accessToken !== "string" || !/^gst_[a-f0-9-]{36}$/.test(input.accessToken))
@@ -251,7 +252,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
   if (!quote) throw new Error("Shipping or product prices changed. Review your order again.");
   const address: Address = { id: "checkout", firstName, lastName, phone, country: countryName(destination.countryCode), address1, address2, city, state: destination.state, postal };
   const variant = db.prepare(`SELECT p.title AS product_title, p.source_kind, p.customization_mode, v.title AS variant_title,
-      v.sku, v.source_variant_id, v.price_cents AS price_cents
+      v.sku, v.source_variant_id, p.source_id, p.source_version, p.source_model_id, p.source_app_id, p.source_environment, v.price_cents AS price_cents
     FROM store_products p JOIN store_product_variants v ON v.product_id = p.id WHERE p.id = ? AND v.id = ?
       AND p.source_kind IN ('manual', 'model', 'design_product') AND p.status = 'published' AND v.status = 'active' AND v.price_cents IS NOT NULL`);
   const draft = db.prepare(`SELECT d.owner_kind,d.owner_id,d.revision,d.model_id,d.model_version,d.app_id,d.environment, p.source_id, p.source_version, p.source_app_id, p.source_environment
@@ -274,12 +275,21 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const frozenDesigns: { index: number; identity: FrozenDesignIdentity; easy?: PreparedEasyOrderDesign }[] = [];
     const items: PrivateOrderItem[] = cart.map((line: ShippingCartLine, index) => {
       const row = variant.get(line.productId, line.variantId) as { product_title: string; source_kind: "manual" | "model" | "design_product"; customization_mode: string;
-        variant_title: string; sku: string; source_variant_id: string | null; price_cents: number } | undefined;
+        variant_title: string; sku: string; source_variant_id: string | null; source_id: string | null; source_version: number | null; source_model_id: string | null; source_app_id: string | null; source_environment: string | null; price_cents: number } | undefined;
       if (!row) throw new Error("A product in your bag is no longer available.");
       const base = { title: row.product_title, variant: row.variant_title, quantity: line.quantity, unitPrice: row.price_cents / 100,
         productId: line.productId, variantId: line.variantId, imageUrl: productImages.get(line.productId) ?? null };
       if (row.source_kind === "manual") return { ...base, previewLabel: "Manual product" };
-      if (row.source_kind === "design_product" && row.customization_mode === "ready_to_buy") return { ...base, previewLabel: "Ready to buy" };
+      if (row.source_kind === "design_product" && row.customization_mode === "ready_to_buy") {
+        const prepared = options.readyDesigns?.get(index);
+        if (!prepared || prepared.productId !== line.productId || prepared.variantId !== line.variantId ||
+          prepared.sourceVariantId !== row.source_variant_id || prepared.workId !== row.source_id || prepared.revision !== row.source_version ||
+          prepared.modelId !== row.source_model_id || prepared.appId !== row.source_app_id || prepared.environment !== row.source_environment) {
+          throw new Error("The approved product or specification changed. Review your bag again.");
+        }
+        return { ...base, previewLabel: "Ready to buy", designSnapshot: { ...prepared, workRevision: prepared.revision,
+          draftId: prepared.preparationId, sku: row.sku, currency: "USD" } };
+      }
       if (row.source_kind === "design_product" && row.customization_mode === "easy_customize") {
         const saved = easyDesigns.get(line.designSessionId!);
         const current = db.prepare("SELECT design_digest,owner_kind,owner_id FROM easy_customization_snapshots WHERE id=?").get(line.designSessionId!) as {
@@ -292,7 +302,9 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
           (row.source_variant_id !== null && row.source_variant_id !== saved.sourceVariantId) || !preview)
           throw new Error("Your Easy Customize design changed or is unavailable. Reopen the product and add it again.");
         orderPreviews.push({ index, ...checkoutOrderPreview("easy_customize", saved.id, 1, { mimeType: preview.mime_type, bytes: preview.bytes }) });
-        frozenDesigns.push({ index, easy: saved, identity: {
+        const archived = options.easyArchives?.get(index);
+        if (!archived && options.easyArchives) throw new Error("Your edited design was not archived. Try checkout again.");
+        if (!archived) frozenDesigns.push({ index, easy: saved, identity: {
           productId: line.productId, variantId: line.variantId, draftId: saved.id, revision: 1,
           modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
           sourceVariantId: saved.sourceVariantId, mode: "easy_customize", owner: saved.owner,
@@ -300,9 +312,9 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
         } });
         return { ...base, variant: saved.specificationTitle || base.variant, previewLabel: "Easy Customize", personalizationMode: "easy_customize",
           designSnapshot: { productId: line.productId, variantId: line.variantId, sku: row.sku, currency: "USD",
-            sourceVariantId: saved.sourceVariantId, draftId: saved.id, revision: 1,
+            sourceVariantId: saved.sourceVariantId, draftId: saved.id, revision: archived ? saved.workRevision : 1,
             modelId: saved.modelId, modelVersion: saved.modelVersion, appId: saved.appId, environment: saved.environment,
-            workId: saved.workId, workRevision: saved.workRevision, designPending: true } };
+            workId: saved.workId, workRevision: saved.workRevision, ...(archived ? { preparationId: archived } : { designPending: true }) } };
       }
       if (row.source_kind !== "model") throw new Error("A product in your bag is no longer available.");
       const saved = draft.get(line.designSessionId!, line.productId, line.variantId) as {
@@ -343,7 +355,7 @@ export function createDemoOrder(input: Input, customerId: string | null = null, 
     const savePreview = db.prepare(`INSERT INTO demo_order_item_previews (order_id, item_index, mime_type, bytes)
       VALUES (?, ?, ?, ?)`);
     for (const preview of orderPreviews) savePreview.run(id, preview.index, preview.mimeType, preview.bytes);
-    allocateFulfillmentOrders(db, id);
+    allocateFulfillmentOrders(db, id, false, options.readyDesigns?.size || options.easyArchives?.size ? printineCheckoutReference(idempotencyKey) : undefined);
     for (const group of listFulfillmentOrders(id, db).filter((entry) => entry.provider === "printine")) {
       const request = stageFulfillment(id, group.id);
       if (!options.awaitPayment) enqueueCheckoutFulfillment(request.id, db);

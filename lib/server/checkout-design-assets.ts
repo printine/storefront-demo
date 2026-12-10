@@ -220,34 +220,73 @@ async function prepareEasy(db: DatabaseSync, orderId: string, index: number, row
   });
 }
 
-/** Background only. The customer's accepted local checkout never waits for Printine. */
+function requireArchiveConnection(identity: { appId: string; environment: string }) {
+  const connection = connectionStatus();
+  if (!connection.connected || connection.appId !== identity.appId || connection.environment !== identity.environment || connection.environment !== "development" || !connection.scopes?.includes("orders:write"))
+    throw new PrintineApiError("Reconnect the original Sandbox App with orders:write permission before archiving this order.", 409);
+}
+
+async function submitCheckoutArchive(manifest: Manifest, snapshot: () => Row | Promise<StoredDesignDocument>,
+  original: (artwork: Artwork) => { mime_type: string; bytes: Uint8Array } | undefined,
+  identity: { appId: string; environment: string }): Promise<CheckoutDesignReference> {
+  const upload = (path: string, init: RequestInit) => {
+    requireArchiveConnection(identity);
+    return printineRequest(path, init);
+  };
+  const prepared = await prepareDesignDocuments({ items: [{ _design_snapshot_pending: { design_sha256: manifest.design_sha256 } }] },
+    snapshot, upload);
+  const documentReference = (prepared.items as Row[])[0].design_snapshot_reference as { asset_id: string; design_sha256: string };
+  const base = `/v1/orders/design-assets/${manifest.design_sha256}`;
+  const registered = await (await upload(base + "/artwork-manifest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(manifest) })).json() as { data?: { registered?: boolean } };
+  if (registered.data?.registered !== true) throw new PrintineApiError("Printine could not verify the checkout artwork archive.", 502);
+  for (const artwork of manifest.artworks) {
+    // One original at a time; Full Custom never materializes its design AST.
+    const source = original(artwork);
+    if (!source || source.bytes.byteLength !== artwork.byte_length || source.mime_type !== artwork.mime_type || createHash("sha256").update(source.bytes).digest("hex") !== artwork.sha256) throw changed();
+    const archived = await (await upload(base + "/artworks/" + artwork.sha256, { method: "PUT", headers: { "content-type": artwork.mime_type }, body: source.bytes as BodyInit })).json() as { data?: { archived?: boolean; sha256?: string } };
+    if (archived.data?.archived !== true || archived.data.sha256 !== artwork.sha256) throw new PrintineApiError("Printine could not verify an original checkout artwork.", 502);
+  }
+  requireArchiveConnection(identity);
+  return referenceFrom(JSON.stringify({ ...documentReference, artwork_archive_required: true }));
+}
+
+/** Archive the verified buyer document and originals while its public revision is still eligible. */
+export async function archiveVerifiedEasyCheckoutDesign(design: PreparedEasyOrderDesign, owners: CustomizationOwner[]): Promise<CheckoutDesignReference> {
+  const authorizedOwner = (value: CustomizationOwner) => owners.some(owner => owner.kind === value.kind && owner.id === value.id);
+  if (!authorizedOwner(design.owner) || [...design.artworks.values()].some(original => !original.owner || !authorizedOwner(original.owner))) throw changed();
+  const validateCurrentWork = async () => {
+    requireArchiveConnection(design);
+    const work = await (await printineRequest(`/v1/design-products/${encodeURIComponent(design.workId)}`)).json() as Row;
+    if (work.id !== design.workId || work.revision !== design.workRevision || work.modelId !== design.modelId ||
+      work.modelVersion !== design.modelVersion || work.mode !== "easy_customize" || !object(work.orderEligibility) || work.orderEligibility.eligible !== true) {
+      throw new PrintineApiError("The approved design changed before checkout. Reopen the product and add it again.", 409);
+    }
+  };
+  await validateCurrentWork();
+  const resolved = await resolveFrozenEasyOrderDesign(design, design.reference, design.artworks);
+  const { manifest, originals } = collectOrderArtworks(getDb(), resolved.reference, design.owner, resolved.artworks);
+  const verified = manifestFrom(JSON.stringify(manifest));
+  if (!verified.faces.some(face => face.has_design === true)) throw new PrintineApiError("The edited design has no printable content.", 409);
+  const archive = await submitCheckoutArchive(verified, () => resolved.reference, artwork => originals.get(artwork.sha256), design);
+  await validateCurrentWork();
+  return archive;
+}
+
+/** Resume archives from previously accepted orders and Full Custom checkouts. */
 export async function archiveCheckoutDesign(orderId: string, index: number): Promise<ArchiveReference> {
   const db = getDb(); let row = privateRow(db, orderId, index);
   if (row.archive_reference_json) return referenceFrom(row.archive_reference_json);
   const identity = JSON.parse(row.identity_json) as FrozenDesignIdentity; validateIdentity(identity, index);
-  const connection = connectionStatus();
-  if (!connection.connected || connection.appId !== identity.appId || connection.environment !== identity.environment || connection.environment !== "development" || !connection.scopes?.includes("orders:write"))
-    throw new PrintineApiError("Reconnect the original Sandbox App with orders:write permission before archiving this order.", 409);
+  requireArchiveConnection(identity);
   if (identity.mode === "easy_customize") row = await prepareEasy(db, orderId, index, row, identity);
   if (row.archive_reference_json) return referenceFrom(row.archive_reference_json);
   if (!row.manifest_json) throw changed();
   const manifest = manifestFrom(row.manifest_json);
-  const prepared = await prepareDesignDocuments({ items: [{ _design_snapshot_pending: { design_sha256: manifest.design_sha256 } }] },
-    () => storedDocument(db, orderId, index, identity.mode === "easy_customize" ? "prepared_reference_json" : "design_reference_json", manifest.design_sha256), printineRequest);
-  const documentReference = (prepared.items as Row[])[0].design_snapshot_reference as { asset_id: string; design_sha256: string };
-  const base = `/v1/orders/design-assets/${manifest.design_sha256}`;
-  const registered = await (await printineRequest(base + "/artwork-manifest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(manifest) })).json() as { data?: { registered?: boolean } };
-  if (registered.data?.registered !== true) throw new PrintineApiError("Printine could not verify the checkout artwork archive.", 502);
-  for (const artwork of manifest.artworks) {
-    // One original at a time; Full Custom never materializes its design AST.
-    const source = db.prepare("SELECT mime_type,bytes FROM demo_order_item_checkout_images WHERE order_id=? AND item_index=? AND source_id=?")
-      .get(orderId, index, artwork.source_ids[0]) as { mime_type: string; bytes: Uint8Array } | undefined;
-    if (!source || source.bytes.byteLength !== artwork.byte_length || source.mime_type !== artwork.mime_type || createHash("sha256").update(source.bytes).digest("hex") !== artwork.sha256) throw changed();
-    const archived = await (await printineRequest(base + "/artworks/" + artwork.sha256, { method: "PUT", headers: { "content-type": artwork.mime_type }, body: source.bytes as BodyInit })).json() as { data?: { archived?: boolean; sha256?: string } };
-    if (archived.data?.archived !== true || archived.data.sha256 !== artwork.sha256) throw new PrintineApiError("Printine could not verify an original checkout artwork.", 502);
-  }
-  const reference: ArchiveReference = { ...documentReference, artwork_archive_required: true };
-  referenceFrom(JSON.stringify(reference));
+  const reference = await submitCheckoutArchive(manifest,
+    () => storedDocument(db, orderId, index, identity.mode === "easy_customize" ? "prepared_reference_json" : "design_reference_json", manifest.design_sha256),
+    artwork => db.prepare("SELECT mime_type,bytes FROM demo_order_item_checkout_images WHERE order_id=? AND item_index=? AND source_id=?")
+      .get(orderId, index, artwork.source_ids[0]) as { mime_type: string; bytes: Uint8Array } | undefined,
+    identity);
   return databaseTransaction(db, () => {
     const current = privateRow(db, orderId, index);
     if (!sameIdentity(JSON.parse(current.identity_json), identity)) throw changed();

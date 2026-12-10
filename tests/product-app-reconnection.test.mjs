@@ -33,6 +33,7 @@ function fixture(t) {
     paths: [],
     afterRemote: () => {},
   };
+  class PrintineApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
   const cache = new Map();
   const load = (file) => {
     if (cache.has(file)) return cache.get(file).exports;
@@ -44,9 +45,10 @@ function fixture(t) {
       const path = resolve(dirname(file), `${id}.ts`);
       if (path === resolve("lib/server/db.ts")) return { getDb: () => db };
       if (path === resolve("lib/server/printine.ts")) return {
-        connectionStatus: () => ({ ...state.connection }),
+        PrintineApiError, connectionStatus: () => ({ ...state.connection }),
         printineRequest: async (path) => {
           state.paths.push(path);
+          if (path.startsWith("/v1/design-products/") && state.work === null) throw new PrintineApiError("Not available", 404);
           const result = structuredClone(path.startsWith("/v1/design-products/") ? state.work : state.remote);
           state.afterRemote();
           return { json: async () => result };
@@ -239,4 +241,34 @@ test("refreshing an approved work clears measurements tied to its replaced local
   assert.equal(refreshed.modelPresentation, null);
   assert.notEqual(refreshed.variants[0].id, "variant");
   assert.equal(refreshed.variants[0].sourceVariantId, null);
+});
+
+
+test("designed product notifications refresh current frozen variants without resetting matching merchant prices or reviving a withdrawn listing", async t => {
+  const { db, state, products } = designFixture(t);
+  const event = { productId: "work", appId: "old-app", environment: "development" };
+  db.exec("UPDATE store_products SET status='published'; UPDATE store_product_variants SET source_variant_id='model-variant';");
+  const order = db.prepare("SELECT * FROM demo_orders").get();
+  state.work = { ...state.work, revision: 3, modelVersion: 4, description: "Approved revision",
+    orderEligibility: { eligible: true }, model: { id: "model", frozenVersion: 4, variants: [
+      { id: "model-variant", name: "ONESIZE", optionValues: { Size: "ONESIZE" } },
+      { id: "large", name: "Large", optionValues: { Size: "Large" } },
+    ] } };
+  await products.syncDesignedProduct({ ...event, appId: "unrelated-app" });
+  assert.equal(products.getProduct("product").sourceVersion, 2);
+  await products.syncDesignedProduct(event);
+  const synced = products.getProduct("product");
+  assert.equal(synced.sourceVersion, 3);
+  assert.equal(synced.status, "published");
+  assert.equal(synced.variants[0].id, "variant");
+  assert.equal(synced.variants[0].priceCents, 2000);
+  assert.equal(synced.variants[1].status, "draft");
+  const approved = state.work;
+  state.work = null;
+  await products.syncDesignedProduct(event);
+  assert.equal(products.getProduct("product").status, "draft");
+  state.work = approved;
+  await products.syncDesignedProduct(event);
+  assert.equal(products.getProduct("product").status, "draft");
+  assert.deepEqual(db.prepare("SELECT * FROM demo_orders").get(), order);
 });

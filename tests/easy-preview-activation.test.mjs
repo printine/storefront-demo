@@ -42,6 +42,10 @@ function hooks() {
   } };
 }
 const approved = () => ({ workId: "work", revision: 3, modelId: "model", modelVersion: 7, modelVariantId: "small",
+  capabilities: { editable: true }, customization: { background: true, fields: [
+    { layer_id: "photo", placementId: "front", type: "image", label: "Photo", permissions: { replace: true, move: true, resize: true, rotate: true } },
+    { layer_id: "text", placementId: "front", type: "text", label: "Name", max_length: 20, permissions: { edit: true, font: true, color: true } },
+  ] },
   store: { productId: "product", variantId: "sku" }, previewViews: [{ viewId: "front", renderId: 1, name: "Front" }],
   basePlate: { areas: [{ name: "front" }], renders: [{ id: 1, render_areas: [] }] },
   designReference: { background_customized: { enable: true, palette: true }, design_data: { front: { color: "", objects: [
@@ -130,6 +134,7 @@ test("synchronized text targets fit with their own saved font metadata", async (
   front.customConfig.syncKey = "name";
   const back = { ...front, id: "back-text", fontFamily: "Roboto", fontPath: "/Roboto-bold-italic.ttf", fontWeight: 700, fontStyle: "italic" };
   context.designReference.design_data.back = { color: "", objects: [back] };
+  context.customization.fields.push({ ...context.customization.fields[1], layer_id: "back-text", placementId: "back" });
   let state = read(); const fitted = [];
   state.connectRenderer({ updateText: async (object, changes) => {
     fitted.push({ object, changes });

@@ -312,3 +312,11 @@ are introduced. This association is not iOS signing or an Apple account change.
 Regression evidence: 19 local payment/return UI tests and a Next production build
 pass with mocked Stripe and in-memory databases. No live order/payment or
 production deployment was performed for this integration.
+
+## Phase 2B designed products · local candidate
+
+Catalog imports use the approved revision's frozen variants. The merchant sets retail prices and store SKUs. Matching variant IDs preserve configured prices on refresh. A changed or withdrawn listing is reconciled via the signed Printine webhook endpoint and the current catalog detail. Unavailable products return to draft and the operator can republish after reviewing them.
+
+Ready to Buy uses the approved fixed design and preview. Easy Customize validates the buyer edit against the approved rules and retains the buyer's final preview. Both request an order-line-specific production preparation before saving the shop order or creating a consumer payment session. Retry the same checkout identity and the same line. Once accepted, the queued submission to `/v1/orders` uses the prepared ID. Older orders still use their existing frozen paths.
+
+Storefront checkout remains scoped to its configured Sandbox App for Printine fulfillment. Shopper payment and the merchant's separate Printine quote confirmation are independent.

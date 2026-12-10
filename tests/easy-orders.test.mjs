@@ -24,6 +24,10 @@ function fixture(t) {
   const owner = { kind: "guest", id: "buyer" }, calls = [];
   const approved = "/api/store/easy-customization-assets/easy/asset.png?revision=4";
   const context = { workId: "work", revision: 4, modelId: "umbrella", modelVersion: 3, modelVariantId: "umbrella-one",
+    capabilities: { editable: true }, customization: { fields: [
+      { layer_id: "photo", placementId: "front", type: "image", label: "Photo", permissions: { replace: true, move: true } },
+      { layer_id: "name", placementId: "front", type: "text", label: "Name", max_length: 50, permissions: { edit: true } },
+    ] },
     model: { variants: [{ id: "umbrella-one", name: "ONESIZE", optionValues: { Size: "ONESIZE" } }] },
     store: { productId: "easy", variantId: "easy-variant", sourceVariantId: null },
     basePlate: { areas: [{ name: "front", display_name: "Front", width: 1600, height: 800 }], renders: [] },
@@ -38,7 +42,7 @@ function fixture(t) {
   const product = { id: "easy", sourceId: "work", sourceVersion: 4, sourceAppId: "app", sourceEnvironment: "development", sourceModelId: "umbrella", variants: [{id:"easy-variant",status:"active",priceCents:5000}] };
   let remote, failAssets = false;
   const remoteDesigns=new Map(), remoteManifests=new Map(), remoteOriginals=new Map(), remoteOrders=new Map(), callbacks=[];
-  const control={active:0,peak:0,gate:null,contextReads:0,offline:false,failAfterCreate:false};
+  const control={active:0,peak:0,gate:null,contextReads:0,offline:false,failAfterCreate:false,withdrawAfterArchive:false};
   class PrintineApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
   const cache = new Map();
   function load(file) {
@@ -54,7 +58,11 @@ function fixture(t) {
           return { appId: "app", environment: "development", scopes: ["orders:write", "orders:read"] }; },
         printineRequest: async (path, init = {}) => {
           calls.push({ path, init });
-          if (control.offline) throw new Error("Printine offline");
+          if (control.offline) throw new PrintineApiError("Printine offline",503);
+          if (path === "/v1/design-products/work") {
+            if (control.withdrawAfterArchive && remoteManifests.size) throw new PrintineApiError("Approved design product not found",404);
+            return Response.json({id:"work",revision:4,mode:"easy_customize",modelId:"umbrella",modelVersion:3,orderEligibility:{eligible:true}});
+          }
           if (path === "/v1/design-products/work/customization-context?revision=4") return Response.json({schemaVersion:1,mode:"easy_customize",workId:"work",revision:4,modelId:"umbrella",modelVersion:3,
             manifest:{id:"umbrella",version:3,variants:[{id:"umbrella-one"}]},assets:context.assets.map(asset=>({...asset,url:asset.url.replace("/api/store/easy-customization-assets/easy/","/v1/design-products/work/customization-assets/")}))});
           if (path.includes("/customization-assets/")) {
@@ -72,6 +80,14 @@ function fixture(t) {
           }
           if (/^\/v1\/orders\/design-assets\/.+\/artworks\/.+$/.test(path)) {
             const sha=path.split("/").at(-1);remoteOriginals.set(sha,init.body);return Response.json({data:{archived:true,sha256:sha}});
+          }
+          if (/^\/v1\/orders\/design-assets\/[a-f0-9]{64}\/seal$/.test(path)) {
+            const input=JSON.parse(init.body);
+            assert.equal(input.asset_id,"fda_11111111-1111-4111-8111-111111111111");
+            assert.ok(remoteManifests.has(path.split("/").at(-2)));
+            return Response.json({data:{preparation_id:"pdp_11111111-1111-4111-8111-111111111111",
+              product_id:input.product_id,product_revision:input.product_revision,variant_id:input.variant_id,quantity:input.quantity,
+              model_id:"umbrella",model_version:3,external_order_id:input.external_order_id,external_item_id:input.external_item_id}});
           }
           if (path === "/v1/orders") {
             const body = JSON.parse(init.body);
@@ -273,20 +289,46 @@ test("a lost Printine create response retains private inputs and retries the exa
   for(const table of privateTables)assert.equal(count(f,table),0);
 });
 
-test("real checkout route returns 201 with Printine offline before after callback starts; persisted job can recover",async t=>{
+test("real Easy checkout archives the edited design before acceptance and fulfillment can resume after connectivity loss",async t=>{
   const f=fixture(t),line=await f.save({upload:true}),input=f.checkout([line]);f.control.offline=true;f.control.contextReads=0;
   const {NextRequest}=createRequire(import.meta.url)("next/server"),{POST}=f.load(resolve("app/api/store/orders/route.ts"));
-  const response=await POST(new NextRequest("https://shop.invalid/api/store/orders",{method:"POST",headers:{"content-type":"application/json",origin:"https://shop.invalid","x-printine-request":"1"},body:JSON.stringify(input)}));
-  assert.equal(response.status,201);const saved=await response.json();assert.deepEqual(f.calls,[]);assert.equal(f.control.contextReads,0);assert.equal(f.callbacks.length,1);
-  assert.equal(count(f,"demo_orders"),1);assert.equal(count(f,"checkout_fulfillment_jobs"),1);for(const table of privateTables)assert.ok(count(f,table)>0);
+  const send=()=>POST(new NextRequest("https://shop.invalid/api/store/orders",{method:"POST",headers:{"content-type":"application/json",origin:"https://shop.invalid","x-printine-request":"1"},body:JSON.stringify(input)}));
+  const unavailable=await send();assert.equal(unavailable.status,503);assert.equal(count(f,"demo_orders"),0);assert.equal(f.callbacks.length,0);
+  f.control.offline=false;f.calls.length=0;
+  const response=await send();
+  assert.equal(response.status,201);const saved=await response.json();assert.equal(f.control.contextReads,0);assert.equal(f.callbacks.length,1);
+  assert.equal(count(f,"demo_orders"),1);assert.equal(count(f,"checkout_fulfillment_jobs"),1);assert.equal(f.remoteOrders.size,0);
+  const seal = f.calls.find(call=>call.path.endsWith("/seal"));
+  const sha=seal.path.split("/").at(-2);
+  assert.equal(JSON.parse(seal.init.body).quantity,4);
+  assert.equal(metadata(f,saved.order.id)[0].designSnapshot.preparationId,"pdp_11111111-1111-4111-8111-111111111111");
+  assert.equal(f.remoteDesigns.get(sha).design_data.front.objects[1].text,"Buyer 修改 😀");
+  assert.ok(f.remoteManifests.get(sha).artworks.length);assert.ok(f.remoteOriginals.size);
+  assert.equal(f.calls[0].path,"/v1/design-products/work");
+  assert.equal(f.calls.filter(call=>call.path==="/v1/design-products/work").length,2);
   noDesignFiles(saved.order);assert.ok(response.headers.get("Server-Timing").includes("prepare_designs"));
   const key=f.db.prepare("SELECT idempotency_key FROM printine_order_requests").get().idempotency_key;
-  await f.callbacks[0]();assert.equal(count(f,"demo_orders"),1);for(const table of privateTables)assert.ok(count(f,table)>0);
-  assert.equal(f.db.prepare("SELECT state FROM checkout_fulfillment_jobs").get().state,"pending");
-  f.control.offline=false;f.jobs.resumeCheckoutFulfillment(saved.order.id);await f.jobs.runCheckoutFulfillmentJobs(saved.order.id);
+  f.control.offline=true;await f.callbacks[0]();assert.equal(count(f,"demo_orders"),1);
+  f.db.exec("DELETE FROM easy_customization_snapshots; DELETE FROM customization_images; UPDATE store_products SET status='draft'");
+  const archiveCalls=f.calls.filter(call=>call.path.includes("/design-assets/")).length;
+  f.control.offline=false;f.control.withdrawAfterArchive=true;f.jobs.resumeCheckoutFulfillment(saved.order.id);await f.jobs.runCheckoutFulfillmentJobs(saved.order.id);
   assert.equal(f.remoteOrders.size,1);assert.equal(f.db.prepare("SELECT state FROM checkout_fulfillment_jobs").get().state,"done");
+  const production=JSON.parse(f.calls.find(call=>call.path==="/v1/orders").init.body).items[0];
+  assert.equal(production.prepared_design_id,"pdp_11111111-1111-4111-8111-111111111111");
+  assert.equal(production.design_revision,4);assert.equal(production.quantity,4);
+  assert.equal(production.design_snapshot_reference,undefined);
+  assert.equal(production.preview.base64,png.toString("base64"));
   assert.equal(f.db.prepare("SELECT idempotency_key FROM printine_order_requests").get().idempotency_key,key);
+  assert.equal(f.calls.filter(call=>call.path.includes("/design-assets/")).length,archiveCalls);
   for(const table of privateTables)assert.equal(count(f,table),0);assert.ok(!f.calls.some(call=>/\/payments$/.test(call.path)));
+});
+
+test("a withdrawal during Easy archive prevents checkout acceptance at the final live check",async t=>{
+  const f=fixture(t),line=await f.save(),input=f.checkout([line]);f.control.withdrawAfterArchive=true;
+  const {NextRequest}=createRequire(import.meta.url)("next/server"),{POST}=f.load(resolve("app/api/store/orders/route.ts"));
+  const response=await POST(new NextRequest("https://shop.invalid/api/store/orders",{method:"POST",headers:{"content-type":"application/json",origin:"https://shop.invalid","x-printine-request":"1"},body:JSON.stringify(input)}));
+  assert.equal(response.status,404);assert.ok(f.remoteDesigns.size);assert.equal(f.remoteOrders.size,0);
+  assert.equal(count(f,"demo_orders"),0);assert.equal(count(f,"checkout_fulfillment_jobs"),0);assert.equal(f.callbacks.length,0);
 });
 
 

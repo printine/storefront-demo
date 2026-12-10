@@ -15,8 +15,10 @@ function load(file) {
 const helpers = load(resolve("lib/easy-preview.ts"));
 const image = { id: "real-photo", type: "image", src: "/api/store/photo", left: 10, top: 20, width: 100, height: 200, scaleX: 2, scaleY: 2,
   customConfig: { name: "Portrait" } };
+const imageRule = (layer_id, placementId, label, permissions = { replace: true }) => ({ layer_id, placementId, type: "image", label, permissions });
+const textRule = (layer_id, placementId, label, max_length, permissions = { edit: true }) => ({ layer_id, placementId, type: "text", label, max_length, permissions });
 const context = (editable = true) => ({ capabilities: { editable }, customization: { fields: [
-  { layer_id: "real-photo", type: "image", label: "Portrait", permissions: { replace: true } },
+  imageRule("real-photo", "front", "Portrait"),
 ] }, basePlate: { areas: [{ name: "front", display_name: "Front panel" }] },
 designReference: { design_data: { front: { objects: [image] }, back: { objects: [] } } } });
 
@@ -34,23 +36,24 @@ test("only serialized legacy states are decoded when actual objects are absent",
   assert.equal(helpers.easyDesignData({ front: { object: JSON.stringify({ objects: [image] }) } }).front.objects[0].id, "real-photo");
   assert.throws(() => helpers.easyDesignData({ front: {} }));
 });
-test("controls use actual customConfig and ignore public rule IDs and editable flags", () => {
+test("controls require authorized rules, a matching placement and an editable context", () => {
   const fields = helpers.easyDesignFields(context());
   assert.equal(fields.length, 1); assert.equal(fields[0].id, "real-photo");
   assert.equal(fields[0].areaName, "Front panel"); assert.equal(fields[0].config.name, "Portrait");
   const readonly = helpers.easyDesignFields(context(false));
-  assert.deepEqual(readonly, fields);
+  assert.deepEqual(readonly, []);
   const mismatched = context(); mismatched.customization.fields[0].layer_id = "photo_1";
-  assert.deepEqual(helpers.easyDesignFields(mismatched), fields);
+  assert.deepEqual(helpers.easyDesignFields(mismatched), []);
   delete mismatched.customization; delete mismatched.capabilities;
-  assert.deepEqual(helpers.easyDesignFields(mismatched), fields);
+  assert.deepEqual(helpers.easyDesignFields(mismatched), []);
   helpers.validateEasyDesignPatch(fields[0], { src: "https://shop.test/upload", originSrc: "https://shop.test/upload" });
   const duplicate = context(); duplicate.designReference.design_data.back.objects = [image];
-  assert.equal(helpers.easyDesignFields(duplicate).length, 2); // IDs are scoped to their design face.
+  assert.equal(helpers.easyDesignFields(duplicate).length, 1);
+  assert.equal(helpers.easyFieldTargets(duplicate.designReference.design_data, fields[0]).length, 1);
 });
 test("actual text data supplies its initial value; no text field is required", () => {
   const ctx = context(); ctx.designReference.design_data.front.objects = [{ id: "actual-name", type: "textbox", text: "Alice", fill: "#123abc", customConfig: { name: "Name", maxCount: 50, enableColor: true } }];
-  ctx.customization.fields = [{ layer_id: "actual-name", type: "text", label: "Name", max_length: 50, permissions: { edit: true, color: true } }];
+  ctx.customization.fields = [textRule("actual-name", "front", "Name", 50, { edit: true, color: true })];
   assert.deepEqual(helpers.easyInitialValues(helpers.easyDesignFields(ctx)), { "actual-name": { text: "Alice", color: "#123abc" } });
 });
 test("resource URLs become worker-compatible without changing the source document", () => {
@@ -74,10 +77,12 @@ test("image replacement preserves its existing box, coordinates and empty siblin
   assert.equal(next.back.objects.length, 0);
 });
 test("saved options, original text and syncKey follow the original semi-preview rules", () => {
-  const ctx = context(false);
+  const ctx = context();
   const original = { id: "title", type: "i-text", text: "Alice", customConfig: { name: "Name", syncKey: "shared", options: [{ value: "Bob" }, { value: "Alice" }], enableColor: true } };
   ctx.designReference.design_data.front.objects.push(original);
   ctx.designReference.design_data.back.objects = [{ ...original, id: "other-title" }, { id: "plain", type: "text", text: "Fixed" }];
+  ctx.customization.fields.push(textRule("title", "front", "Name", 40, { edit: true, color: true }),
+    textRule("other-title", "back", "Name", 40, { edit: true, color: true }));
   const edited = structuredClone(ctx.designReference.design_data); edited.front.objects[1].text = "Bob";
   const fields = helpers.easyDesignFields(ctx, edited);
   assert.equal(fields.length, 2); // No duplicated synchronized control, no control for a fixed object.
@@ -99,6 +104,8 @@ test("groups reverse design-face order and sort image replacement before image c
     { ...image, id: "choice", customConfig: { options: [{ value: "https://shop.test/choice" }] } }, image,
   ];
   ctx.designReference.design_data.back.objects = [{ ...image, id: "back-photo" }];
+  ctx.customization.fields.push(textRule("text", "front", "Text", 10),
+    imageRule("choice", "front", "Choice"), imageRule("back-photo", "back", "Back photo"));
   const groups = helpers.easyFieldGroups(helpers.easyDesignFields(ctx));
   assert.equal(groups[0][0].placementId, "back");
   assert.deepEqual(groups[1].map(field => field.id), ["real-photo", "choice", "text"]);
@@ -107,7 +114,7 @@ test("groups reverse design-face order and sort image replacement before image c
   assert.throws(() => helpers.validateEasyDesignPatch(groups[1][2], { text: "12345678901" }));
 });
 test("existing text alone is not a configured text choice", () => {
-  const field = { originalText: "Alice", type: "text", config: {}, object: { text: "Alice" } };
+  const field = { originalText: "Alice", type: "text", config: {}, permissions: { edit: true }, object: { text: "Alice" } };
   assert.deepEqual(helpers.easyTextOptions(field), []);
   helpers.validateEasyDesignPatch(field, { text: "Free input" });
   assert.deepEqual(helpers.easyTextOptions({ ...field, config: { options: [] } }), []);
@@ -119,16 +126,21 @@ test("font and movement patches retain configuration and fixed artwork", () => {
       { family: "A", files: [{ weight: 400, style: "normal", url: "https://shop.test/a.woff" }] },
       { family: "B", files: [{ weight: 400, style: "italic", url: "https://shop.test/b.woff" }] },
     ] } }, image];
+  ctx.customization.fields = [textRule("text", "front", "Text", 50, { edit: true, font: true, move: true, resize: false })];
   const field = helpers.easyDesignFields(ctx)[0];
   const fonts = helpers.easyFontChoices(field); assert.equal(fonts.length, 2);
   helpers.validateEasyDesignPatch(field, fonts[1].patch);
   assert.throws(() => helpers.validateEasyDesignPatch(field, { ...fonts[1].patch, fontFamily: "Not configured" }));
   const previous = { ...ctx.designReference.design_data.front, workspaceMetadata: { width: 100, height: 100, centerX: 50, centerY: 50 } };
-  const interaction = { objects: [{ ...field.object, left: 140, top: 180, scaleX: 2, scaleY: 2 }, { ...image, src: "wrong", left: 999 }],
+  const surface = helpers.easyInteractionView(previous, field);
+  assert.equal(surface.objects[0].lockMovementX, false); assert.equal(surface.objects[0].lockScalingX, true);
+  assert.equal(surface.objects[0].lockRotation, true); assert.equal(surface.objects[1].customConfig.moveable, false);
+  assert.deepEqual(previous.objects[1], image);
+  const interaction = { objects: [{ ...field.object, left: 140, top: 180, scaleX: 4, scaleY: 4 }, { ...image, src: "wrong", left: 999 }],
     workspaceMetadata: { width: 200, height: 200, centerX: 100, centerY: 100 } };
-  const next = helpers.mergeEasyInteraction(previous, interaction);
+  const next = helpers.mergeEasyInteraction(previous, interaction, field);
   assert.equal(next.objects[0].left, 70); assert.equal(next.objects[0].top, 90); assert.equal(next.objects[0].scaleX, 1);
-  assert.deepEqual(next.objects[0].customConfig, field.config); assert.deepEqual(next.objects[1], image);
+  assert.deepEqual(next.objects[0].customConfig, field.object.customConfig); assert.deepEqual(next.objects[1], image);
 });
 test("background palette allows custom colors only when enabled, including clear and short preset hex", () => {
   const config = { enable: true, palette: true, colors: ["#00F"] };

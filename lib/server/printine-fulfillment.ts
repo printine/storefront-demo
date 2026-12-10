@@ -129,9 +129,9 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
     const designDigests = new Map<string, string>();
     const items: (Row & { external_item_id: string })[] = allocations.map(({ item_index: index, quantity }) => {
         const item = metadata[index] as {
-            title: string; quantity: number;
+            title: string; quantity: number; personalizationMode?: string;
             designSnapshot?: { appId: string; environment: string; modelId: string; modelVersion: number;
-                sourceVariantId: string; sku: string; revision: number; designPending?: boolean; designAsset?: { asset_id: string; design_sha256: string; artwork_archive_required: true } };
+                sourceVariantId: string; sku: string; revision: number; preparationId?: string; designPending?: boolean; designAsset?: { asset_id: string; design_sha256: string; artwork_archive_required: true } };
         };
         if (!item || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity)
             throw new PrintineApiError("The fulfillment quantity exceeds its purchased line.", 422);
@@ -145,10 +145,13 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         if (!Number.isSafeInteger(design.modelVersion) || design.modelVersion < 1 ||
             !Number.isSafeInteger(design.revision) || design.revision < 1)
             throw new PrintineApiError("This customized design snapshot is not ready for Printine. Reopen the product and save it again.", 422);
+        const line = { external_item_id: String(index), model_id: design.modelId, model_version: design.modelVersion,
+            variant_id: design.sourceVariantId, sku: design.sku, title: item.title, quantity, design_revision: design.revision };
+        if (design.preparationId && item.personalizationMode !== "easy_customize") return { ...line, prepared_design_id: design.preparationId };
         const asset = design.designAsset;
         if (asset && (!/^fda_[a-f0-9-]{36}$/.test(asset.asset_id) || !/^[a-f0-9]{64}$/.test(asset.design_sha256) || asset.artwork_archive_required !== true))
             throw new PrintineApiError("The Printine design archive reference is invalid.", 422);
-        const document = asset || design.designPending ? null : frozenOrderDesignInfo(orderId, index);
+        const document = asset || design.designPending || design.preparationId ? null : frozenOrderDesignInfo(orderId, index);
         if (document) designDigests.set(String(index), document.designSha256);
         const preview = db.prepare("SELECT mime_type,bytes FROM demo_order_item_previews WHERE order_id=? AND item_index=?").get(orderId, index) as {
             mime_type: string;
@@ -159,8 +162,8 @@ function payloadForOrder(orderId: string, fulfillmentOrderId: string, appId: str
         if (preview.bytes.byteLength > 550000) throw new OrderPreviewRequired();
         if (!["image/png", "image/jpeg", "image/webp"].includes(preview.mime_type))
             throw new PrintineApiError("This order preview format is not supported.", 422);
-        return { external_item_id: String(index), model_id: design.modelId, model_version: design.modelVersion, variant_id: design.sourceVariantId, sku: design.sku, title: item.title, quantity, design_revision: design.revision,
-            ...(asset ? { design_snapshot_reference: asset } : design.designPending ? { _checkout_design_pending: { item_index: index } } : document!.inlineDesign ? { design_snapshot: document!.inlineDesign } : { _design_snapshot_pending: { design_sha256: document!.designSha256 } }),
+        return { ...line,
+            ...(design.preparationId ? { prepared_design_id: design.preparationId } : asset ? { design_snapshot_reference: asset } : design.designPending ? { _checkout_design_pending: { item_index: index } } : document!.inlineDesign ? { design_snapshot: document!.inlineDesign } : { _design_snapshot_pending: { design_sha256: document!.designSha256 } }),
             preview: { mime_type: preview.mime_type, base64: Buffer.from(preview.bytes).toString("base64") } };
     });
     if (!items.length)
@@ -202,7 +205,7 @@ export function stageFulfillment(orderId: string, fulfillmentOrderId: string) {
         const payload = JSON.stringify(payloadForOrder(orderId, fulfillmentOrderId, appId, environment));
         if (payload.length > 3000000)
             throw new PrintineApiError("This customized order exceeds Printine's Sandbox request limit.", 422);
-        const archived = (JSON.parse(payload).items as Row[]).every(item => (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true);
+        const archived = (JSON.parse(payload).items as Row[]).every(item => item.prepared_design_id || (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true);
         db.prepare("INSERT INTO printine_order_requests(id,order_id,fulfillment_order_id,external_order_id,app_id,environment,idempotency_key,payload_json,artwork_archived_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
             .run(randomUUID(), orderId, fulfillmentOrderId, externalId, appId, environment, "fulfill_" + randomUUID(), payload, archived ? now() : null, now(), now());
         row = db.prepare("SELECT * FROM printine_order_requests WHERE fulfillment_order_id=?").get(fulfillmentOrderId) as RequestRow;
@@ -240,7 +243,7 @@ export async function submitFulfillment(orderId: string, fulfillmentOrderId?: st
             row.payload_json = JSON.stringify(staged);
             db.prepare("UPDATE printine_order_requests SET payload_json=?,updated_at=? WHERE id=? AND printine_order_id IS NULL").run(row.payload_json, now(), row.id);
         }
-        if ((staged.items as Row[]).every(item => (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true)) {
+        if ((staged.items as Row[]).every(item => item.prepared_design_id || (item.design_snapshot_reference as Row | undefined)?.artwork_archive_required === true)) {
             row.artwork_archived_at ??= now();
             db.prepare("UPDATE printine_order_requests SET artwork_archived_at=COALESCE(artwork_archived_at,?),updated_at=? WHERE id=?").run(row.artwork_archived_at, now(), row.id);
         }
@@ -388,6 +391,9 @@ export async function saveWebhookSecret(secret: string) {
     getDb().prepare("INSERT INTO printine_webhook_settings(id,app_id,environment,secret_encrypted,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id,environment=excluded.environment,secret_encrypted=excluded.secret_encrypted,updated_at=excluded.updated_at").run(connection.appId, connection.environment, encrypted, now());
     return webhookStatus();
 }
+const designedProductEvents = new Set(["product.published", "product.updated", "product.unpublished", "product.retired",
+    "product.restored", "product.access.granted", "product.access.revoked"]);
+
 export function receiveWebhook(raw: string, header: string) {
     const startedAt = Date.now(), log = webhookLogContext();
     function reject(code: string, message: string, status: number): never {
@@ -431,6 +437,14 @@ export function receiveWebhook(raw: string, header: string) {
         }
         if (event.app_id !== config.app_id || event.environment !== config.environment)
             reject("app_mismatch", "Event belongs to another App or environment.", 403);
+        if (designedProductEvents.has(String(event.type))) {
+            if (event.schema_version !== 1 || !identifier(event.event_id) || typeof event.product_id !== "string" ||
+                !/^prd_[a-zA-Z0-9_-]{1,150}$/.test(event.product_id)) reject("invalid_product_event", "Invalid designed product event.", 422);
+            Object.assign(log, { httpStatus: 200, outcome: "queued", code: "product_sync_requested",
+                message: "Verified product change notification. The store checks the current catalog state." });
+            return { received: true, eventId: String(event.event_id), product: { productId: event.product_id,
+                appId: config.app_id, environment: config.environment } };
+        }
         const data = event.data as Row;
         if (data && data.funding !== undefined && !readPrintineFunding(data)) reject("invalid_funding", "Invalid fulfillment funding projection.", 422);
         if (typeof event.event_id !== "string" || !event.event_id || event.event_id.length > 100 || typeof event.order_id !== "string" || !event.order_id || typeof event.external_order_id !== "string" || !event.external_order_id || !Number.isSafeInteger(event.order_version) || Number(event.order_version) < 1 || !data || typeof data !== "object" || Array.isArray(data) || !["created", "production", "fulfillment", "shipped", "delivered", "exception", "cancelled"].includes(String(data.status)))

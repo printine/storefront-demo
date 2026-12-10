@@ -115,7 +115,7 @@ function demoOrderSchemaReady(db: DatabaseSync): boolean {
 
 type RoutedItem = { quantity: number; designSnapshot?: { appId?: string; environment?: string } };
 
-export function allocateFulfillmentOrders(db: DatabaseSync, orderId: string, legacy = false) {
+export function allocateFulfillmentOrders(db: DatabaseSync, orderId: string, legacy = false, preparedExternalOrderId?: string) {
   const order = db.prepare(`SELECT order_no, created_at, fulfillment_status,
     fulfillment_resume_status, delivered_at FROM demo_orders WHERE id = ?`).get(orderId) as {
     order_no: string; created_at: number; fulfillment_status: string;
@@ -150,7 +150,7 @@ export function allocateFulfillmentOrders(db: DatabaseSync, orderId: string, leg
     let externalId: string | null = null;
     if (group.provider === "printine") {
       printineIndex += 1;
-      externalId = request ? (JSON.parse(request.payload_json) as { external_order_id: string }).external_order_id : `${order.order_no}-P${printineIndex}`;
+      externalId = request ? (JSON.parse(request.payload_json) as { external_order_id: string }).external_order_id : preparedExternalOrderId ?? `${order.order_no}-P${printineIndex}`;
     }
     const review = legacy && mixed && group.provider === "store" &&
       (order.fulfillment_status === "fulfilled" || order.delivered_at !== null);

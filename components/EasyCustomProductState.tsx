@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import type { PrintineSemiRendererHandle } from "@printine/pod-editor";
-import { absoluteEasyResources, easyDesignData, easyDesignFields, easyFieldTargets, easyFieldOptions, easyImagePatch, patchEasyObject, mergeEasyInteraction, validateEasyDesignPatch, canSetEasyBackground, type EasyDesignField, type EasyPreviewContext, type EasyDesignData } from "@/lib/easy-preview";
+import { absoluteEasyResources, approvedEasyBackground, easyDesignData, easyDesignFields, easyFieldTargets, easyFieldOptions, easyImagePatch, easySyncKey, patchEasyObject, mergeEasyInteraction, validateEasyDesignPatch, canSetEasyBackground, type EasyDesignField, type EasyPreviewContext, type EasyDesignData } from "@/lib/easy-preview";
 import { easyCustomizationContextUrl } from "@/lib/easy-product-details";
 
 export type EasyCustomState = {
@@ -121,7 +121,7 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     const field = fields.find(item => item.id === selected.id && item.placementId === selected.placementId);
     if (!field || !context) throw new Error("This element cannot be personalized.");
     validateEasyDesignPatch(field, changes);
-    const id = String(field.config.syncKey || `${field.placementId}:${field.id}`);
+    const id = easySyncKey(field) || `${field.placementId}:${field.id}`;
     const failed = failedEdits.current.get(id);
     const previous = pendingEdits.current.get(id) ?? failed?.changes;
     if (!failed && Object.entries(changes).every(([key, value]) => (previous && key in previous ? previous[key] : field.object[key]) === value)) return;
@@ -136,7 +136,8 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
     setPendingChanges(count => count + 1);
     try {
       // First text edit prepares only the fitting canvas, not an original-design mockup.
-      const textEditor = field.type === "text" ? await textRenderer() : null;
+      const fitsText = field.type === "text" && ["text", "fontFamily"].some(key => key in changes);
+      const textEditor = fitsText ? await textRenderer() : null;
       let image: HTMLImageElement | null = null;
       if (field.type === "image" && typeof changes.src === "string" && !easyFieldOptions(field).length) {
         image = new Image(); image.src = changes.src; await image.decode();
@@ -154,7 +155,7 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
         let next = previous[variantId] ?? designData;
         for (const target of targets) {
           // Each synchronized text may need different fitted geometry.
-          const targetField = { ...field, id: String(target.object.id), placementId: target.placementId, config: { ...field.config, syncKey: undefined } };
+          const targetField = { ...field, id: String(target.object.id), placementId: target.placementId, linked: undefined };
           next = patchEasyObject(next, targetField, fitted.get(`${target.placementId}:${String(target.object.id)}`)!);
         }
         return { ...previous, [variantId]: next };
@@ -189,7 +190,7 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   }
   function setBackground(color: string) {
     if (cartPending) return;
-    const config = context?.designReference.background_customized;
+    const config = approvedEasyBackground(context);
     if (!canSetEasyBackground(config, color)) return;
     if (Object.values(designData).every(view => (view.color || "") === color)) return;
     setDocuments(previous => ({ ...previous, [variantId]: Object.fromEntries(Object.entries(previous[variantId] ?? designData).map(([id, state]) => [id, { ...state, color }])) }));
@@ -203,14 +204,14 @@ export function EasyCustomProductState({ productId, workId, workRevision, modelI
   function applyMovement(view: Record<string, unknown>) {
     if (cartPending || pendingChanges || failedChanges) return;
     if (!moving || moving.config.moveable !== true) return;
-    const merged = mergeEasyInteraction(designData[moving.placementId], view);
+    const merged = mergeEasyInteraction(designData[moving.placementId], view, moving);
     if (JSON.stringify(merged) === JSON.stringify(designData[moving.placementId])) return;
     sequence.current++;
     pendingEdits.current.clear();
     failedEdits.current.clear(); updateFailedEdits();
     setDocuments(previous => {
       const document = previous[variantId] ?? designData;
-      return { ...previous, [variantId]: { ...document, [moving.placementId]: mergeEasyInteraction(document[moving.placementId], view) } };
+      return { ...previous, [variantId]: { ...document, [moving.placementId]: mergeEasyInteraction(document[moving.placementId], view, moving) } };
     });
     setRevisions(previous => ({ ...previous, [variantId]: (previous[variantId] ?? 0) + 1 }));
     setEdited(previous => ({ ...previous, [variantId]: true }));

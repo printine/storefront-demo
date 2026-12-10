@@ -1,3 +1,4 @@
+import { prepareEasyOrderArchives, prepareReadyOrderDesigns } from "@/lib/server/designed-order-preparations";
 import { after, type NextRequest } from "next/server";
 import { createDemoOrder } from "@/lib/server/demo-orders";
 import { resumeCheckoutFulfillment } from "@/lib/server/checkout-fulfillment-jobs";
@@ -29,9 +30,11 @@ export async function POST(request: NextRequest) {
     // Accepted retries must use the original frozen order, even after the source work is retired.
     const existing = typeof body.idempotencyKey === "string" && getDb().prepare("SELECT id FROM demo_orders WHERE idempotency_key=?").get(body.idempotencyKey);
     const easyDesigns = existing ? undefined : prepareEasyOrderDesignsLocal(body.cart, owners);
+    const readyDesigns = existing ? undefined : await prepareReadyOrderDesigns(body);
+    const easyArchives = await prepareEasyOrderArchives(body, easyDesigns, owners);
     const preparedAt = performance.now();
     const saved = createDemoOrder(body as Parameters<typeof createDemoOrder>[0], customerFromRequest(request)?.id ?? null, owners, easyDesigns,
-      stripeCheckoutEnabled() ? { awaitPayment: "stripe" } : {});
+      { readyDesigns, easyArchives, ...(stripeCheckoutEnabled() ? { awaitPayment: "stripe" as const } : {}) });
     const savedAt = performance.now();
     let checkoutUrl: string | undefined;
     let checkoutSessionId: string | undefined, checkoutReturnState: string | undefined;

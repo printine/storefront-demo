@@ -9,10 +9,15 @@ export type EasyPreviewContext = {
   store: { productId: string; variantId: string }; basePlate: BasePlate;
   previewViews: { viewId: string; renderId: number; name: string }[];
   designReference: { design_data: EasyDesignData; background_customized?: Row };
+  capabilities: { editable: boolean };
+  customization: { fields: unknown[]; background?: boolean };
 };
+type Permission = "edit" | "font" | "color" | "replace" | "move" | "resize" | "rotate";
 export type EasyDesignField = {
-  id: string; placementId: string; areaName: string; type: "text" | "image";
+  id: string; placementId: string; areaName: string; type: "text" | "image" | "svg";
   label: string; object: Row; config: Row; originalText?: string;
+  permissions: Partial<Record<Permission, boolean>>;
+  linked?: { id: string; placementId: string }[];
 };
 const record = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
@@ -46,42 +51,69 @@ export function printableEasyData(data: EasyDesignData): EasyDesignData {
     Array.isArray(state.objects) && state.objects.length > 0 || typeof state.color === "string" && Boolean(state.color)));
 }
 
-/** Match Designer Center: saved customConfig defines controls, independently of public rule fields. */
-export function easyDesignFields(context: EasyPreviewContext, data = context.designReference.design_data): EasyDesignField[] {
-  const candidates: { placementId: string; object: Row }[] = [];
-  const visit = (nodes: unknown, placementId: string) => {
-    if (!Array.isArray(nodes)) return;
-    for (const object of nodes) if (record(object)) { candidates.push({ placementId, object }); visit(object.objects, placementId); }
-  };
-  for (const [id, state] of Object.entries(context.designReference.design_data)) visit(state.objects, id);
+const editablePermissions = {
+  text: ["edit", "font", "color", "move", "resize", "rotate"],
+  image: ["replace", "move", "resize", "rotate"],
+  svg: ["color", "move", "resize", "rotate"],
+} satisfies Record<EasyDesignField["type"], Permission[]>;
+
+export function easyDesignFields(context: EasyPreviewContext, data = context.designReference.design_data, collapseLinked = true): EasyDesignField[] {
+  if (context.capabilities?.editable !== true || !Array.isArray(context.customization?.fields)) return [];
   const fields: EasyDesignField[] = [];
-  const synced = new Set<string>();
-  for (const { placementId, object } of candidates) {
-    if (typeof object.id !== "string" || !record(object.customConfig) || typeof object.type !== "string") continue;
-    const type = object.type === "image" ? "image" : object.type.toLowerCase().includes("text") ? "text" : null;
-    if (!type) continue;
-    const config = object.customConfig;
-    if (config.syncKey) {
-      const key = String(config.syncKey);
-      if (synced.has(key)) continue;
-      synced.add(key);
-    }
-    const current = easyObjects(data[placementId]?.objects).find(item => item.id === object.id) ?? object;
+  const seen = new Set<string>();
+  for (const rule of context.customization.fields) {
+    if (!record(rule) || typeof rule.layer_id !== "string" || typeof rule.placementId !== "string" ||
+      typeof rule.label !== "string" || !record(rule.permissions) ||
+      rule.type !== "text" && rule.type !== "image" && rule.type !== "svg") continue;
+    const { type, placementId, layer_id: id } = rule;
+    const matches = easyObjects(context.designReference.design_data[placementId]?.objects).filter(node => String(node.id) === id);
+    if (seen.has(id) || matches.length !== 1) return [];
+    seen.add(id);
+    const object = matches[0];
+    const name = String(object.type).toLowerCase();
+    const kind = ["text", "i-text", "itext", "textbox", "advanced-i-text"].includes(name) ? "text" :
+      object.sourceType === "svg" || object.clip ? "svg" : name === "image" ? "image" : null;
+    if (kind !== type && !(kind === "svg" && type === "image")) return [];
+    const flags = rule.permissions;
+    const permissions = Object.fromEntries(editablePermissions[type].map(key => [key, flags[key] === true]));
+    if (kind === "svg" && type === "image") permissions.replace = false;
+    if (type === "text" && (!Number.isSafeInteger(rule.max_length) || Number(rule.max_length) < 1 || Number(rule.max_length) > 500)) permissions.edit = false;
+    if (!Object.values(permissions).some(Boolean)) continue;
+    const original = record(object.customConfig) ? object.customConfig : {};
+    const config = {
+      ...original,
+      ...(type === "text" && permissions.edit ? { maxCount: rule.max_length } : { maxCount: undefined }),
+      moveable: Boolean(permissions.move || permissions.resize || permissions.rotate),
+    };
+    const current = easyObjects(data[placementId]?.objects).find(item => String(item.id) === id) ?? object;
     const area = context.basePlate.areas.find(item => item.name === placementId);
     fields.push({
-      id: object.id, type, label: String(config.name || object.name || object.text || "Custom element"),
-      placementId, areaName: area?.display_name || placementId, object: current, config,
+      id, type, label: rule.label, placementId, areaName: area?.display_name || placementId, object: current, config, permissions,
       originalText: typeof object.text === "string" ? object.text : undefined
     });
   }
-  return fields;
+  if (!collapseLinked) return fields;
+  const groups = new Map<string, EasyDesignField>();
+  for (const field of fields) {
+    const key = easySyncKey(field) || JSON.stringify([field.placementId, field.id]);
+    const existing = groups.get(key);
+    if (existing) existing.linked?.push({ id: field.id, placementId: field.placementId });
+    else groups.set(key, { ...field, linked: [{ id: field.id, placementId: field.placementId }] });
+  }
+  return [...groups.values()];
+}
+
+export function easySyncKey(field: EasyDesignField): string | null {
+  if (typeof field.config.syncKey !== "string" || !field.config.syncKey) return null;
+  return JSON.stringify([field.type, field.config.syncKey, field.permissions,
+    field.config.maxCount, easyFieldOptions(field), easyFontChoices(field)]);
 }
 
 export function easyObjects(nodes: unknown): Row[] {
   return Array.isArray(nodes) ? nodes.filter(record).flatMap(node => [node, ...easyObjects(node.objects)]) : [];
 }
 export function easyFieldOptions(field: EasyDesignField): Row[] {
-  return Array.isArray(field.config.options) ? field.config.options.filter(record) : [];
+  return field.config.enableOption !== false && Array.isArray(field.config.options) ? field.config.options.filter(record) : [];
 }
 export function easyTextOptions(field: EasyDesignField): string[] {
   const configured = easyFieldOptions(field).filter(option => typeof option.value === 'string');
@@ -112,8 +144,11 @@ export function canSetEasyBackground(config: unknown, color: string): boolean {
   return settings.enabled && (color === "" || /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(color) &&
     (settings.custom || settings.colors.some(preset => easyPickerColor(preset) === easyPickerColor(color))));
 }
+export function approvedEasyBackground(context: EasyPreviewContext | null | undefined) {
+  return context?.capabilities?.editable === true && context.customization?.background === true ? context.designReference.background_customized : undefined;
+}
 export function easyFontChoices(field: EasyDesignField): { label: string; patch: Row }[] {
-  if (field.config.enableOptionalFont !== true || !Array.isArray(field.config.optionalFontList)) return [];
+  if (!field.permissions.font || field.config.enableOptionalFont !== true || !Array.isArray(field.config.optionalFontList)) return [];
   return field.config.optionalFontList.filter(record).flatMap(font => {
     if (typeof font.family !== "string" || !Array.isArray(font.files)) return [];
     return font.files.filter(record).map(file => ({
@@ -123,10 +158,8 @@ export function easyFontChoices(field: EasyDesignField): { label: string; patch:
   });
 }
 export function easyFieldTargets(data: EasyDesignData, field: EasyDesignField) {
-  return Object.entries(data).flatMap(([placementId, state]) => easyObjects(state.objects)
-    .filter(object => placementId === field.placementId && object.id === field.id ||
-      field.config.syncKey && record(object.customConfig) && object.customConfig.syncKey === field.config.syncKey)
-    .map(object => ({ placementId, object })));
+  return (field.linked ?? [field]).flatMap(({ placementId, id }) => easyObjects(data[placementId]?.objects)
+    .filter(object => String(object.id) === id).map(object => ({ placementId, object })));
 }
 /** Controls can only apply changes offered by the saved configuration. */
 export function validateEasyDesignPatch(field: EasyDesignField, changes: Row): void {
@@ -134,20 +167,20 @@ export function validateEasyDesignPatch(field: EasyDesignField, changes: Row): v
   const fonts = easyFontChoices(field);
   const allowed = new Set<string>();
   if (field.type === "text") {
-    allowed.add("text");
+    if (field.permissions.edit) allowed.add("text");
     if (changes.text !== undefined && (typeof changes.text !== "string" ||
-      Number(field.config.maxCount) > 0 && changes.text.length > Number(field.config.maxCount) ||
+      Number(field.config.maxCount) > 0 && [...changes.text].length > Number(field.config.maxCount) ||
       options.length > 0 && !easyTextOptions(field).includes(String(changes.text)))) throw new Error("Choose a configured text option.");
     if (fonts.length) {
       ["fontFamily", "fontWeight", "fontStyle", "fontPath"].forEach(key => allowed.add(key));
       if ("fontFamily" in changes && !fonts.some(font => Object.keys(font.patch).every(key => font.patch[key] === changes[key]))) throw new Error("Choose a configured font.");
     }
-  } else {
+  } else if (field.permissions.replace) {
     ["src", "originSrc", "fullSizeSrc", "thumbnailScale"].forEach(key => allowed.add(key));
     if ("src" in changes && (typeof changes.src !== "string" || !changes.src)) throw new Error("Choose an image.");
     if ("src" in changes && options.length && !options.some(option => option.value === changes.src)) throw new Error("Choose a configured image option.");
   }
-  if (field.object.sourceType === "svg" || field.type === "text" && field.config.enableColor === true) allowed.add("fill");
+  if (field.permissions.color) allowed.add("fill");
   if ("fill" in changes && (typeof changes.fill !== "string" || !/^#[a-f0-9]{6}$/i.test(changes.fill))) throw new Error("Choose a valid color.");
   if (Object.keys(changes).some(key => !allowed.has(key))) throw new Error("This change is not configured for the element.");
 }
@@ -161,8 +194,9 @@ export function easyInitialValues(fields: EasyDesignField[]) {
 }
 
 export function patchEasyObject(data: EasyDesignData, field: EasyDesignField, changes: Row): EasyDesignData {
+  const targets = new Set((field.linked ?? [field]).map(({ placementId, id }) => JSON.stringify([placementId, id])));
   const patch = (nodes: unknown[], placementId: string): unknown[] => nodes.map(node => !record(node) ? node :
-    placementId === field.placementId && node.id === field.id || field.config.syncKey && record(node.customConfig) && node.customConfig.syncKey === field.config.syncKey
+    targets.has(JSON.stringify([placementId, String(node.id)]))
       ? { ...node, ...changes } : Array.isArray(node.objects) ? { ...node, objects: patch(node.objects, placementId) } : node);
   if (!data[field.placementId]) throw new Error("The design element is unavailable.");
   return Object.fromEntries(Object.entries(data).map(([placementId, state]) => {
@@ -171,24 +205,40 @@ export function patchEasyObject(data: EasyDesignData, field: EasyDesignField, ch
   }));
 }
 
-export function mergeEasyInteraction(previous: Row, interaction: Row): Row {
+export function easyInteractionView(view: Row, field: EasyDesignField): Row {
+  const { permissions } = field;
+  const objects = Array.isArray(view.objects) ? view.objects.map(node => {
+    if (!record(node)) return node;
+    const selected = String(node.id) === field.id;
+    const original = record(node.customConfig) ? node.customConfig : {};
+    return { ...node, customConfig: { ...original, moveable: selected },
+      lockMovementX: !selected || !permissions.move, lockMovementY: !selected || !permissions.move,
+      lockScalingX: !selected || !permissions.resize, lockScalingY: !selected || !permissions.resize,
+      lockRotation: !selected || !permissions.rotate, lockScalingFlip: true };
+  }) : [];
+  return { ...view, objects };
+}
+
+export function mergeEasyInteraction(previous: Row, interaction: Row, field: EasyDesignField): Row {
   const before = record(previous.workspaceMetadata) ? previous.workspaceMetadata : null;
   const after = record(interaction.workspaceMetadata) ? interaction.workspaceMetadata : null;
   const ratio = before && after ? Math.min(Number(after.width) / Number(before.width), Number(after.height) / Number(before.height)) : 1;
   const convert = before && after && Number.isFinite(ratio) && ratio > 0;
-  const incoming = new Map(easyObjects(interaction.objects).map(object => [object.id, object]));
-  const transforms = ["left", "top", "scaleX", "scaleY", "angle", "flipX", "flipY", "skewX", "skewY"];
+  const incoming = easyObjects(interaction.objects).find(object => String(object.id) === field.id);
+  if (!incoming) return previous;
   const patch = (nodes: unknown[]): unknown[] => nodes.map(node => {
     if (!record(node)) return node;
-    const moved = incoming.get(node.id);
-    if (!moved || !record(node.customConfig) || node.customConfig.moveable !== true) return node;
+    if (String(node.id) !== field.id) return Array.isArray(node.objects) ? { ...node, objects: patch(node.objects) } : node;
     const result = { ...node };
-    for (const key of transforms) if (moved[key] !== undefined) result[key] = moved[key];
-    if (convert) {
-      result.left = Number(before.centerX) + (Number(result.left) - Number(after.centerX)) / ratio;
-      result.top = Number(before.centerY) + (Number(result.top) - Number(after.centerY)) / ratio;
-      result.scaleX = Number(result.scaleX) / ratio; result.scaleY = Number(result.scaleY) / ratio;
+    if (field.permissions.move && typeof incoming.left === "number" && typeof incoming.top === "number") {
+      result.left = convert ? Number(before.centerX) + (incoming.left - Number(after.centerX)) / ratio : incoming.left;
+      result.top = convert ? Number(before.centerY) + (incoming.top - Number(after.centerY)) / ratio : incoming.top;
     }
+    if (field.permissions.resize && typeof incoming.scaleX === "number" && typeof incoming.scaleY === "number") {
+      result.scaleX = incoming.scaleX / (convert ? ratio : 1);
+      result.scaleY = incoming.scaleY / (convert ? ratio : 1);
+    }
+    if (field.permissions.rotate && typeof incoming.angle === "number") result.angle = incoming.angle;
     return result;
   });
   const rest = { ...previous }; delete rest.object;

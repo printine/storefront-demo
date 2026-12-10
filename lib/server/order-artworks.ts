@@ -86,7 +86,8 @@ export function collectOrderArtworks(db: DatabaseSync, snapshot: Row, owner: Cus
     faces: faceIds.map(id => {
       const area = areas.find(candidate => candidate.id === id), layout = record(data[id]) ? data[id] : {};
       const objects = Array.isArray(layout.objects) ? layout.objects : [];
-      const hasDesign = objects.length > 0 || Boolean(layout.backgroundImage) || typeof layout.background === "string" && !["", "transparent"].includes(layout.background);
+      const hasDesign = objects.length > 0 || Boolean(layout.backgroundImage) || [layout.background, layout.color]
+        .some(color => typeof color === "string" && !["", "transparent"].includes(color));
       return { placement_id: id, name: String(area?.name || area?.code || id),
         width_mm: typeof area?.widthMm === "number" ? area.widthMm : null,
         height_mm: typeof area?.heightMm === "number" ? area.heightMm : null,

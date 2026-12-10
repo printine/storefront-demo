@@ -16,7 +16,7 @@ export function EasyAddToCart({ state, disabled = false }: { state: EasyCustomSt
   const [failure, setFailure] = useState("");
   const [addedKey, setAddedKey] = useState("");
   const key = `${state.variantId}:${state.modelVariantId ?? ""}:${state.revision}:${state.preview?.viewId ?? ""}`;
-  const ready = Boolean(state.context && state.preview && !state.loading && !state.error && !state.pendingChanges && !state.moving && !disabled);
+  const ready = Boolean(state.context?.capabilities?.editable && state.preview && !state.loading && !state.error && !state.pendingChanges && !state.moving && !disabled);
   async function add() {
     if (!ready || busy.current || !state.context || !state.preview) return;
     busy.current = true; state.setCartPending(true); setFailure("");
