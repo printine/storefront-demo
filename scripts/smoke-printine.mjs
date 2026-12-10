@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { hashPassword } from '../lib/server/password.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'printine-smoke-'));
 const dbPath = join(temp, 'store.sqlite');
 const key = 'pk_dev_smoke_test_key_1234567890';
 const token = randomBytes(32).toString('base64url');
+const password = randomBytes(24).toString('base64url');
 const probe = createServer();
 await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
 const appPort = probe.address().port;
@@ -22,9 +24,9 @@ const replacement = { ...model, id: 'model-replacement', name: 'Replacement Mode
 const zeroVariantModel = { ...model, id: 'model-zero-variants', name: 'Model Without Variants', publishedVersion: 5, variants: [] };
 const design = { id: 'design-smoke', modelId: 'model-smoke', title: 'Designer Sample', revision: 2, mode: 'ready_to_buy', designer: { name: 'Ada' }, previewUrl: '/v1/design-products/design-smoke/preview' };
 const easyDesign = { ...design, id: 'design-easy-smoke', title: 'Personalized Sample', mode: 'easy_customize', customization: { fields: [
-  { layer_id: 'name', type: 'text', label: 'Your name', max_length: 24, permissions: { edit: true, color: true, font: false, move: false, resize: false } },
-  { layer_id: 'photo', type: 'image', label: 'Your photo', permissions: { replace: true, move: false, resize: false, rotate: false, delete: false } },
-  { layer_id: 'locked', type: 'text', label: 'Locked caption', max_length: 50, permissions: { edit: false, font: false, color: false, move: false, resize: false } },
+  { placementId: 'front', layer_id: 'name', type: 'text', label: 'Your name', max_length: 24, permissions: { edit: true, color: true, font: false, move: false, resize: false } },
+  { placementId: 'front', layer_id: 'photo', type: 'image', label: 'Your photo', permissions: { replace: true, move: false, resize: false, rotate: false, delete: false } },
+  { placementId: 'front', layer_id: 'locked', type: 'text', label: 'Locked caption', max_length: 50, permissions: { edit: false, font: false, color: false, move: false, resize: false } },
 ] } };
 easyDesign.modelVersion = 3;
 easyDesign.model = { id: model.id, frozenVersion: 3, name: model.name, specifications: model.specs,
@@ -57,10 +59,10 @@ const gateway = createServer((req, res) => {
   if (url.pathname === '/v1/models/model-smoke' && available) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(model)); return; }
   if (url.pathname === '/v1/design-products/design-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(design)); return; }
   if (url.pathname === '/v1/design-products/design-easy-smoke') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(easyDesign)); return; }
-  if (url.pathname === '/v1/design-products/design-easy-smoke/customization-context' && url.searchParams.get('revision') === '2') {
+  if (url.pathname === '/v1/design-products/design-easy-smoke/customization-context' && url.searchParams.get('revision') === String(easyDesign.revision)) {
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(easyContext)); return;
   }
-  if (url.pathname.startsWith('/v1/design-products/design-easy-smoke/customization-assets/') && url.searchParams.get('revision') === '2') {
+  if (url.pathname.startsWith('/v1/design-products/design-easy-smoke/customization-assets/') && url.searchParams.get('revision') === String(easyDesign.revision)) {
     res.setHeader('Content-Type', 'image/webp'); res.end(image); return;
   }
   if (url.pathname.endsWith('/cover') || url.pathname.endsWith('/preview')) { res.setHeader('Content-Type', 'image/webp'); res.end(image); return; }
@@ -71,26 +73,34 @@ const gatewayPort = gateway.address().port;
 const db = new DatabaseSync(dbPath);
 db.exec(readFileSync('db/schema.sql', 'utf8'));
 const now = Math.floor(Date.now() / 1000);
-db.prepare("INSERT INTO admin_users (id,name,email,password_hash,role,created_at,updated_at) VALUES ('owner','Smoke Owner','smoke@example.com','unused','owner',?,?)").run(now, now);
+db.prepare("INSERT INTO admin_users (id,name,email,password_hash,role,created_at,updated_at) VALUES ('owner','Smoke Owner','smoke@example.com',?,'owner',?,?)").run(hashPassword(password), now, now);
 db.prepare("INSERT INTO admin_sessions (token_hash,user_id,created_at,expires_at) VALUES (?, 'owner', ?, ?)").run(createHash('sha256').update(token).digest('hex'), now, now + 3600);
 db.prepare("INSERT INTO store_products (id,source_kind,customization_mode,source_id,source_version,title,slug,status,created_at,updated_at) VALUES ('prd_legacy_zero','model','full_custom','model-legacy',1,'Legacy Model','legacy-model','draft',?,?)").run(now, now);
 db.close();
-const child = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(appPort)], { env: { ...process.env, PRINTINE_DB_PATH: dbPath, PRINTINE_API_BASE_URL: `http://127.0.0.1:${gatewayPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(appPort)], { env: { ...process.env, PRINTINE_CREDENTIAL_ACTIVE_KEY_VERSION: "v1", PRINTINE_CREDENTIAL_PREVIOUS_KEYS: "", PRINTINE_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("hex"), PRINTINE_DB_PATH: dbPath, PRINTINE_API_BASE_URL: `http://127.0.0.1:${gatewayPort}` }, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
 child.stdout.on('data', chunk => serverLog += chunk);
 child.stderr.on('data', chunk => serverLog += chunk);
-async function call(path, method = 'GET', body, auth = true) {
-  const response = await fetch(base + path, { method, headers: { ...(auth ? { Cookie: `printine_admin_session=${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' ? { 'x-printine-request': '1' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function call(path, method = 'GET', body, auth = true, extraHeaders = {}) {
+  const response = await fetch(base + path, { method, headers: { ...(auth ? { Cookie: `printine_admin_session=${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' ? { 'x-printine-request': '1' } : {}), ...extraHeaders }, body: body ? JSON.stringify(body) : undefined });
   const type = response.headers.get('content-type') || '';
   const data = type.includes('application/json') ? await response.json() : await response.text();
   return { status: response.status, data };
+}
+async function connect(apiKey) {
+  const verified = await call('/api/admin/settings/credentials/reauth', 'POST', { scope: 'printine', password });
+  assert.equal(verified.status, 200);
+  return call('/api/admin/printine/connection', 'POST', { action: 'connect', apiKey }, true, {
+    'x-printine-credential-authorization': verified.data.authorization,
+  });
 }
 try {
   for (let attempt = 0; attempt < 60; attempt++) { try { if ((await fetch(base + '/api/admin/printine/connection')).status === 401) break; } catch {} await new Promise(resolve => setTimeout(resolve, 250)); }
   assert.equal((await call('/api/admin/printine/connection', 'GET', undefined, false)).status, 401);
   assert.equal((await call('/api/admin/printine/connection')).data.connected, false);
-  assert.equal((await call('/api/admin/printine/connection', 'POST', { action: 'connect', apiKey: 'bad_bad_bad_bad_bad' })).status, 401);
-  const connected = await call('/api/admin/printine/connection', 'POST', { action: 'connect', apiKey: key });
+  assert.equal((await call('/api/admin/printine/connection', 'POST', { action: 'connect', apiKey: key })).status, 403);
+  assert.equal((await connect('bad_bad_bad_bad_bad')).status, 401);
+  const connected = await connect(key);
   assert.equal(connected.status, 200);
   assert.equal(connected.data.appId, 'app_smoke');
   assert.ok(!JSON.stringify(connected.data).includes(key));
@@ -112,38 +122,53 @@ try {
   assert.equal(easyImported.status, 201, JSON.stringify(easyImported.data));
   assert.equal(easyImported.data.product.customizationMode, 'easy_customize');
   assert.equal((await call(`/api/admin/products/${easyImported.data.product.id}`, 'PATCH', { status: 'published', variants: easyImported.data.product.variants.map(variant => ({ id: variant.id, title: variant.title, sku: variant.sku, priceCents: 1900 })) })).status, 200);
-  const easyPage = await fetch(`${base}/products/printine/${easyImported.data.product.id}`);
-  assert.equal(easyPage.status, 200);
-  const easyHtml = await easyPage.text();
-  assert.ok(easyHtml.includes('Personalize this design'));
-  assert.ok(easyHtml.includes('Your name'));
-  assert.ok(easyHtml.includes('maxLength="24"'));
-  assert.ok(easyHtml.includes('Your photo'));
-  assert.ok(easyHtml.includes('Locked'));
-  assert.ok(easyHtml.includes('Preview unavailable. Changes are not saved.'));
-  assert.equal((easyHtml.match(/<textarea\b/g) ?? []).length, 1);
-  assert.ok(!easyHtml.includes(key));
-  assert.ok(easyHtml.includes('Model specifications'));
-  assert.ok(!easyHtml.includes('Approved 🌈 name')); // The template is not a product-page prop.
   const contextUrl = `/api/store/customization-context?productId=${easyImported.data.product.id}&variantId=${easyImported.data.product.variants[0].id}`;
   const editor = await call(contextUrl, 'GET', undefined, false);
   assert.equal(editor.status, 200, JSON.stringify(editor.data));
+  const easyUrl = `${base}/products/printine/${easyImported.data.product.slug}`;
+  const easyPage = await fetch(easyUrl);
+  assert.equal(easyPage.status, 200);
+  const easyHtml = await easyPage.text();
+  // The shell streams before the editor hydrates. Only the checked, approved template is bootstrapped.
+  assert.match(easyHtml, /aria-label="Loading personalization"/);
+  assert.ok(!easyHtml.includes(key));
+  assert.match(easyHtml, /Personalized Sample/);
+  assert.equal(editor.data.model.specifications[0].name, 'Size');
+  assert.ok(!easyHtml.includes(easyAsset('photo'))); // Public editor gets the localized asset URL.
+  assert.deepEqual(editor.data.approvedCustomization.fields, easyDesign.customization.fields);
+  assert.deepEqual(editor.data.customization.fields.map(({ layer_id, permissions }) => [layer_id, permissions.edit || permissions.replace || false]), [
+    ['name', true], ['photo', true], ['locked', false],
+  ]);
+  assert.equal(editor.data.customization.fields[0].max_length, 24);
+  assert.equal(editor.data.capabilities.editable, true);
   assert.equal(editor.data.modelVersion, 3);
   assert.equal(editor.data.productInfo.price, 19);
-  assert.equal(editor.data.store.sourceVariantId, null);
+  assert.equal(editor.data.store.sourceVariantId, model.variants[0].id);
   assert.equal(editor.data.designReference.design_data.front.objects[0].left, 1.23456789);
   assert.equal(editor.data.designReference.design_data.front.objects[0].text, 'Approved 🌈 name');
   assert.equal(editor.data.capabilities.checkout, false);
+  const selected = await call(`${contextUrl}&modelVariantId=${model.variants[0].id}`, 'GET', undefined, false);
+  assert.equal(selected.status, 200);
+  assert.equal(selected.data.capabilities.checkout, true);
   const approvedPhoto = await fetch(base + editor.data.designReference.design_data.front.objects[1].src);
   assert.equal(approvedPhoto.status, 200);
   assert.deepEqual(Buffer.from(await approvedPhoto.arrayBuffer()), image);
   easyDesign.customizationContext.editable = false;
-  const readonlyPage = await (await fetch(`${base}/products/printine/${easyImported.data.product.id}`)).text();
-  assert.ok(readonlyPage.includes('Personalization settings need review.'));
-  assert.equal((readonlyPage.match(/<textarea\b/g) ?? []).length, 0);
+  easyContext.editable = false;
+  const readonly = await call(contextUrl, 'GET', undefined, false);
+  assert.equal(readonly.status, 200);
+  assert.equal(readonly.data.capabilities.editable, false);
   easyDesign.customizationContext.editable = true;
+  easyContext.editable = true;
   easyDesign.revision++;
-  assert.equal((await fetch(`${base}/products/printine/${easyImported.data.product.id}`)).status, 404);
+  const stalePage = await fetch(easyUrl);
+  const staleHtml = await stalePage.text();
+  // Next can surface notFound in the stream after sending headers.
+  assert.ok(stalePage.status === 404 || (stalePage.status === 200 && staleHtml.includes('NEXT_HTTP_ERROR_FALLBACK;404')));
+  assert.ok(!staleHtml.includes('Approved 🌈 name'));
+  assert.equal((await call(contextUrl, 'GET', undefined, false)).status, 404);
+  const stalePhoto = await fetch(base + editor.data.designReference.design_data.front.objects[1].src);
+  assert.equal(stalePhoto.status, 404);
   easyDesign.revision--;
 
   // A detail-page guest has no Full Custom draft: upload issues private ownership.
@@ -210,7 +235,10 @@ try {
   assert.equal(zeroPriced.status, 200, JSON.stringify(zeroPriced.data));
   assert.equal(zeroPriced.data.product.variants[0].sku, 'STORE-ZERO');
   assert.equal(zeroPriced.data.product.variants[0].compareAtCents, 2800);
-  const defaultDetail = await (await fetch(`${base}/products/printine/${zero.data.product.id}`)).text();
+  const defaultPage = await fetch(`${base}/products/printine/${zeroPriced.data.product.slug}`);
+  assert.equal(defaultPage.status, 200);
+  const defaultDetail = await defaultPage.text();
+  assert.match(defaultDetail, /Model Without Variants/);
   assert.ok(defaultDetail.includes('Cotton'));
   assert.ok(defaultDetail.includes('Digital print'));
   assert.ok(defaultDetail.includes('120 g')); // Source units belong in the editable value, not a third merchant field.
@@ -243,9 +271,13 @@ try {
   assert.ok(shopPage.includes('/products/printine/live-printine-model'));
   assert.equal((await fetch(`${base}/products/printine/live-printine-model`)).status, 200);
   const idRedirect = await fetch(`${base}/products/printine/${id}`, { redirect: 'manual' });
-  assert.equal(idRedirect.status, 307);
-  assert.equal(new URL(idRedirect.headers.get('location'), base).pathname, '/products/printine/live-printine-model');
-  const detailResponse = await fetch(`${base}/products/printine/${id}`);
+  if (idRedirect.status === 307) {
+    assert.equal(new URL(idRedirect.headers.get('location'), base).pathname, '/products/printine/live-printine-model');
+  } else {
+    assert.equal(idRedirect.status, 200);
+    assert.match(await idRedirect.text(), /NEXT_REDIRECT;[^;]+;\/products\/printine\/live-printine-model;307/);
+  }
+  const detailResponse = await fetch(`${base}/products/printine/live-printine-model`);
   assert.equal(detailResponse.status, 200);
   const detailHtml = await detailResponse.text();
   assert.ok(detailHtml.includes('Merchant knit'));
@@ -290,10 +322,27 @@ try {
   assert.equal((await call(`/api/admin/products/${manual.data.product.id}`, 'DELETE', { confirmName: 'Manual smoke' })).status, 200);
   const refreshed = await call(`/api/admin/products/${importedDesign.data.product.id}/refresh-design`, 'POST');
   assert.equal(refreshed.status, 200);
+  const replacementUrl = `${base}/products/printine/live-printine-model`;
+  const replacementMediaUrl = `${base}/api/store/printine-images/${id}`;
+  assert.equal((await fetch(replacementUrl)).status, 200);
+  assert.equal((await fetch(replacementMediaUrl)).status, 200);
   available = false;
-  assert.equal((await fetch(`${base}/products/printine/${imported.data.product.id}`)).status, 404);
-  assert.equal((await fetch(`${base}/api/store/printine-images/${imported.data.product.id}`)).status, 404);
-  assert.ok(!(await (await fetch(base + '/shop')).text()).includes('Replacement Model'));
+  const withdrawn = await fetch(replacementUrl);
+  const withdrawnHtml = await withdrawn.text();
+  assert.ok(withdrawn.status === 404 || (withdrawn.status === 200 && withdrawnHtml.includes('NEXT_HTTP_ERROR_FALLBACK;404')));
+  assert.ok(!withdrawnHtml.includes('Replacement Model'));
+  const withdrawnMedia = await fetch(replacementMediaUrl);
+  assert.equal(withdrawnMedia.status, 404);
+  assert.equal(withdrawnMedia.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await withdrawnMedia.arrayBuffer()).byteLength, 0);
+  // Catalog cards use the local merchant listing. A live source withdrawal denies detail and media immediately.
+  const catalog = await fetch(base + '/shop');
+  assert.equal(catalog.status, 200);
+  const catalogHtml = await catalog.text();
+  assert.match(catalogHtml, /Replacement Model/);
+  assert.match(catalogHtml, /\/products\/printine\/live-printine-model/);
+  assert.equal((await call(`/api/admin/products/${id}`, 'PATCH', { status: 'draft' })).status, 200);
+  assert.doesNotMatch(await (await fetch(base + '/shop')).text(), /\/products\/printine\/live-printine-model/);
   console.log('Printine integration smoke passed: key, Easy Customize permissions and revision pinning, private guest photo ownership, editor fields, zero-variant fallback, migration, model presentation overrides and reset, source CNY cost, manual/design flows, revocation.');
 } catch (error) { console.error(error); console.error(serverLog.slice(-3000)); process.exitCode = 1; }
 finally { child.kill('SIGTERM'); gateway.close(); rmSync(temp, { recursive: true, force: true }); }
